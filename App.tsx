@@ -5,10 +5,11 @@ import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
 import { BrandLogo } from './components/BrandMark';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
-import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout } from './types';
+import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
+import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
-import { analyzeFloorPlanForEmptySpace, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
+import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
 
 const ThreeRoomViewer = lazy(() =>
   import('./components/ThreeRoomViewer').then(m => ({ default: m.ThreeRoomViewer }))
@@ -234,6 +235,8 @@ const App: React.FC = () => {
   const [isAIDetectingDoors, setIsAIDetectingDoors] = useState(false);
   const [floorPlanLayoutError, setFloorPlanLayoutError] = useState<string | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
+  const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
+  const [floorPlanFurnishings, setFloorPlanFurnishings] = useState<EmptyRoomFurnishingKey[]>([]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -379,6 +382,8 @@ const App: React.FC = () => {
   const handleFloorPlanFileChange = (file: File | null) => {
     setConfig(prev => ({ ...prev, floorPlan: file }));
     setFloorPlanLayout(null);
+    setShowFloorPlanFurnishingPanel(false);
+    setFloorPlanFurnishings([]);
     setFloorPlanLayoutError(null);
   };
 
@@ -387,6 +392,8 @@ const App: React.FC = () => {
 
     setIsAnalyzingFloorPlan(true);
     setFloorPlanLayout(null);
+    setShowFloorPlanFurnishingPanel(false);
+    setFloorPlanFurnishings([]);
     setFloorPlanLayoutError(null);
     setWorkbenchTab('analysis');
 
@@ -394,35 +401,41 @@ const App: React.FC = () => {
     let layout: EmptySpaceLayout | null = null;
     let warnMsg: string | null = null;
 
-    // Primary: single AI call for walls + openings together
+    // Primary: deterministic wall extraction, then AI-assisted door detection.
+    // This is more reliable than asking the model to infer every wall from a furniture-heavy plan.
     try {
-      layout = await extractFloorPlanLayoutAI(floorPlanFile);
-    } catch (aiErr: any) {
-      // Fallback: pixel scan for walls, then AI door detection
+      layout = await analyzeFloorPlanForEmptySpace(floorPlanFile);
       try {
-        layout = await analyzeFloorPlanForEmptySpace(floorPlanFile);
-        try {
-          const aiOpenings = await detectFloorPlanOpenings(floorPlanFile, layout);
-          if (aiOpenings.length > 0) {
-            const merged = [...layout.openings];
-            for (const op of aiOpenings) {
-              if (!merged.some(m => Math.hypot(m.x - op.x, m.y - op.y) < 40)) merged.push(op);
-            }
-            layout = { ...layout, openings: merged };
-          }
-        } catch {
-          warnMsg = '開口偵測未完成，請手動加入門口。';
+        const aiOpenings = await detectFloorPlanOpenings(floorPlanFile, layout);
+        if (aiOpenings.length > 0) {
+          layout = {
+            ...layout,
+            openings: refineEmptySpaceOpenings(
+              layout,
+              [...layout.openings, ...refineEmptySpaceOpenings(layout, aiOpenings, { source: 'ai' })],
+              { source: 'scan' },
+            ),
+          };
         }
-        if (!warnMsg) {
-          warnMsg = `AI 全圖解析未完成，已改用像素掃描（${aiErr?.message ?? ''}）。`;
-        }
-      } catch (pixelErr: any) {
-        setFloorPlanLayoutError(pixelErr?.message || '平面圖解析失敗，請換一張更清楚的圖。');
+      } catch {
+        warnMsg = '牆線已完成結構化解析；開口偵測未完成，請手動加入門口。';
+      }
+    } catch (pixelErr: any) {
+      // Fallback: AI can still rescue unusual drawings that are not clean black-line plans.
+      try {
+        layout = await extractFloorPlanLayoutAI(floorPlanFile);
+        warnMsg = `已改用 AI 全圖解析。若混入家具或標註線，請在工作台刪除多餘牆線。（${pixelErr?.message ?? ''}）`;
+      } catch (aiErr: any) {
+        setFloorPlanLayoutError(aiErr?.message || pixelErr?.message || '平面圖解析失敗，請換一張更清楚的圖。');
         setIsAnalyzingFloorPlan(false);
         return;
       }
     }
 
+    layout = {
+      ...layout,
+      openings: refineEmptySpaceOpenings(layout, layout.openings, { source: 'ai', allowUnmatched: true }),
+    };
     setFloorPlanLayout(layout);
     if (warnMsg) setFloorPlanLayoutError(warnMsg);
     setIsAnalyzingFloorPlan(false);
@@ -503,19 +516,49 @@ const App: React.FC = () => {
     });
   };
 
+  const handleAddFloorPlanWall = (wall: Omit<import('./types').EmptySpaceWall, 'id'>) => {
+    setFloorPlanLayout(prev => {
+      if (!prev) return prev;
+      const newId = `w-manual-${Date.now()}`;
+      const walls = [...prev.walls, { ...wall, id: newId }];
+      return {
+        ...prev,
+        walls,
+        diagnostics: {
+          ...prev.diagnostics,
+          averageWallConfidence: walls.reduce((sum, w) => sum + (w.confidence ?? 0), 0) / Math.max(1, walls.length),
+        },
+      };
+    });
+  };
+
+  const handleUpdateFloorPlanOpening = (
+    openingId: string,
+    updates: { x: number; y: number; hostWallId?: string; rotation: number },
+  ) => {
+    setFloorPlanLayout(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        openings: prev.openings.map(op => op.id === openingId ? { ...op, ...updates } : op),
+      };
+    });
+  };
+
   const handleAIDetectFloorPlanOpenings = async () => {
     if (!config.floorPlan || !floorPlanLayout) return;
-    const detected = await detectFloorPlanOpenings(config.floorPlan, floorPlanLayout);
+    const detected = refineEmptySpaceOpenings(
+      floorPlanLayout,
+      await detectFloorPlanOpenings(config.floorPlan, floorPlanLayout),
+      { source: 'ai' },
+    );
     if (detected.length === 0) throw new Error('AI 未偵測到任何門口。請確認圖面清晰且有門弧標示。');
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
-      // Merge with existing, skip duplicates within 40cm
-      const merged = [...prev.openings];
-      for (const op of detected) {
-        const isDup = merged.some(m => Math.hypot(m.x - op.x, m.y - op.y) < 40);
-        if (!isDup) merged.push(op);
-      }
-      return { ...prev, openings: merged };
+      return {
+        ...prev,
+        openings: refineEmptySpaceOpenings(prev, [...prev.openings, ...detected], { source: 'scan' }),
+      };
     });
   };
 
@@ -529,7 +572,17 @@ const App: React.FC = () => {
       length: (widthCm / 100).toFixed(1),
       width: (depthCm / 100).toFixed(1),
     }));
-    setThreeDSpaceSource('manual');
+    setThreeDSpaceSource('floor_plan');
+    setShowFloorPlanFurnishingPanel(true);
+    setWorkbenchTab('3d');
+  };
+
+  const handleToggleFloorPlanFurnishing = (key: EmptyRoomFurnishingKey) => {
+    setFloorPlanFurnishings(prev =>
+      prev.includes(key)
+        ? prev.filter(item => item !== key)
+        : [...prev, key],
+    );
   };
 
   const handleGenerate = async () => {
@@ -1603,21 +1656,41 @@ const App: React.FC = () => {
                               onRemoveWall={handleRemoveFloorPlanWall}
                               onRemoveOpening={handleRemoveFloorPlanOpening}
                               onAddOpening={handleAddFloorPlanOpening}
+                              onAddWall={handleAddFloorPlanWall}
                               onAIDetectOpenings={handleAIDetectFloorPlanOpenings}
                               onUpdateWall={handleUpdateFloorPlanWall}
+                              onUpdateOpening={handleUpdateFloorPlanOpening}
                               onReanalyze={handleAnalyzeFloorPlanLayout}
                               onConfirmLayout={handleConfirmFloorPlanLayout}
                             />
                           )
                         ) : (
-                          <Suspense fallback={
-                            <div className="flex h-full items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 text-sm text-neutral-500">
-                              <div className="w-4 h-4 border-2 border-neutral-600 border-t-white rounded-full animate-spin" />
-                              載入空屋 3D...
-                            </div>
-                          }>
-                            <FloorPlanEmptyViewer layout={floorPlanLayout} />
-                          </Suspense>
+                          <div className={`grid h-full min-h-0 grid-cols-1 gap-3 ${
+                            showFloorPlanFurnishingPanel ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : ''
+                          }`}>
+                            <Suspense fallback={
+                              <div className="flex h-full min-h-[360px] items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 text-sm text-neutral-500">
+                                <div className="w-4 h-4 border-2 border-neutral-600 border-t-white rounded-full animate-spin" />
+                                載入空屋 3D...
+                              </div>
+                            }>
+                              <FloorPlanEmptyViewer
+                                layout={floorPlanLayout}
+                                furnishings={floorPlanFurnishings}
+                                style={config.style}
+                              />
+                            </Suspense>
+                            {showFloorPlanFurnishingPanel && (
+                              <FloorPlanFurnishingPanel
+                                selected={floorPlanFurnishings}
+                                style={config.style}
+                                wallCount={floorPlanLayout.walls.length}
+                                openingCount={floorPlanLayout.openings.length}
+                                onToggle={handleToggleFloorPlanFurnishing}
+                                onClear={() => setFloorPlanFurnishings([])}
+                              />
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>

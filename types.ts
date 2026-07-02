@@ -183,3 +183,23 @@ export interface EmptySpaceLayout {
     averageWallConfidence: number;
   };
 }
+
+export type EmptyRoomFurnishingKey =
+  | 'living_sofa'
+  | 'living_coffee_table'
+  | 'living_tv_console'
+  | 'bedroom_bed'
+  | 'bedroom_stands'
+  | 'dining_set'
+  | 'office_desk'
+  | 'wardrobe'
+  | 'bookcase'
+  | 'area_rug'
+  | 'curtains'
+  | 'floor_lamp'
+  | 'table_lamp'
+  | 'plant'
+  | 'wall_art'
+  | 'mirror'
+  | 'vase'
+  | 'diffuser';

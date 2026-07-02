@@ -28,13 +28,13 @@ AI 室內設計師工作台，協助使用者從平面圖與實景照片出發�
 模型集中設定於 `services/geminiService.ts`：
 
 ```ts
-const TEXT_MODEL = 'gemini-2.5-flash';
+const TEXT_MODEL = 'gemini-3.5-flash';
 const IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
 ```
 
 目前用途分配：
 
-- `gemini-2.5-flash`：AI 設計師聊天、AI 設計訪談、平面圖分析、空間語境分析。
+- `gemini-3.5-flash`：AI 設計師聊天、AI 設計訪談、平面圖分析、空間語境分析。
 - `gemini-3.1-flash-image-preview`：2D 室內設計圖生成、已生成圖片的局部編輯。
 
 ## 技術架構

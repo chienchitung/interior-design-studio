@@ -11,6 +11,11 @@ const MAX_ANALYSIS_SIZE = 900;
 const ASSUMED_LONG_SIDE_CM = 700;
 const BAND_MERGE_TOLERANCE = 10;
 const SPAN_OVERLAP_TOLERANCE = 22;
+const STRUCTURAL_JUNCTION_TOLERANCE_CM = 34;
+const STRUCTURAL_BOUNDARY_TOLERANCE_CM = 48;
+const MIN_WALL_STROKE_PX = 4;
+const MIN_WALL_CORE_RUN_PX = 18;
+const WALL_DIRECTION_DOMINANCE = 2.2;
 
 const loadImage = (file: File): Promise<HTMLImageElement> => new Promise((resolve, reject) => {
   const url = URL.createObjectURL(file);
@@ -113,6 +118,75 @@ const getDenseBounds = (mask: Uint8Array, width: number, height: number) => {
   return { minX, minY, maxX, maxY, rowCounts, colCounts };
 };
 
+const countMaskPixels = (mask: Uint8Array) => {
+  let count = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i]) count++;
+  }
+  return count;
+};
+
+const buildDirectionalWallMasks = (mask: Uint8Array, width: number, height: number) => {
+  const size = width * height;
+  const horizontalRun = new Uint16Array(size);
+  const verticalRun = new Uint16Array(size);
+  const minStrokePx = Math.max(MIN_WALL_STROKE_PX, Math.round(Math.max(width, height) * 0.006));
+  const minCoreRunPx = Math.max(MIN_WALL_CORE_RUN_PX, Math.round(Math.max(width, height) * 0.028));
+
+  for (let y = 0; y < height; y++) {
+    let x = 0;
+    while (x < width) {
+      while (x < width && !mask[y * width + x]) x++;
+      const start = x;
+      while (x < width && mask[y * width + x]) x++;
+      const end = x - 1;
+      const runLength = end - start + 1;
+      if (runLength <= 0) continue;
+      for (let xx = start; xx <= end; xx++) {
+        horizontalRun[y * width + xx] = runLength;
+      }
+    }
+  }
+
+  for (let x = 0; x < width; x++) {
+    let y = 0;
+    while (y < height) {
+      while (y < height && !mask[y * width + x]) y++;
+      const start = y;
+      while (y < height && mask[y * width + x]) y++;
+      const end = y - 1;
+      const runLength = end - start + 1;
+      if (runLength <= 0) continue;
+      for (let yy = start; yy <= end; yy++) {
+        verticalRun[yy * width + x] = runLength;
+      }
+    }
+  }
+
+  const horizontalWallMask = new Uint8Array(size);
+  const verticalWallMask = new Uint8Array(size);
+  const structuralMask = new Uint8Array(size);
+
+  for (let i = 0; i < size; i++) {
+    if (!mask[i]) continue;
+
+    const hRun = horizontalRun[i];
+    const vRun = verticalRun[i];
+    const isHorizontalWallCore = hRun >= minCoreRunPx &&
+      vRun >= minStrokePx &&
+      hRun >= Math.max(minCoreRunPx, vRun * WALL_DIRECTION_DOMINANCE);
+    const isVerticalWallCore = vRun >= minCoreRunPx &&
+      hRun >= minStrokePx &&
+      vRun >= Math.max(minCoreRunPx, hRun * WALL_DIRECTION_DOMINANCE);
+
+    if (isHorizontalWallCore) horizontalWallMask[i] = 1;
+    if (isVerticalWallCore) verticalWallMask[i] = 1;
+    if (isHorizontalWallCore || isVerticalWallCore) structuralMask[i] = 1;
+  }
+
+  return { horizontalWallMask, verticalWallMask, structuralMask };
+};
+
 const collectProjectedHorizontalBands = (
   mask: Uint8Array,
   width: number,
@@ -120,7 +194,7 @@ const collectProjectedHorizontalBands = (
   rowCounts: Uint16Array,
 ) => {
   const minRun = Math.max(36, Math.round(width * 0.05));
-  const bridgeGap = Math.max(10, Math.round(width * 0.025));
+  const bridgeGap = Math.max(36, Math.round(width * 0.085));
   const minCoverage = Math.max(22, Math.round(width * 0.08));
   const bands: AxisBand[] = [];
 
@@ -154,7 +228,7 @@ const collectProjectedVerticalBands = (
   colCounts: Uint16Array,
 ) => {
   const minRun = Math.max(36, Math.round(height * 0.05));
-  const bridgeGap = Math.max(10, Math.round(height * 0.025));
+  const bridgeGap = Math.max(36, Math.round(height * 0.085));
   const minCoverage = Math.max(22, Math.round(height * 0.08));
   const bands: AxisBand[] = [];
 
@@ -354,18 +428,186 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 const getWallLengthCm = (wall: EmptySpaceWall) => Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1);
 
+const isHorizontalWall = (wall: EmptySpaceWall) => Math.abs(wall.y2 - wall.y1) < Math.abs(wall.x2 - wall.x1);
+
+const projectPointToWall = (x: number, y: number, wall: EmptySpaceWall) => {
+  const dx = wall.x2 - wall.x1;
+  const dy = wall.y2 - wall.y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1) return null;
+  const rawT = ((x - wall.x1) * dx + (y - wall.y1) * dy) / len2;
+  const t = clamp01(rawT);
+  const px = wall.x1 + t * dx;
+  const py = wall.y1 + t * dy;
+  return {
+    t,
+    rawT,
+    x: px,
+    y: py,
+    distance: Math.hypot(x - px, y - py),
+    wallLength: Math.sqrt(len2),
+  };
+};
+
+const getBoundaryDistance = (wall: EmptySpaceWall, bounds: EmptySpaceLayout['bounds']) => {
+  const horizontal = isHorizontalWall(wall);
+  const fixed = horizontal ? wall.y1 : wall.x1;
+  return horizontal
+    ? Math.min(Math.abs(fixed - bounds.minY), Math.abs(fixed - bounds.maxY))
+    : Math.min(Math.abs(fixed - bounds.minX), Math.abs(fixed - bounds.maxX));
+};
+
+const getWallJunctionCount = (wall: EmptySpaceWall, walls: EmptySpaceWall[]) => {
+  const horizontal = isHorizontalWall(wall);
+  const minA = horizontal ? Math.min(wall.x1, wall.x2) : Math.min(wall.y1, wall.y2);
+  const maxA = horizontal ? Math.max(wall.x1, wall.x2) : Math.max(wall.y1, wall.y2);
+  const fixed = horizontal ? wall.y1 : wall.x1;
+  let count = 0;
+
+  for (const other of walls) {
+    if (other.id === wall.id || isHorizontalWall(other) === horizontal) continue;
+
+    const otherMin = horizontal ? Math.min(other.y1, other.y2) : Math.min(other.x1, other.x2);
+    const otherMax = horizontal ? Math.max(other.y1, other.y2) : Math.max(other.x1, other.x2);
+    const otherFixed = horizontal ? other.x1 : other.y1;
+
+    const crossesFixed = fixed >= otherMin - STRUCTURAL_JUNCTION_TOLERANCE_CM &&
+      fixed <= otherMax + STRUCTURAL_JUNCTION_TOLERANCE_CM;
+    const crossesSpan = otherFixed >= minA - STRUCTURAL_JUNCTION_TOLERANCE_CM &&
+      otherFixed <= maxA + STRUCTURAL_JUNCTION_TOLERANCE_CM;
+
+    if (crossesFixed && crossesSpan) count++;
+  }
+
+  return count;
+};
+
+const filterStructuralWalls = (
+  walls: EmptySpaceWall[],
+  bounds: EmptySpaceLayout['bounds'],
+  cmPerPixel: number,
+) => {
+  const scored = walls.map(wall => {
+    const length = getWallLengthCm(wall);
+    const junctions = getWallJunctionCount(wall, walls);
+    const boundaryDistance = getBoundaryDistance(wall, bounds);
+    const thicknessPx = wall.thicknessCm / cmPerPixel;
+    const thicknessScore = clamp01((thicknessPx - 2.5) / 6);
+    const lengthScore = clamp01(length / 240);
+    const junctionScore = clamp01(junctions / 2);
+    const boundaryScore = boundaryDistance <= STRUCTURAL_BOUNDARY_TOLERANCE_CM ? 1 : 0;
+    const score = thicknessScore * 0.34 + lengthScore * 0.28 + junctionScore * 0.26 + boundaryScore * 0.12;
+
+    return { wall, length, junctions, boundaryDistance, thicknessPx, score };
+  });
+
+  const filtered = scored
+    .filter(item => {
+      const thickEnough = item.thicknessPx >= 4;
+      const isBoundary = item.boundaryDistance <= STRUCTURAL_BOUNDARY_TOLERANCE_CM && thickEnough;
+      const isLongPrimary = item.length >= 220 && thickEnough;
+      const isConnectedPartition = item.length >= 70 && thickEnough && item.junctions >= 1;
+      const isStrongInterior = item.length >= 110 && item.thicknessPx >= 5 && item.junctions >= 2;
+      // Short stub walls (kitchen nooks, closet jogs, WC partitions) are real structure when
+      // both ends land on another detected wall — junction connectivity is a stronger signal
+      // than raw length, so don't require 70cm+ just because the stub itself is short.
+      const isStructuralStub = item.length >= 26 && thickEnough && item.junctions >= 2;
+      return isBoundary || isLongPrimary || isConnectedPartition || isStrongInterior || isStructuralStub || (thickEnough && item.score >= 0.58);
+    })
+    .sort((a, b) => b.score - a.score || b.length - a.length);
+
+  const fallback = scored
+    .sort((a, b) => b.score - a.score || b.length - a.length)
+    .slice(0, Math.min(80, Math.max(10, Math.ceil(scored.length * 0.55))));
+
+  return (filtered.length >= 6 ? filtered : fallback).map(item => item.wall);
+};
+
 const getWallConfidence = (wall: EmptySpaceWall, bounds: EmptySpaceLayout['bounds']) => {
   const length = getWallLengthCm(wall);
   const thicknessScore = clamp01((wall.thicknessCm - 5) / 18);
   const lengthScore = clamp01(length / 260);
-  const horizontal = Math.abs(wall.y2 - wall.y1) < Math.abs(wall.x2 - wall.x1);
-  const fixed = horizontal ? wall.y1 : wall.x1;
-  const boundaryDistance = horizontal
-    ? Math.min(Math.abs(fixed - bounds.minY), Math.abs(fixed - bounds.maxY))
-    : Math.min(Math.abs(fixed - bounds.minX), Math.abs(fixed - bounds.maxX));
+  const boundaryDistance = getBoundaryDistance(wall, bounds);
   const boundaryScore = boundaryDistance < 35 ? 1 : 0;
 
   return clamp01(0.28 + lengthScore * 0.42 + thicknessScore * 0.18 + boundaryScore * 0.12);
+};
+
+export const refineEmptySpaceOpenings = (
+  layout: Pick<EmptySpaceLayout, 'walls'>,
+  openings: EmptySpaceOpening[],
+  options: { allowUnmatched?: boolean; source?: 'ai' | 'scan' | 'manual' } = {},
+): EmptySpaceOpening[] => {
+  const { allowUnmatched = false, source = 'scan' } = options;
+  const refined = openings.flatMap((opening): EmptySpaceOpening[] => {
+    const preferredHorizontal = Math.abs(Math.sin(opening.rotation)) < 0.55;
+    const candidates = layout.walls
+      .map(wall => {
+        const projection = projectPointToWall(opening.x, opening.y, wall);
+        if (!projection) return null;
+        const horizontal = isHorizontalWall(wall);
+        const orientationPenalty = horizontal === preferredHorizontal ? 0 : 85;
+        const hostWallPenalty = opening.hostWallId
+          ? (opening.hostWallId === wall.id ? -48 : 48)
+          : 0;
+        const endpointPenalty = projection.rawT < 0.02 || projection.rawT > 0.98 ? 80 : 0;
+        return { wall, projection, horizontal, score: projection.distance + orientationPenalty + endpointPenalty + hostWallPenalty };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a!.score - b!.score) as Array<{
+        wall: EmptySpaceWall;
+        projection: NonNullable<ReturnType<typeof projectPointToWall>>;
+        horizontal: boolean;
+        score: number;
+      }>;
+
+    const best = candidates[0];
+    const tolerance = source === 'ai'
+      ? Math.max(48, Math.min(82, opening.widthCm * 0.82))
+      : Math.max(34, Math.min(58, opening.widthCm * 0.55));
+
+    if (!best || best.projection.distance > tolerance || best.projection.rawT < -0.03 || best.projection.rawT > 1.03) {
+      return allowUnmatched ? [opening] : [];
+    }
+
+    const confidenceDrop = clamp01(best.projection.distance / tolerance) * 0.22;
+    return [{
+      ...opening,
+      x: best.projection.x,
+      y: best.projection.y,
+      widthCm: Math.max(64, Math.min(source === 'manual' ? 180 : 125, opening.widthCm || 86)),
+      rotation: best.horizontal ? 0 : Math.PI / 2,
+      hostWallId: best.wall.id,
+      confidence: clamp01((opening.confidence ?? 0.72) - confidenceDrop),
+    }];
+  });
+
+  const merged: EmptySpaceOpening[] = [];
+  for (const opening of refined.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))) {
+    const same = merged.find(existing => {
+      if (existing.hostWallId && opening.hostWallId && existing.hostWallId === opening.hostWallId) {
+        return Math.hypot(existing.x - opening.x, existing.y - opening.y) <= Math.max(46, Math.min(existing.widthCm, opening.widthCm) * 0.72);
+      }
+      return Math.hypot(existing.x - opening.x, existing.y - opening.y) <= 44;
+    });
+
+    if (!same) {
+      merged.push(opening);
+      continue;
+    }
+
+    const keepExisting = (same.confidence ?? 0) >= (opening.confidence ?? 0);
+    const winner = keepExisting ? same : opening;
+    same.id = winner.id;
+    same.x = winner.x;
+    same.y = winner.y;
+    same.rotation = winner.rotation;
+    same.hostWallId = winner.hostWallId;
+    same.widthCm = Math.max(64, Math.min(125, (same.widthCm + opening.widthCm) / 2));
+    same.confidence = Math.max(same.confidence ?? 0, opening.confidence ?? 0);
+  }
+
+  return merged.sort((a, b) => a.id.localeCompare(b.id));
 };
 
 const buildLayoutIssues = (
@@ -482,7 +724,9 @@ export const rescaleEmptySpaceLayout = (
 };
 
 const detectOpeningsInBands = (
-  mask: Uint8Array,
+  darkMask: Uint8Array,
+  horizontalMask: Uint8Array,
+  verticalMask: Uint8Array,
   width: number,
   height: number,
   horizontalBands: AxisBand[],
@@ -490,6 +734,7 @@ const detectOpeningsInBands = (
   cmPerPixel: number,
   centerX: number,
   centerY: number,
+  drawingBounds: { minX: number; minY: number; maxX: number; maxY: number },
 ): EmptySpaceOpening[] => {
   const minGapPx = Math.max(4, Math.round(52 / cmPerPixel));
   const maxGapPx = Math.min(Math.round(160 / cmPerPixel), Math.round(Math.max(width, height) * 0.22));
@@ -497,7 +742,69 @@ const detectOpeningsInBands = (
   const edgeBuf = Math.max(8, Math.round(28 / cmPerPixel));
   const results: EmptySpaceOpening[] = [];
 
+  const hasDoorSwingArc = (
+    axis: 'horizontal' | 'vertical',
+    gapStartPx: number,
+    gapEndPx: number,
+    bandCenterPx: number,
+  ) => {
+    const gapPx = Math.max(8, gapEndPx - gapStartPx);
+    const radius = Math.max(12, Math.min(120, gapPx));
+    const radiusMin = radius * 0.54;
+    const radiusMax = radius * 1.18;
+    const binCount = 7;
+
+    const scoreHinge = (hingeAtStart: boolean, side: -1 | 1) => {
+      const bins = new Uint8Array(binCount);
+      let count = 0;
+      const hingeAlong = hingeAtStart ? gapStartPx : gapEndPx;
+      const alongDir = hingeAtStart ? 1 : -1;
+      const minAlongPx = Math.max(0, Math.floor(hingeAlong - radius - 10));
+      const maxAlongPx = Math.min(axis === 'horizontal' ? width - 1 : height - 1, Math.ceil(hingeAlong + radius + 10));
+      const minCrossPx = Math.max(0, Math.floor(bandCenterPx - radius - 10));
+      const maxCrossPx = Math.min(axis === 'horizontal' ? height - 1 : width - 1, Math.ceil(bandCenterPx + radius + 10));
+
+      for (let alongPx = minAlongPx; alongPx <= maxAlongPx; alongPx++) {
+        for (let crossPx = minCrossPx; crossPx <= maxCrossPx; crossPx++) {
+          const x = axis === 'horizontal' ? alongPx : crossPx;
+          const y = axis === 'horizontal' ? crossPx : alongPx;
+          if (!darkMask[y * width + x]) continue;
+
+          const along = alongDir * (alongPx - hingeAlong);
+          const cross = side * (crossPx - bandCenterPx);
+          if (along < -3 || cross < -3 || along > radius + 10 || cross > radius + 10) continue;
+          const dist = Math.hypot(along, cross);
+          if (dist < radiusMin || dist > radiusMax) continue;
+
+          const angle = Math.atan2(Math.max(0, cross), Math.max(0, along));
+          if (angle < 0.08 || angle > Math.PI / 2 - 0.08) continue;
+          const bin = Math.max(0, Math.min(binCount - 1, Math.floor((angle / (Math.PI / 2)) * binCount)));
+          bins[bin] = 1;
+          count++;
+        }
+      }
+
+      let coveredBins = 0;
+      for (let i = 0; i < bins.length; i++) coveredBins += bins[i];
+      return count >= Math.max(18, radius * 0.38) && coveredBins >= 4;
+    };
+
+    return scoreHinge(true, 1) ||
+      scoreHinge(true, -1) ||
+      scoreHinge(false, 1) ||
+      scoreHinge(false, -1);
+  };
+
+  const isBoundaryBand = (band: AxisBand, axis: 'horizontal' | 'vertical') => {
+    const bandCenter = (band.start + band.end) / 2;
+    const tolerancePx = Math.max(16, Math.round(42 / cmPerPixel));
+    return axis === 'horizontal'
+      ? Math.min(Math.abs(bandCenter - drawingBounds.minY), Math.abs(bandCenter - drawingBounds.maxY)) <= tolerancePx
+      : Math.min(Math.abs(bandCenter - drawingBounds.minX), Math.abs(bandCenter - drawingBounds.maxX)) <= tolerancePx;
+  };
+
   const scanBand = (band: AxisBand, axis: 'horizontal' | 'vertical') => {
+    const mask = axis === 'horizontal' ? horizontalMask : verticalMask;
     const bandCenter = (band.start + band.end) / 2;
     const sampleHalf = Math.max(1, Math.floor((band.end - band.start + 1) * 0.45));
     let gapStart = -1;
@@ -520,9 +827,10 @@ const detectOpeningsInBands = (
         const fromEdge = Math.min(gapStart - band.from, band.to - pos);
         if (gapPx >= minGapPx && gapPx <= maxGapPx && fromEdge >= edgeBuf) {
           const gapCenter = (gapStart + pos) / 2;
+          const hasDoorArc = hasDoorSwingArc(axis, gapStart, pos, bandCenter);
           results.push({
             id: `op-${results.length + 1}`,
-            type: 'door',
+            type: hasDoorArc || !isBoundaryBand(band, axis) ? 'door' : 'window',
             x: axis === 'horizontal'
               ? (gapCenter - centerX) * cmPerPixel
               : (bandCenter - centerX) * cmPerPixel,
@@ -593,14 +901,23 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
 
   if (darkCount === 0) throw new Error('沒有偵測到可用的牆線');
 
-  const denseBounds = getDenseBounds(mask, width, height);
+  const { horizontalWallMask, verticalWallMask, structuralMask } = buildDirectionalWallMasks(mask, width, height);
+  const structuralPixelCount = countMaskPixels(structuralMask);
+  const useStructuralMasks = structuralPixelCount >= Math.max(120, darkCount * 0.08);
+  const wallMask = useStructuralMasks ? structuralMask : mask;
+  const hSourceMask = useStructuralMasks ? horizontalWallMask : mask;
+  const vSourceMask = useStructuralMasks ? verticalWallMask : mask;
+
+  const denseBounds = getDenseBounds(wallMask, width, height);
+  const horizontalDenseBounds = getDenseBounds(hSourceMask, width, height);
+  const verticalDenseBounds = getDenseBounds(vSourceMask, width, height);
   const horizontalBands = mergeBands([
-    ...collectHorizontalBands(mask, width, height),
-    ...collectProjectedHorizontalBands(mask, width, height, denseBounds.rowCounts),
+    ...collectHorizontalBands(hSourceMask, width, height),
+    ...collectProjectedHorizontalBands(hSourceMask, width, height, horizontalDenseBounds.rowCounts),
   ]);
   const verticalBands = mergeBands([
-    ...collectVerticalBands(mask, width, height),
-    ...collectProjectedVerticalBands(mask, width, height, denseBounds.colCounts),
+    ...collectVerticalBands(vSourceMask, width, height),
+    ...collectProjectedVerticalBands(vSourceMask, width, height, verticalDenseBounds.colCounts),
   ]);
 
   if (denseBounds.maxX > denseBounds.minX && denseBounds.maxY > denseBounds.minY) {
@@ -624,31 +941,34 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
 
   const horizontalWalls: EmptySpaceWall[] = horizontalBands.map((band, index) => {
     const y = ((band.start + band.end) / 2 - centerY) * cmPerPixel;
+    const thicknessPx = band.end - band.start + 1;
     return {
       id: toWallId('h', index),
       x1: (band.from - centerX) * cmPerPixel,
       y1: y,
       x2: (band.to - centerX) * cmPerPixel,
       y2: y,
-      thicknessCm: Math.max(8, (band.end - band.start + 1) * cmPerPixel),
+      thicknessCm: Math.max(1, thicknessPx * cmPerPixel),
     };
   });
   const verticalWalls: EmptySpaceWall[] = verticalBands.map((band, index) => {
     const x = ((band.start + band.end) / 2 - centerX) * cmPerPixel;
+    const thicknessPx = band.end - band.start + 1;
     return {
       id: toWallId('v', index),
       x1: x,
       y1: (band.from - centerY) * cmPerPixel,
       x2: x,
       y2: (band.to - centerY) * cmPerPixel,
-      thicknessCm: Math.max(8, (band.end - band.start + 1) * cmPerPixel),
+      thicknessCm: Math.max(1, thicknessPx * cmPerPixel),
     };
   });
 
-  const walls = snapWallEndpoints(mergeWalls([...horizontalWalls, ...verticalWalls]))
-    .filter(wall => getWallLengthCm(wall) >= 60)
+  const structuralCandidates = snapWallEndpoints(mergeWalls([...horizontalWalls, ...verticalWalls]))
+    .filter(wall => getWallLengthCm(wall) >= 45);
+  const walls = snapWallEndpoints(filterStructuralWalls(structuralCandidates, bounds, cmPerPixel))
     .sort((a, b) => getWallLengthCm(b) - getWallLengthCm(a))
-    .slice(0, 120)
+    .slice(0, 90)
     .map((wall, index) => ({
       ...wall,
       id: toWallId(wall.id.startsWith('h') ? 'h' : 'v', index),
@@ -666,13 +986,12 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     }));
   const averageWallConfidence = walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length);
   const openings = detectOpeningsInBands(
-    mask, width, height,
+    mask, hSourceMask, vSourceMask, width, height,
     horizontalBands, verticalBands,
     cmPerPixel, centerX, centerY,
+    { minX, minY, maxX, maxY },
   );
-  const issues = buildLayoutIssues(walls, 'estimated', darkCount / (width * height), openings.length);
-
-  return {
+  const baseLayout: EmptySpaceLayout = {
     source: 'floor_plan',
     imageName: file.name,
     generatedAt: Date.now(),
@@ -687,9 +1006,9 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
       drawingBoundsPx: { minX, minY, maxX, maxY },
     },
     walls,
-    openings,
+    openings: [],
     rooms: [],
-    issues,
+    issues: [],
     diagnostics: {
       imageWidth: width,
       imageHeight: height,
@@ -698,5 +1017,14 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
       detectedVerticalBands: verticalBands.length,
       averageWallConfidence,
     },
+  };
+
+  const refinedOpenings = refineEmptySpaceOpenings(baseLayout, openings, { source: 'scan' });
+  const issues = buildLayoutIssues(walls, 'estimated', darkCount / (width * height), refinedOpenings.length);
+
+  return {
+    ...baseLayout,
+    openings: refinedOpenings,
+    issues,
   };
 };

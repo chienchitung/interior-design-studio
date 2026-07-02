@@ -6,11 +6,19 @@ type FilterMode = null | 'walls' | 'openings';
 type PixelState = { x1: number; y1: number; x2: number; y2: number; controlPoints?: { x: number; y: number }[] };
 type WallDrag = {
   wallId: string;
-  mode: 'start' | 'end' | { type: 'control'; index: number };
+  mode: 'start' | 'end' | 'move' | { type: 'control'; index: number };
   startClientX: number;
   startClientY: number;
   origPx: PixelState;
 } | null;
+type OpeningDrag = {
+  openingId: string;
+  startClientX: number;
+  startClientY: number;
+  origCx: number;
+  origCy: number;
+} | null;
+type WallDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
 
 interface FloorPlanAnalysisWorkbenchProps {
   floorPlan: File;
@@ -21,8 +29,10 @@ interface FloorPlanAnalysisWorkbenchProps {
   onRemoveWall: (wallId: string) => void;
   onRemoveOpening?: (openingId: string) => void;
   onAddOpening?: (opening: Omit<EmptySpaceOpening, 'id'>) => void;
+  onAddWall?: (wall: Omit<EmptySpaceWall, 'id'>) => void;
   onAIDetectOpenings?: () => Promise<void>;
   onUpdateWall?: (wallId: string, pixel: PixelState) => void;
+  onUpdateOpening?: (openingId: string, updates: { x: number; y: number; hostWallId?: string; rotation: number }) => void;
   onReanalyze: () => void;
   onConfirmLayout?: () => void;
 }
@@ -38,7 +48,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   onRemoveWall,
   onRemoveOpening,
   onAddOpening,
+  onAddWall,
   onUpdateWall,
+  onUpdateOpening,
   onReanalyze,
   onConfirmLayout,
 }) => {
@@ -57,11 +69,24 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const [dragState, setDragState] = useState<WallDrag>(null);   // for cursor class + getWallPx
   const [livePixel, setLivePixel] = useState<PixelState | null>(null);  // for visual feedback
 
+  // Same synchronous-ref pattern as wall dragging, applied to opening (door) markers so an
+  // already-placed/detected opening can be freely repositioned, not just added or deleted.
+  const openingDragRef = useRef<OpeningDrag>(null);
+  const liveOpeningPosRef = useRef<{ x: number; y: number } | null>(null);
+  const [openingDragState, setOpeningDragState] = useState<OpeningDrag>(null);
+  const [liveOpeningPos, setLiveOpeningPos] = useState<{ x: number; y: number } | null>(null);
+
   const [addMode, setAddMode] = useState(false);
   const [svgScale, setSvgScale] = useState(1);
   const [pendingPx, setPendingPx] = useState<{ x: number; y: number } | null>(null);
   const [pendingWidth, setPendingWidth] = useState('90');
   const [pendingOrientation, setPendingOrientation] = useState<'H' | 'V'>('H');
+
+  // Draw-a-new-wall mode: mousedown-drag-mouseup on the canvas, auto-snapped to the
+  // dominant axis so a manually added wall stays orthogonal like the rest of the plan.
+  const [addWallMode, setAddWallMode] = useState(false);
+  const wallDrawRef = useRef<WallDrawState>(null);
+  const [wallDrawPreview, setWallDrawPreview] = useState<WallDrawState>(null);
 
   useEffect(() => {
     const url = URL.createObjectURL(floorPlan);
@@ -80,11 +105,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       if (e.key !== 'Escape') return;
       if (pendingPx) { setPendingPx(null); return; }
       if (addMode) { setAddMode(false); return; }
+      if (addWallMode) { setAddWallMode(false); return; }
       if (filterMode) setFilterMode(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addMode, pendingPx, filterMode]);
+  }, [addMode, addWallMode, pendingPx, filterMode]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -160,12 +186,43 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     controlPoints: wall.pixel?.controlPoints ? [...wall.pixel.controlPoints] : undefined,
   });
 
+  // While dragging a wall endpoint, snap it onto another wall's corner or line so the two
+  // visibly connect (no gap) — otherwise the 3D preview shows disjointed walls at what should
+  // be a shared corner or T-junction.
+  const getEndpointSnapTarget = (excludeWallId: string, x: number, y: number): { x: number; y: number } | null => {
+    const tolerancePx = Math.max(10, Math.min(34, 36 / Math.max(0.1, layout.scale.cmPerPixel)));
+    let best: { x: number; y: number; dist: number } | null = null;
+
+    for (const wall of layout.walls) {
+      if (wall.id === excludeWallId || !wall.pixel) continue;
+      const px = wall.pixel;
+
+      for (const c of [{ x: px.x1, y: px.y1 }, { x: px.x2, y: px.y2 }]) {
+        const dist = Math.hypot(c.x - x, c.y - y);
+        if (dist <= tolerancePx && (!best || dist < best.dist)) best = { x: c.x, y: c.y, dist };
+      }
+
+      const dx = px.x2 - px.x1, dy = px.y2 - px.y1;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1) continue;
+      const t = Math.max(0, Math.min(1, ((x - px.x1) * dx + (y - px.y1) * dy) / len2));
+      const projX = px.x1 + t * dx, projY = px.y1 + t * dy;
+      const distToLine = Math.hypot(projX - x, projY - y);
+      if (distToLine <= tolerancePx && (!best || distToLine < best.dist)) best = { x: projX, y: projY, dist: distToLine };
+    }
+
+    return best ? { x: best.x, y: best.y } : null;
+  };
+
   // Attach drag listeners to document so fast mouse movements outside the SVG don't drop the drag.
+  // mode 'move' (mousedown directly on the wall body, no prior selection needed) also doubles as
+  // a plain select-click when there's negligible movement, so it doesn't fight the old click-to-select.
   const startDrag = (drag: WallDrag) => {
     dragRef.current = drag;
     livePixelRef.current = drag!.origPx;
     setDragState(drag);
     setLivePixel(drag!.origPx);
+    let moved = false;
 
     const onMove = (e: MouseEvent) => {
       const d = dragRef.current;
@@ -174,12 +231,23 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       if (!ctm) return;
       const dx = (e.clientX - d.startClientX) / ctm.a;
       const dy = (e.clientY - d.startClientY) / ctm.d;
+      if (Math.hypot(e.clientX - d.startClientX, e.clientY - d.startClientY) > 3) moved = true;
       const { origPx, mode } = d;
       let next: PixelState;
       if (mode === 'start') {
-        next = { ...origPx, x1: origPx.x1 + dx, y1: origPx.y1 + dy };
+        const rawX = origPx.x1 + dx, rawY = origPx.y1 + dy;
+        const snap = getEndpointSnapTarget(d.wallId, rawX, rawY);
+        next = { ...origPx, x1: snap?.x ?? rawX, y1: snap?.y ?? rawY };
       } else if (mode === 'end') {
-        next = { ...origPx, x2: origPx.x2 + dx, y2: origPx.y2 + dy };
+        const rawX = origPx.x2 + dx, rawY = origPx.y2 + dy;
+        const snap = getEndpointSnapTarget(d.wallId, rawX, rawY);
+        next = { ...origPx, x2: snap?.x ?? rawX, y2: snap?.y ?? rawY };
+      } else if (mode === 'move') {
+        next = {
+          x1: origPx.x1 + dx, y1: origPx.y1 + dy,
+          x2: origPx.x2 + dx, y2: origPx.y2 + dy,
+          controlPoints: origPx.controlPoints?.map(cp => ({ x: cp.x + dx, y: cp.y + dy })),
+        };
       } else {
         const cps = [...(origPx.controlPoints ?? [])];
         cps[mode.index] = { x: cps[mode.index].x + dx, y: cps[mode.index].y + dy };
@@ -192,7 +260,6 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const onUp = () => {
       const d = dragRef.current;
       const live = livePixelRef.current;
-      if (d && live && onUpdateWall) onUpdateWall(d.wallId, live);
       dragRef.current = null;
       livePixelRef.current = null;
       setDragState(null);
@@ -200,6 +267,88 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       document.body.style.cursor = '';
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
+
+      if (!d) return;
+      if (d.mode === 'move' && !moved) {
+        // Negligible movement on a whole-wall grab — treat it as the old plain select click.
+        setSelectedWallId(d.wallId);
+        setSelectedOpeningId('');
+        return;
+      }
+      if (live && onUpdateWall) onUpdateWall(d.wallId, live);
+    };
+
+    document.body.style.cursor = 'grabbing';
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  };
+
+  // Build the live centre point for an opening marker (drag override, else its stored position).
+  const getOpeningPx = (op: { id: string; cx: number; cy: number }): { x: number; y: number } =>
+    (openingDragState?.openingId === op.id && liveOpeningPos) ? liveOpeningPos
+    : (openingDragRef.current?.openingId === op.id && liveOpeningPosRef.current) ? liveOpeningPosRef.current
+    : { x: op.cx, y: op.cy };
+
+  // Free-drag an already-placed/detected opening to a new spot. Unlike the "add opening" flow,
+  // this never force-snaps the dropped position — the user is looking at the image and placing
+  // it exactly where they want. We only use proximity to a wall, after the drop, to refresh
+  // hostWallId/rotation so the 3D cutout still integrates into the correct wall.
+  const startOpeningDrag = (e: React.MouseEvent, opening: { id: string; cx: number; cy: number }) => {
+    e.stopPropagation(); e.preventDefault();
+    const drag: OpeningDrag = { openingId: opening.id, startClientX: e.clientX, startClientY: e.clientY, origCx: opening.cx, origCy: opening.cy };
+    openingDragRef.current = drag;
+    liveOpeningPosRef.current = { x: opening.cx, y: opening.cy };
+    setOpeningDragState(drag);
+    setLiveOpeningPos({ x: opening.cx, y: opening.cy });
+
+    let moved = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const d = openingDragRef.current;
+      if (!d || !svgRef.current) return;
+      const ctm = svgRef.current.getScreenCTM();
+      if (!ctm) return;
+      const dx = (ev.clientX - d.startClientX) / ctm.a;
+      const dy = (ev.clientY - d.startClientY) / ctm.d;
+      if (Math.hypot(dx, dy) > 3) moved = true;
+      const next = { x: d.origCx + dx, y: d.origCy + dy };
+      liveOpeningPosRef.current = next;
+      setLiveOpeningPos(next);
+    };
+
+    const onUp = () => {
+      const d = openingDragRef.current;
+      const live = liveOpeningPosRef.current;
+      openingDragRef.current = null;
+      liveOpeningPosRef.current = null;
+      setOpeningDragState(null);
+      setLiveOpeningPos(null);
+      document.body.style.cursor = '';
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (!d || !live) return;
+
+      if (!moved) {
+        // Negligible movement — treat as a plain select click, same as before drag support existed.
+        setSelectedOpeningId(prev => (prev === d.openingId ? '' : d.openingId));
+        setSelectedWallId('');
+        return;
+      }
+
+      if (!onUpdateOpening) return;
+      const { drawingBoundsPx } = layout.sourceImage;
+      const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+      const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+      const cpp = layout.scale.cmPerPixel;
+      const existing = layout.openings.find(o => o.id === d.openingId);
+      const preferredOrientation: 'H' | 'V' = existing && Math.abs(existing.rotation) < 0.55 ? 'H' : 'V';
+      const nearest = getNearestWallProjection(live.x, live.y, preferredOrientation);
+      onUpdateOpening(d.openingId, {
+        x: (live.x - cx) * cpp,
+        y: (live.y - cy) * cpp,
+        hostWallId: nearest?.wall.id,
+        rotation: nearest ? (nearest.orientation === 'V' ? Math.PI / 2 : 0) : (existing?.rotation ?? 0),
+      });
     };
 
     document.body.style.cursor = 'grabbing';
@@ -219,6 +368,85 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const wall = layout.walls.find(w => w.id === wallId);
     if (!wall?.pixel) return;
     startDrag({ wallId, mode: { type: 'control', index }, startClientX: e.clientX, startClientY: e.clientY, origPx: getOrigPx(wall) });
+  };
+
+  // Grabbing the wall body itself (not just its endpoints) moves the whole wall in parallel.
+  // Falls back to plain select if there's no pixel data / no update handler to drag with.
+  const handleWallMouseDown = (e: React.MouseEvent, wall: EmptySpaceWall) => {
+    if (addMode || addWallMode) return;
+    e.stopPropagation();
+    if (!wall.pixel || !onUpdateWall) {
+      setSelectedWallId(wall.id);
+      setSelectedOpeningId('');
+      return;
+    }
+    startDrag({ wallId: wall.id, mode: 'move', startClientX: e.clientX, startClientY: e.clientY, origPx: getOrigPx(wall) });
+  };
+
+  // Draw a brand-new wall from scratch: mousedown sets the start point, drag defines the end
+  // point (auto-snapped to horizontal/vertical), mouseup commits it via onAddWall.
+  const handleWallDrawMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!addWallMode) return;
+    const svg = e.currentTarget;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const start = pt.matrixTransform(ctm.inverse());
+    const initial: WallDrawState = { x1: start.x, y1: start.y, x2: start.x, y2: start.y };
+    wallDrawRef.current = initial;
+    setWallDrawPreview(initial);
+
+    const onMove = (ev: MouseEvent) => {
+      const s = wallDrawRef.current;
+      if (!s || !svgRef.current) return;
+      const ctm2 = svgRef.current.getScreenCTM();
+      if (!ctm2) return;
+      const p = svgRef.current.createSVGPoint();
+      p.x = ev.clientX; p.y = ev.clientY;
+      const cur = p.matrixTransform(ctm2.inverse());
+      const dx = cur.x - s.x1;
+      const dy = cur.y - s.y1;
+      // Snap to whichever axis has more movement so manually drawn walls stay orthogonal.
+      const next: WallDrawState = Math.abs(dx) >= Math.abs(dy)
+        ? { x1: s.x1, y1: s.y1, x2: cur.x, y2: s.y1 }
+        : { x1: s.x1, y1: s.y1, x2: s.x1, y2: cur.y };
+      wallDrawRef.current = next;
+      setWallDrawPreview(next);
+    };
+
+    const onUp = () => {
+      const s = wallDrawRef.current;
+      wallDrawRef.current = null;
+      setWallDrawPreview(null);
+      document.body.style.cursor = '';
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (!s || !onAddWall) return;
+
+      const lengthPx = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+      if (lengthPx < 12) return; // negligible drag — likely an accidental click, ignore
+
+      const { drawingBoundsPx } = layout.sourceImage;
+      const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+      const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+      const cpp = layout.scale.cmPerPixel;
+      const thicknessCm = layout.walls.length > 0
+        ? layout.walls.reduce((sum, w) => sum + w.thicknessCm, 0) / layout.walls.length
+        : 10;
+
+      onAddWall({
+        x1: (s.x1 - cx) * cpp, y1: (s.y1 - cy) * cpp,
+        x2: (s.x2 - cx) * cpp, y2: (s.y2 - cy) * cpp,
+        thicknessCm,
+        confidence: 1,
+        pixel: { x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2, thicknessPx: thicknessCm / cpp },
+      });
+    };
+
+    document.body.style.cursor = 'crosshair';
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
   };
 
   // Add a bend point at the midpoint of the selected wall
@@ -266,6 +494,61 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     return minH <= minV ? 'H' : 'V';
   };
 
+  const getNearestWallProjection = (pixelX: number, pixelY: number, preferredOrientation: 'H' | 'V') => {
+    const { drawingBoundsPx } = layout.sourceImage;
+    const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+    const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+    const cpp = layout.scale.cmPerPixel;
+    const maxAttachDistancePx = Math.max(14, Math.min(42, 46 / Math.max(0.1, cpp)));
+
+    let best: {
+      wall: EmptySpaceWall;
+      x: number;
+      y: number;
+      pxX: number;
+      pxY: number;
+      distancePx: number;
+      orientation: 'H' | 'V';
+      score: number;
+    } | null = null;
+
+    for (const wall of layout.walls) {
+      const px = wall.pixel;
+      if (!px) continue;
+      const dx = px.x2 - px.x1;
+      const dy = px.y2 - px.y1;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1) continue;
+      const t = Math.max(0, Math.min(1, ((pixelX - px.x1) * dx + (pixelY - px.y1) * dy) / len2));
+      const sx = px.x1 + t * dx;
+      const sy = px.y1 + t * dy;
+      const distancePx = Math.hypot(pixelX - sx, pixelY - sy);
+      const orientation = Math.abs(wall.y2 - wall.y1) < Math.abs(wall.x2 - wall.x1) ? 'H' : 'V';
+      const score = distancePx + (orientation === preferredOrientation ? 0 : maxAttachDistancePx * 1.4);
+      if (!best || score < best.score) {
+        best = {
+          wall,
+          x: (sx - cx) * cpp,
+          y: (sy - cy) * cpp,
+          pxX: sx,
+          pxY: sy,
+          distancePx,
+          orientation,
+          score,
+        };
+      }
+    }
+
+    return best && best.distancePx <= maxAttachDistancePx ? best : null;
+  };
+
+  // What will actually be committed if the user confirms right now — computed once and reused
+  // by both the preview marker and handleConfirmAddOpening so they can never disagree.
+  const pendingSnap = useMemo(() => {
+    if (!pendingPx) return null;
+    return getNearestWallProjection(pendingPx.x, pendingPx.y, pendingOrientation);
+  }, [pendingPx, pendingOrientation, layout.walls]);
+
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!addMode || dragState) return;
     const svg = e.currentTarget;
@@ -286,12 +569,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
     const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
     const cpp = layout.scale.cmPerPixel;
+    const openingOrientation = pendingSnap?.orientation ?? pendingOrientation;
     onAddOpening({
       type: 'door',
-      x: (pendingPx.x - cx) * cpp,
-      y: (pendingPx.y - cy) * cpp,
+      x: pendingSnap?.x ?? (pendingPx.x - cx) * cpp,
+      y: pendingSnap?.y ?? (pendingPx.y - cy) * cpp,
       widthCm: Math.max(50, Math.min(200, Number(pendingWidth) || 90)),
-      rotation: pendingOrientation === 'V' ? Math.PI / 2 : 0,
+      rotation: openingOrientation === 'V' ? Math.PI / 2 : 0,
+      hostWallId: pendingSnap?.wall.id,
       confidence: 1,
     });
     setPendingPx(null);
@@ -369,10 +654,11 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             )}
             <svg
               ref={svgRef}
-              className={`absolute inset-0 h-full w-full ${addMode ? 'cursor-crosshair' : ''}`}
+              className={`absolute inset-0 h-full w-full ${addMode || addWallMode ? 'cursor-crosshair' : ''}`}
               viewBox={`0 0 ${drawingWidth} ${drawingHeight}`}
               preserveAspectRatio="xMidYMid meet"
               onClick={handleSvgClick}
+              onMouseDown={handleWallDrawMouseDown}
             >
               {/* Walls */}
               {layout.walls.map(wall => {
@@ -382,15 +668,16 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 const selected = wall.id === selectedWallId;
                 const svgPath = getWallSvgPath(px);
                 const hitSw = Math.max(18, (wall.pixel.thicknessPx ?? 4) + 12);
-                const clickHandler = addMode ? undefined : (e: React.MouseEvent) => { e.stopPropagation(); setSelectedWallId(wall.id); setSelectedOpeningId(''); };
+                const wallMouseDownHandler = (addMode || addWallMode) ? undefined : (e: React.MouseEvent) => handleWallMouseDown(e, wall);
                 return (
                   <g key={wall.id}>
-                    {/* Hit area */}
+                    {/* Hit area — mousedown drags the whole wall; a near-zero-movement release
+                        is treated as a plain select click (see startDrag's 'move' handling). */}
                     {svgPath
                       ? <path d={svgPath} stroke="transparent" strokeWidth={hitSw} fill="none" strokeLinecap="round"
-                          className={addMode || dragState ? undefined : 'cursor-pointer'} onClick={clickHandler} />
+                          className={addMode || addWallMode || dragState ? undefined : 'cursor-grab'} onMouseDown={wallMouseDownHandler} />
                       : <line x1={px.x1} y1={px.y1} x2={px.x2} y2={px.y2} stroke="transparent" strokeWidth={hitSw}
-                          strokeLinecap="round" className={addMode || dragState ? undefined : 'cursor-pointer'} onClick={clickHandler} />
+                          strokeLinecap="round" className={addMode || addWallMode || dragState ? undefined : 'cursor-grab'} onMouseDown={wallMouseDownHandler} />
                     }
                     {/* Visible wall */}
                     {svgPath
@@ -400,7 +687,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                           strokeLinecap="round" opacity={opacity} pointerEvents="none" />
                     }
                     {/* Endpoint drag handles */}
-                    {selected && !addMode && onUpdateWall && (() => {
+                    {selected && !addMode && !addWallMode && onUpdateWall && (() => {
                       const hitR = Math.min(40, Math.max(8, 14 / svgScale));
                       const visR = Math.min(16, Math.max(4, 6 / svgScale));
                       const sw = Math.min(3, Math.max(0.5, 1.5 / svgScale));
@@ -431,39 +718,71 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 );
               })}
 
-              {/* Openings */}
+              {/* Openings — draggable: mousedown+move repositions, a near-zero-movement
+                  mouseup is treated as a plain select click (see startOpeningDrag). */}
               {openingPixels.map(op => {
                 const { color, opacity, dashed } = getOpeningStyle(op.id);
                 const selected = op.id === selectedOpeningId;
+                const dragging = openingDragState?.openingId === op.id;
+                const live = getOpeningPx(op);
+                const shiftX = live.x - op.cx;
+                const shiftY = live.y - op.cy;
+                const dx1 = op.x1 + shiftX, dy1 = op.y1 + shiftY;
+                const dx2 = op.x2 + shiftX, dy2 = op.y2 + shiftY;
+                const strokeColor = dragging ? '#f97316' : color;
                 return (
                   <g key={op.id}>
                     <line
-                      x1={op.x1} y1={op.y1} x2={op.x2} y2={op.y2}
+                      x1={dx1} y1={dy1} x2={dx2} y2={dy2}
                       stroke="transparent" strokeWidth={op.hitW} strokeLinecap="round"
-                      className={addMode ? undefined : 'cursor-pointer'}
-                      onClick={addMode ? undefined : e => { e.stopPropagation(); setSelectedOpeningId(selected ? '' : op.id); setSelectedWallId(''); }}
+                      className={addMode || addWallMode ? undefined : 'cursor-grab'}
+                      onMouseDown={addMode || addWallMode ? undefined : e => startOpeningDrag(e, op)}
                     />
                     <line
-                      x1={op.x1} y1={op.y1} x2={op.x2} y2={op.y2}
-                      stroke={color} strokeWidth={Math.max(0.5, (selected ? 3 : 2) / svgScale)} strokeLinecap="round"
+                      x1={dx1} y1={dy1} x2={dx2} y2={dy2}
+                      stroke={strokeColor} strokeWidth={Math.max(0.5, (selected || dragging ? 3 : 2) / svgScale)} strokeLinecap="round"
                       strokeDasharray={dashed ? `${5 / svgScale} ${3 / svgScale}` : undefined}
-                      opacity={opacity} pointerEvents="none"
+                      opacity={dragging ? 1 : opacity} pointerEvents="none"
                     />
-                    <circle cx={op.cx} cy={op.cy} r={Math.min(12, Math.max(2, (selected ? 5 : 3.5) / svgScale))} fill={color} opacity={opacity} pointerEvents="none" />
+                    <circle cx={live.x} cy={live.y} r={Math.min(12, Math.max(2, (selected || dragging ? 5 : 3.5) / svgScale))} fill={strokeColor} opacity={dragging ? 1 : opacity} pointerEvents="none" />
                   </g>
                 );
               })}
 
-              {/* Pending add-opening marker */}
-              {pendingPx && (
-                <g pointerEvents="none">
-                  <circle cx={pendingPx.x} cy={pendingPx.y} r={10}
-                    fill="none" stroke="#e2e8f0" strokeWidth={2.5} strokeDasharray="4 3" opacity={0.9} />
-                  {pendingOrientation === 'H'
-                    ? <line x1={pendingPx.x - 12} y1={pendingPx.y} x2={pendingPx.x + 12} y2={pendingPx.y} stroke="#e2e8f0" strokeWidth={3} strokeLinecap="round" />
-                    : <line x1={pendingPx.x} y1={pendingPx.y - 12} x2={pendingPx.x} y2={pendingPx.y + 12} stroke="#e2e8f0" strokeWidth={3} strokeLinecap="round" />
-                  }
-                </g>
+              {/* Pending add-opening marker — always drawn at the point that will actually be
+                  committed (snapped to a wall when one is in range), never a silent surprise. */}
+              {pendingPx && (() => {
+                const targetX = pendingSnap?.pxX ?? pendingPx.x;
+                const targetY = pendingSnap?.pxY ?? pendingPx.y;
+                const orientation = pendingSnap?.orientation ?? pendingOrientation;
+                const jumped = Math.hypot(targetX - pendingPx.x, targetY - pendingPx.y) > 3;
+                return (
+                  <g pointerEvents="none">
+                    {/* Raw click point, only shown if it differs from the snapped target */}
+                    {jumped && (
+                      <>
+                        <line x1={pendingPx.x} y1={pendingPx.y} x2={targetX} y2={targetY}
+                          stroke="#f97316" strokeWidth={1.5} strokeDasharray="3 2" opacity={0.85} />
+                        <circle cx={pendingPx.x} cy={pendingPx.y} r={4} fill="none" stroke="#f97316" strokeWidth={1.5} opacity={0.85} />
+                      </>
+                    )}
+                    <circle cx={targetX} cy={targetY} r={10}
+                      fill="none" stroke={jumped ? '#f97316' : '#e2e8f0'} strokeWidth={2.5} strokeDasharray="4 3" opacity={0.95} />
+                    {orientation === 'H'
+                      ? <line x1={targetX - 12} y1={targetY} x2={targetX + 12} y2={targetY} stroke={jumped ? '#f97316' : '#e2e8f0'} strokeWidth={3} strokeLinecap="round" />
+                      : <line x1={targetX} y1={targetY - 12} x2={targetX} y2={targetY + 12} stroke={jumped ? '#f97316' : '#e2e8f0'} strokeWidth={3} strokeLinecap="round" />
+                    }
+                  </g>
+                );
+              })()}
+
+              {/* Live preview while drawing a brand-new wall */}
+              {wallDrawPreview && (
+                <line
+                  x1={wallDrawPreview.x1} y1={wallDrawPreview.y1} x2={wallDrawPreview.x2} y2={wallDrawPreview.y2}
+                  stroke="#22d3ee" strokeWidth={Math.max(2, 4 / svgScale)} strokeLinecap="round"
+                  strokeDasharray={`${6 / svgScale} ${4 / svgScale}`} opacity={0.9} pointerEvents="none"
+                />
               )}
             </svg>
 
@@ -534,8 +853,31 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           {/* Wall operations */}
           <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3">
             <p className="mb-2 text-xs font-bold text-neutral-200">牆線操作</p>
-            {selectedWall && onUpdateWall && (
-              <p className="mb-2 text-center text-[10px] text-neutral-500">拖曳黃點調整端點，拖曳紫點調整彎折</p>
+
+            {onAddWall && (
+              <button
+                onClick={() => addWallMode ? setAddWallMode(false) : (setAddWallMode(true), setAddMode(false), setPendingPx(null))}
+                className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold transition-colors ${
+                  addWallMode
+                    ? 'border-cyan-400/40 bg-cyan-500/12 text-cyan-300 hover:border-cyan-400/60'
+                    : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
+                }`}
+              >
+                {addWallMode ? <X size={12} /> : <Plus size={12} />}
+                {addWallMode ? '退出繪製模式' : '手動新增牆線'}
+              </button>
+            )}
+            {addWallMode && (
+              <p className="mb-2 text-center text-[10px] leading-relaxed text-cyan-400/70">
+                按住拖曳畫出新牆線（自動吸附水平/垂直）<br />
+                <span className="text-cyan-400/50">Esc 可退出</span>
+              </p>
+            )}
+
+            {selectedWall && onUpdateWall && !addWallMode && (
+              <p className="mb-2 text-center text-[10px] leading-relaxed text-neutral-500">
+                拖曳牆身可整條移動，拖曳黃點調整端點，拖曳紫點調整彎折
+              </p>
             )}
             {/* Bend point controls */}
             {selectedWall && onUpdateWall && (
@@ -582,7 +924,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
             {/* Manual mark toggle */}
             <button
-              onClick={() => addMode ? (setAddMode(false), setPendingPx(null)) : setAddMode(true)}
+              onClick={() => addMode ? (setAddMode(false), setPendingPx(null)) : (setAddMode(true), setAddWallMode(false))}
               className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold transition-colors ${
                 addMode
                   ? 'border-amber-400/40 bg-amber-500/12 text-amber-300 hover:border-amber-400/60'
@@ -616,6 +958,11 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     垂直牆
                   </button>
                 </div>
+                <p className={`text-[10px] leading-relaxed ${pendingSnap ? 'text-neutral-500' : 'text-orange-400'}`}>
+                  {pendingSnap
+                    ? `將貼齊牆線 ${pendingSnap.wall.id}（圖上橘色標記＝實際落點，若非預期請改點旁邊或切換水平/垂直）`
+                    : '附近沒有可貼齊的牆線，將以原始點座標放置（不會嵌入牆體）'}
+                </p>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="number" min="50" max="200" step="5"
@@ -649,8 +996,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     <Trash2 size={13} />刪除選取開口
                   </button>
                 ) : (
-                  <p className="text-center text-[10px] text-neutral-500">
-                    點選圖上<span className="text-emerald-400">綠色標記</span>可選取開口
+                  <p className="text-center text-[10px] leading-relaxed text-neutral-500">
+                    點選圖上<span className="text-emerald-400">綠色標記</span>可選取開口<br />
+                    {onUpdateOpening && <>直接拖曳標記可自由調整位置</>}
                   </p>
                 )}
               </div>

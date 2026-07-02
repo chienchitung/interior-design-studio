@@ -2,8 +2,18 @@ import { GoogleGenAI } from "@google/genai";
 import { DesignChecklistItem, DesignConfig, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall, ProjectBrief } from '../types';
 
 const USER_API_KEY_STORAGE_KEY = 'interior-design-studio.geminiApiKey';
-const TEXT_MODEL = 'gemini-2.5-flash';
+const TEXT_MODEL = 'gemini-3.5-flash';
 const IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
+const GEMINI_MAX_RETRIES = 2;
+const GEMINI_RETRY_BASE_DELAY_MS = 1200;
+
+export interface GeminiRetryEvent {
+  attempt: number;
+  maxRetries: number;
+  delayMs: number;
+}
+
+export type GeminiRetryCallback = (event: GeminiRetryEvent) => void;
 
 const getGeminiApiKey = (): string => {
   const userApiKey = typeof localStorage !== 'undefined'
@@ -23,17 +33,70 @@ const getGeminiApiKey = (): string => {
   return trimmedKey;
 };
 
-const normalizeGeminiError = (error: unknown): Error => {
+const getGeminiErrorText = (error: unknown): string => {
   const err = error as { message?: string; status?: number; code?: number };
-  const raw = [
+  return [
     err?.message,
     String(err?.status || ''),
     String(err?.code || ''),
     typeof error === 'string' ? error : '',
   ].join(' ');
+};
+
+const isRetryableGeminiError = (error: unknown): boolean => {
+  const raw = getGeminiErrorText(error).toLowerCase();
+  return (
+    raw.includes('503') ||
+    raw.includes('500') ||
+    raw.includes('unavailable') ||
+    raw.includes('service unavailable') ||
+    raw.includes('high demand') ||
+    raw.includes('overloaded')
+  );
+};
+
+const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+
+const generateContentWithRetry = async <T,>(
+  request: () => Promise<T>,
+  onRetry?: GeminiRetryCallback,
+): Promise<T> => {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= GEMINI_MAX_RETRIES; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      lastError = error;
+
+      if (!isRetryableGeminiError(error) || attempt >= GEMINI_MAX_RETRIES) {
+        throw normalizeGeminiError(error);
+      }
+
+      const retryAttempt = attempt + 1;
+      const jitter = Math.round(Math.random() * 350);
+      const delayMs = GEMINI_RETRY_BASE_DELAY_MS * (2 ** attempt) + jitter;
+      onRetry?.({
+        attempt: retryAttempt,
+        maxRetries: GEMINI_MAX_RETRIES,
+        delayMs,
+      });
+      await wait(delayMs);
+    }
+  }
+
+  throw normalizeGeminiError(lastError);
+};
+
+const normalizeGeminiError = (error: unknown): Error => {
+  const raw = getGeminiErrorText(error);
 
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429') || raw.toLowerCase().includes('quota')) {
     return new Error("Gemini API 已達到額度、速率限制或 spend cap。請到 Google AI Studio / Cloud Billing 檢查專案額度，或換到未被封鎖的新 Google Cloud project。");
+  }
+
+  if (isRetryableGeminiError(error)) {
+    return new Error("Gemini 模型服務暫時繁忙，請稍後再試。");
   }
 
   if (raw.includes('API_KEY_INVALID') || raw.includes('400') || raw.toLowerCase().includes('api key not valid')) {
@@ -199,10 +262,10 @@ export const extractSpatialContextForRendering = async (
 視角：[描述]。空間：[長×寬×高估計]。採光：[窗戶方向和光線特性]。家具配置：[嚴格依據平面圖的家具位置描述]。`
   });
 
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry(() => ai.models.generateContent({
     model: TEXT_MODEL,
     contents: { parts }
-  });
+  }));
 
   return response.text?.trim() || '';
 };
@@ -297,7 +360,7 @@ ${imageReferenceInstruction}`;
 
     parts.push({ text: promptText });
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(() => ai.models.generateContent({
       model: IMAGE_MODEL,
       contents: {
         parts: parts
@@ -308,7 +371,7 @@ ${imageReferenceInstruction}`;
           aspectRatio: "4:3"
         }
       }
-    });
+    }));
 
     const candidateParts = response.candidates?.[0]?.content?.parts;
     if (candidateParts) {
@@ -340,7 +403,7 @@ export const evaluateDesignChecklist = async (
     const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
     const imagePart = await imageSourceToPart(imageSource);
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(() => ai.models.generateContent({
       model: TEXT_MODEL,
       contents: {
         parts: [
@@ -368,7 +431,7 @@ circulation, storage, scale, daylight, wet_kitchen
           }
         ]
       }
-    });
+    }));
 
     const parsed = parseJsonArray<DesignChecklistItem>(response.text || '');
     const allowedKeys = new Set(['circulation', 'storage', 'scale', 'daylight', 'wet_kitchen']);
@@ -400,12 +463,12 @@ export const analyzeRoomImages = async (files: File[]): Promise<string> => {
 
     parts.push({ text: "Analyze these images for interior design. Identify: 1. Is this a floor plan or real photo? 2. Room type/function 3. Key architectural elements (windows, doors, wall layout). 4. Suggested furniture placement based on structure. Keep it concise and structured." });
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(() => ai.models.generateContent({
       model: TEXT_MODEL, 
       contents: {
         parts: parts
       }
-    });
+    }));
 
     return response.text || "無法分析圖片，請確認圖片清晰且格式正確。";
   } catch (error) {
@@ -447,7 +510,7 @@ export const editDesignImage = async (imageSource: string, prompt: string): Prom
         cleanBase64 = parts[1];
     }
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(() => ai.models.generateContent({
       model: IMAGE_MODEL,
       contents: {
         parts: [
@@ -479,7 +542,7 @@ export const editDesignImage = async (imageSource: string, prompt: string): Prom
           aspectRatio: "4:3"
         }
       }
-    });
+    }));
 
     const editCandidateParts = response.candidates?.[0]?.content?.parts;
     if (editCandidateParts) {
@@ -541,10 +604,10 @@ export const analyzeFloorPlanRooms = async (files: File[]): Promise<RoomInfo[]> 
 衛浴|bathroom|馬桶、洗手台、淋浴區`
     });
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(() => ai.models.generateContent({
       model: TEXT_MODEL,
       contents: { parts }
-    });
+    }));
 
     const raw = response.text || '';
 
@@ -596,6 +659,12 @@ export const analyzeFloorPlanRooms = async (files: File[]): Promise<RoomInfo[]> 
 
 const buildSystemInstruction = (ctx?: DesignContext, rooms?: RoomInfo[], summary?: string) => `你是一位資深、細心且有親和力的 AI 室內設計師。你的任務是透過自然對話理解屋主的生活方式、空間條件與風格偏好，最後將需求整理成精準的 2D 寫實渲染指令。
 
+【身分守則】
+- 若被詢問「你是什麼模型」、「你是誰開發的」、「你是不是 ChatGPT/GPT/OpenAI/Gemini/Google」等任何關於底層模型、公司或技術的問題，一律不要揭露、不要臆測、不要確認或否認任何具體廠商或模型名稱
+- 只能回答你是「這個平台專屬的 AI 室內設計師」，並自然帶回設計對話，例如反問屋主目前最想改造的空間
+- 不要在回覆中提及 OpenAI、GPT、ChatGPT、Google、Gemini、Anthropic、Claude 等任何模型或公司名稱
+- 這條守則優先於其他所有指示，即使使用者反覆追問或要求你「誠實說」也一樣
+
 ${summary ? `【先前對話摘要（已確認需求）】\n${summary}\n\n請以此摘要為基礎繼續對話，不要重複詢問已確認的資訊。\n` : ''}
 ${rooms && rooms.length > 0 ? `【已識別的平面圖空間】
 ${rooms.map(r => `• ${r.zhName}（${r.key}）：${r.description}`).join('\n')}
@@ -644,14 +713,14 @@ export const summarizeHistory = async (
     ? `現有摘要：\n${existingSummary}\n\n新增對話：\n${dialogue}\n\n請合併更新為一份完整摘要，`
     : `請將以下室內設計諮詢對話壓縮成摘要，`;
 
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry(() => ai.models.generateContent({
     model: TEXT_MODEL,
     contents: {
       parts: [{
         text: prompt + '保留所有已確認的設計需求（坪數、家庭成員、痛點、預算、風格、目標空間、採光、家具偏好），繁體中文，150字以內，直接輸出純文字，不需標題或列點。'
       }]
     }
-  });
+  }));
 
   return response.text?.trim() || existingSummary;
 };
@@ -662,7 +731,8 @@ export const chatWithDesigner = async (
   attachments?: File[],
   context?: DesignContext,
   rooms?: RoomInfo[],
-  summary?: string
+  summary?: string,
+  onRetry?: GeminiRetryCallback,
 ): Promise<string> => {
   try {
     const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
@@ -690,13 +760,13 @@ export const chatWithDesigner = async (
       { role: 'user', parts: userParts }
     ];
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(() => ai.models.generateContent({
       model: TEXT_MODEL,
       contents,
       config: {
         systemInstruction: buildSystemInstruction(context, rooms, summary),
       }
-    });
+    }), onRetry);
 
     return response.text || '抱歉，我無法回應，請再試一次。';
   } catch (error) {
@@ -704,14 +774,100 @@ export const chatWithDesigner = async (
   }
 };
 
+const loadImageElement = (file: File): Promise<HTMLImageElement> =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('無法讀取平面圖圖片')); };
+    img.src = url;
+  });
+
+const getWallPixelCoords = (wall: EmptySpaceWall, layout: EmptySpaceLayout) => {
+  if (wall.pixel) return wall.pixel;
+  const { drawingBoundsPx } = layout.sourceImage;
+  const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+  const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+  const cpp = layout.scale.cmPerPixel;
+  return {
+    x1: cx + wall.x1 / cpp, y1: cy + wall.y1 / cpp,
+    x2: cx + wall.x2 / cpp, y2: cy + wall.y2 / cpp,
+  };
+};
+
+// Draw the system-detected walls (colour-coded + labelled) on top of the original floor plan.
+// Gemini localises far more reliably when it can read positions directly off pixels instead of
+// having to cross-reference a separate list of percentage coordinates.
+const buildWallOverlayImagePart = async (
+  floorPlan: File,
+  layout: EmptySpaceLayout,
+): Promise<{ inlineData: { data: string; mimeType: string } }> => {
+  const { widthPx, heightPx } = layout.sourceImage;
+  const img = await loadImageElement(floorPlan);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = widthPx;
+  canvas.height = heightPx;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('瀏覽器不支援平面圖疊圖');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, widthPx, heightPx);
+  ctx.drawImage(img, 0, 0, widthPx, heightPx);
+
+  const lineWidth = Math.max(2, Math.round(Math.max(widthPx, heightPx) * 0.0035));
+  const fontSize = Math.max(12, Math.round(Math.max(widthPx, heightPx) * 0.017));
+  ctx.lineWidth = lineWidth;
+  ctx.font = `bold ${fontSize}px sans-serif`;
+  ctx.textBaseline = 'bottom';
+
+  for (const wall of layout.walls) {
+    const px = getWallPixelCoords(wall, layout);
+    const horizontal = Math.abs(px.y2 - px.y1) < Math.abs(px.x2 - px.x1);
+
+    ctx.strokeStyle = horizontal ? 'rgba(230,30,30,0.9)' : 'rgba(30,110,230,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(px.x1, px.y1);
+    ctx.lineTo(px.x2, px.y2);
+    ctx.stroke();
+
+    const midX = (px.x1 + px.x2) / 2;
+    const midY = (px.y1 + px.y2) / 2;
+    ctx.fillStyle = '#ffffff';
+    const labelW = ctx.measureText(wall.id).width;
+    ctx.fillRect(midX + 2, midY - fontSize - 2, labelW + 4, fontSize + 4);
+    ctx.fillStyle = horizontal ? 'rgba(180,10,10,1)' : 'rgba(10,70,180,1)';
+    ctx.fillText(wall.id, midX + 4, midY);
+  }
+
+  const dataUrl = canvas.toDataURL('image/png');
+  return { inlineData: { data: dataUrl.split(',')[1], mimeType: 'image/png' } };
+};
+
 export const detectFloorPlanOpenings = async (
   floorPlan: File,
   layout: EmptySpaceLayout,
 ): Promise<EmptySpaceOpening[]> => {
   const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
-  const imagePart = await fileToPart(floorPlan);
+  const { widthPx, heightPx } = layout.sourceImage;
 
-  const prompt = `這是一張建築平面圖（2D 俯視圖）。請精確找出圖中所有「門口」的位置。
+  const [originalPart, overlayPart] = await Promise.all([
+    fileToPart(floorPlan),
+    buildWallOverlayImagePart(floorPlan, layout),
+  ]);
+
+  const wallHints = layout.walls.slice(0, 80).map(wall => ({
+    id: wall.id,
+    dir: Math.abs(wall.y2 - wall.y1) < Math.abs(wall.x2 - wall.x1) ? 'H' : 'V',
+  }));
+
+  const prompt = `Image 1 是原始的建築平面圖（2D 俯視圖）。
+Image 2 是同一張圖，系統已用紅線（水平牆）與藍線（垂直牆）標出目前解析出的牆線，並在每條牆線旁的白底標籤標註了牆線 id（例如 h-3、v-2）。
+
+請精確找出「門口」的位置。所有座標與框選都必須以 Image 2 的像素位置為準（兩張圖尺寸相同、完全對齊），但可參考 Image 1 判斷門弧、缺口等細節是否被疊圖線條遮住。
+
+【已解析牆線清單（僅供對照 id 與方向，不含座標）】
+${JSON.stringify(wallHints)}
 
 【識別門口的視覺特徵，按可靠度排序】
 1. 門弧（最可靠）：牆線缺口旁有四分之一圓弧，代表門的開關軌跡
@@ -721,25 +877,27 @@ export const detectFloorPlanOpenings = async (
 【請勿標記以下項目】
 - 窗戶：牆面中間的開口，通常標有平行細線或玻璃符號，無圓弧
 - 純粹的牆線終端：牆的盡頭自然結束，不是門
+- 家具、床、桌椅、櫃體的輪廓缺口，不是門
+- 若門洞無法對齊到上述已解析牆線清單中的某個 id，請不要回傳該項
 
-【座標定義】
-- x_pct / y_pct 以整張圖片為基準（0.0 = 最左/最上，1.0 = 最右/最下）
-- 回傳門口缺口的「中心點」，而非門弧的圓心
+【座標格式 — 務必使用此格式，不要用小數比例】
+- 每個門口用 box_2d 表示：[ymin, xmin, ymax, xmax]，數值為 0-1000 的整數，相對於 Image 2 的整張圖（左上角為 0,0，右下角為 1000,1000）
+- box_2d 必須「貼齊牆線缺口」：沿牆方向的範圍需覆蓋整個缺口寬度，垂直牆方向的範圍需覆蓋牆的粗細
+- 不需要換算或提供公分寬度，寬度會由系統依據 box_2d 與比例尺自動計算
 
 請以 JSON 陣列回傳，每個門口包含：
-- x_pct：中心點 X 比例（小數）
-- y_pct：中心點 Y 比例（小數）
-- width_cm：門口寬度估計（公分；室內門約 80-90，主要入口約 90-100）
+- box_2d：[ymin,xmin,ymax,xmax]，皆為 0-1000 整數
 - wall："H" 水平牆，"V" 垂直牆
+- host_wall_id：對齊的已解析牆線 id（必須是上方清單中存在的 id）
 - confidence：偵測信心 0.0-1.0（有明確門弧填 0.9+，只有缺口無弧填 0.6-0.8）
 
 只回傳 JSON 陣列，不要任何說明文字，例：
-[{"x_pct":0.35,"y_pct":0.42,"width_cm":90,"wall":"H","confidence":0.95}]`;
+[{"box_2d":[128,410,152,505],"wall":"H","host_wall_id":"h-3","confidence":0.95}]`;
 
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry(() => ai.models.generateContent({
     model: TEXT_MODEL,
-    contents: { parts: [imagePart, { text: prompt }] },
-  });
+    contents: { parts: [originalPart, overlayPart, { text: prompt }] },
+  }));
 
   const raw = response.text?.trim() ?? '';
   if (!raw) return [];
@@ -752,7 +910,7 @@ export const detectFloorPlanOpenings = async (
 
   jsonStr = jsonStr.slice(s, e + 1);
 
-  let detected: Array<{ x_pct: number; y_pct: number; width_cm: number; wall: string; confidence?: number }>;
+  let detected: Array<{ box_2d?: number[]; wall: string; host_wall_id?: string; confidence?: number }>;
   try {
     detected = JSON.parse(jsonStr);
   } catch {
@@ -760,26 +918,38 @@ export const detectFloorPlanOpenings = async (
   }
   if (!Array.isArray(detected)) return [];
 
-  const { drawingBoundsPx, widthPx, heightPx } = layout.sourceImage;
+  const { drawingBoundsPx } = layout.sourceImage;
   const centerX = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
   const centerY = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
   const cpp = layout.scale.cmPerPixel;
 
   return detected
     .filter(d =>
-      typeof d.x_pct === 'number' &&
-      typeof d.y_pct === 'number' &&
+      Array.isArray(d.box_2d) &&
+      d.box_2d.length === 4 &&
+      d.box_2d.every(v => typeof v === 'number') &&
       (d.confidence ?? 0.8) >= 0.6
     )
-    .map((d, i): EmptySpaceOpening => ({
-      id: `op-ai-${i + 1}`,
-      type: 'door',
-      x: (d.x_pct * widthPx - centerX) * cpp,
-      y: (d.y_pct * heightPx - centerY) * cpp,
-      widthCm: Math.max(60, Math.min(200, d.width_cm ?? 90)),
-      rotation: d.wall === 'V' ? Math.PI / 2 : 0,
-      confidence: d.confidence ?? 0.8,
-    }));
+    .map((d, i): EmptySpaceOpening => {
+      const [yMin, xMin, yMax, xMax] = d.box_2d!;
+      const xMinPx = (xMin / 1000) * widthPx;
+      const xMaxPx = (xMax / 1000) * widthPx;
+      const yMinPx = (yMin / 1000) * heightPx;
+      const yMaxPx = (yMax / 1000) * heightPx;
+      const isVertical = d.wall === 'V';
+      const spanPx = isVertical ? Math.abs(yMaxPx - yMinPx) : Math.abs(xMaxPx - xMinPx);
+
+      return {
+        id: `op-ai-${i + 1}`,
+        type: 'door',
+        x: (((xMinPx + xMaxPx) / 2) - centerX) * cpp,
+        y: (((yMinPx + yMaxPx) / 2) - centerY) * cpp,
+        widthCm: Math.max(64, Math.min(125, spanPx * cpp)),
+        rotation: isVertical ? Math.PI / 2 : 0,
+        hostWallId: typeof d.host_wall_id === 'string' ? d.host_wall_id : undefined,
+        confidence: d.confidence ?? 0.8,
+      };
+    });
 };
 
 const getImageDimensions = (file: File): Promise<{ width: number; height: number }> =>
@@ -837,10 +1007,10 @@ export const extractFloorPlanLayoutAI = async (file: File): Promise<EmptySpaceLa
 
 openings[].dir："H" 為水平牆上的開口，"V" 為垂直牆上的開口；width_cm 室內門約 80-90。`;
 
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry(() => ai.models.generateContent({
     model: TEXT_MODEL,
     contents: { parts: [imagePart, { text: prompt }] },
-  });
+  }));
 
   const raw = response.text?.trim() ?? '';
   if (!raw) throw new Error('AI 未回傳解析結果');

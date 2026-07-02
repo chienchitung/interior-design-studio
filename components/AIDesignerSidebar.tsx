@@ -8,6 +8,7 @@ import {
   analyzeFloorPlanRooms,
   ChatMessage,
   DesignContext,
+  GeminiRetryEvent,
   RoomInfo,
 } from '../services/geminiService';
 import { ProjectBrief } from '../types';
@@ -395,6 +396,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryNotice, setRetryNotice] = useState<string | null>(null);
   const [isComposing, setIsComposing] = useState(false); // track IME composition
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [isChatExpanded, setIsChatExpanded] = useState(false);
@@ -417,8 +419,8 @@ const AIDesignerSidebar: React.FC<Props> = ({
     hasRealScene: context.hasRealScene,
   };
 
-  // ConversationSummaryBufferMemory: compress history after 10 rounds (20 messages)
-  const SUMMARY_THRESHOLD = 20;
+  // ConversationSummaryBufferMemory: compress history after 6 rounds (12 messages)
+  const SUMMARY_THRESHOLD = 12;
   const KEEP_RECENT = 6; // keep last 3 rounds verbatim
   const [conversationSummary, setConversationSummary] = useState('');
   const isSummarizingRef = useRef(false);
@@ -501,6 +503,10 @@ const AIDesignerSidebar: React.FC<Props> = ({
   const prevRealScenesCount = useRef(0);
   const chatInFlightRef = useRef(false);
 
+  const handleGeminiRetry = useCallback((event: GeminiRetryEvent) => {
+    setRetryNotice(`模型暫時繁忙，正在重新嘗試（${event.attempt}/${event.maxRetries}）...`);
+  }, []);
+
   // Auto-resize textarea to content (max 5 lines)
   const adjustTextareaHeight = (ref: React.RefObject<HTMLTextAreaElement | null> = inputRef) => {
     const el = ref.current;
@@ -570,11 +576,27 @@ const AIDesignerSidebar: React.FC<Props> = ({
       isSummarizingRef.current = false;
     }
   }, []);
-  // Auto-scroll
+  const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const options: ScrollIntoViewOptions = { behavior, block: 'end' };
+    bottomRef.current?.scrollIntoView(options);
+    expandedBottomRef.current?.scrollIntoView(options);
+  }, []);
+
+  // Auto-scroll when the thread structure changes.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-    expandedBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isLoading, analyzingRooms]);
+    scrollChatToBottom('smooth');
+  }, [messages, isLoading, analyzingRooms, error, retryNotice, compactionBanner, scrollChatToBottom]);
+
+  // Keep following the bottom while assistant responses grow during the typewriter animation.
+  useEffect(() => {
+    if (typingPhase !== 'typing' && animatedAssistantIndex === null) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      scrollChatToBottom('auto');
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [typedText, typingPhase, animatedAssistantText, animatedAssistantIndex, scrollChatToBottom]);
 
   useEffect(() => {
     if (!isChatExpanded) return;
@@ -664,21 +686,25 @@ const AIDesignerSidebar: React.FC<Props> = ({
     if (chatInFlightRef.current || isLoading) return;
 
     setSelectedRoom(room);
-    const attachmentNote = referenceFiles.length > 0 ? `\n\n已附加參考資料：${summarizeReferenceFiles(referenceFiles)}` : '';
+    const attachedFiles = referenceFiles.length > 0 ? [...referenceFiles] : [];
+    const attachmentNote = attachedFiles.length > 0 ? `\n\n已附加參考資料：${summarizeReferenceFiles(attachedFiles)}` : '';
     const userMsg = `我想渲染${room.zhName}。`;
     const userChatMsg: ChatMessage = { role: 'user', content: `${userMsg}${attachmentNote}` };
     const newHistory = [...messages, userChatMsg];
     setMessages(newHistory);
     chatInFlightRef.current = true;
     setIsLoading(true);
+    setError(null);
+    setRetryNotice(null);
     try {
       const reply = await chatWithDesigner(
         messages,
         userMsg,
-        referenceFiles.length > 0 ? referenceFiles : undefined,
+        attachedFiles.length > 0 ? attachedFiles : undefined,
         aiContext,
         roomList,
-        conversationSummary || undefined
+        conversationSummary || undefined,
+        handleGeminiRetry
       );
       const extracted = extractRenderPrompt(reply);
       const brief = extractProjectBrief(reply);
@@ -686,6 +712,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
       const nextMessages = [...newHistory, { role: 'assistant' as const, content: displayed }];
       setMessages(nextMessages);
       animateAssistantMessage(nextMessages.length - 1, displayed);
+      if (attachedFiles.length > 0) setReferenceFiles([]);
       if (extracted) {
         setRenderPrompt(extracted);
         setShowRenderPromptDetails(false);
@@ -698,10 +725,11 @@ const AIDesignerSidebar: React.FC<Props> = ({
     } catch (e: any) {
       setError(e.message);
     } finally {
+      setRetryNotice(null);
       chatInFlightRef.current = false;
       setIsLoading(false);
     }
-  }, [messages, aiContext, roomList, isLoading, referenceFiles, conversationSummary, compressHistory, animateAssistantMessage]);
+  }, [messages, aiContext, roomList, isLoading, referenceFiles, conversationSummary, compressHistory, animateAssistantMessage, handleGeminiRetry]);
 
   // Send user message
   const send = useCallback(async (text: string) => {
@@ -717,9 +745,11 @@ const AIDesignerSidebar: React.FC<Props> = ({
       expandedInputRef.current.style.height = 'auto';
     }
     setError(null);
+    setRetryNotice(null);
 
     const messageText = cleanText || '請先閱讀我上傳的報價單或參考資料，整理重點並告訴我還缺哪些資訊。';
-    const attachmentNote = hasReferences ? `\n\n已附加參考資料：${summarizeReferenceFiles(referenceFiles)}` : '';
+    const attachedFiles = hasReferences ? [...referenceFiles] : [];
+    const attachmentNote = attachedFiles.length > 0 ? `\n\n已附加參考資料：${summarizeReferenceFiles(attachedFiles)}` : '';
     const userMsg: ChatMessage = { role: 'user', content: `${messageText}${attachmentNote}` };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
@@ -730,10 +760,11 @@ const AIDesignerSidebar: React.FC<Props> = ({
       const reply = await chatWithDesigner(
         messages,
         messageText,
-        hasReferences ? referenceFiles : undefined,
+        attachedFiles.length > 0 ? attachedFiles : undefined,
         aiContext,
         roomList.length > 0 ? roomList : undefined,
-        conversationSummary || undefined
+        conversationSummary || undefined,
+        handleGeminiRetry
       );
       const extracted = extractRenderPrompt(reply);
       const brief = extractProjectBrief(reply);
@@ -741,6 +772,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
       const nextMessages = [...nextHistory, { role: 'assistant' as const, content: displayed }];
       setMessages(nextMessages);
       animateAssistantMessage(nextMessages.length - 1, displayed);
+      if (attachedFiles.length > 0) setReferenceFiles([]);
       if (extracted) {
         setRenderPrompt(extracted);
         setShowRenderPromptDetails(false);
@@ -753,11 +785,12 @@ const AIDesignerSidebar: React.FC<Props> = ({
     } catch (e: any) {
       setError(e.message || '回應失敗，請再試一次。');
     } finally {
+      setRetryNotice(null);
       chatInFlightRef.current = false;
       setIsLoading(false);
       (isChatExpanded ? expandedInputRef.current : inputRef.current)?.focus();
     }
-  }, [messages, isLoading, referenceFiles, aiContext, roomList, conversationSummary, compressHistory, animateAssistantMessage, isChatExpanded]);
+  }, [messages, isLoading, referenceFiles, aiContext, roomList, conversationSummary, compressHistory, animateAssistantMessage, isChatExpanded, handleGeminiRetry]);
 
   const clearAll = () => {
     setMessages([INITIAL_MESSAGE]);
@@ -771,6 +804,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
     setAnimatedAssistantText('');
     setConversationSummary('');
     setError(null);
+    setRetryNotice(null);
     setShowRenderPromptDetails(false);
     prevFloorPlanName.current = '';
     prevRealScenesCount.current = 0;
@@ -845,6 +879,13 @@ const AIDesignerSidebar: React.FC<Props> = ({
         <div className={`flex justify-start ${surface === 'expanded' ? 'gap-3' : 'gap-1.5'}`}>
           <DesignerAvatar />
           <TypingDots surface={surface} />
+        </div>
+      )}
+
+      {retryNotice && (
+        <div className={`${surface === 'expanded' ? 'ml-11 text-xs px-3 py-2 max-w-3xl' : 'ml-8 mr-1 text-[10px] px-2.5 py-1.5'} inline-flex w-fit items-center gap-2 rounded-lg border border-amber-700/40 bg-amber-950/20 text-amber-200`}>
+          <Loader2 size={surface === 'expanded' ? 13 : 10} className="flex-shrink-0 animate-spin" />
+          <span>{retryNotice}</span>
         </div>
       )}
 
@@ -936,7 +977,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
           </button>
           <span className={`${surface === 'expanded' ? 'text-xs' : 'text-[9px]'} text-neutral-600 select-none truncate`}>
             {referenceFiles.length > 0
-              ? `${referenceFiles.length} 個附件會送給 AI`
+              ? `${referenceFiles.length} 個附件本輪會送給 AI`
               : 'Enter 送出　Shift+Enter 換行'}
           </span>
         </div>
