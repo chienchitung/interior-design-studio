@@ -7,6 +7,7 @@ interface FloorPlanEmptyViewerProps {
   layout: EmptySpaceLayout;
   furnishings?: EmptyRoomFurnishingKey[];
   style?: DesignStyle;
+  targetRoomId?: string | null;
 }
 
 const WALL_HEIGHT_M = 2.6;
@@ -117,6 +118,7 @@ const addFurnitureToScene = (
   layout: EmptySpaceLayout,
   furnishings: EmptyRoomFurnishingKey[],
   style: DesignStyle,
+  targetRoomId?: string | null,
 ) => {
   if (furnishings.length === 0) return;
 
@@ -134,10 +136,20 @@ const addFurnitureToScene = (
   const rugMat = new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.95, transparent: true, opacity: 0.72 });
   const wallDecorMat = new THREE.MeshStandardMaterial({ color: 0xf4efe7, roughness: 0.76 });
 
-  const minX = layout.bounds.minX / 100;
-  const maxX = layout.bounds.maxX / 100;
-  const minZ = layout.bounds.minY / 100;
-  const maxZ = layout.bounds.maxY / 100;
+  const targetRoom = layout.rooms.find(room => room.id === targetRoomId);
+  const targetPoints = targetRoom?.polygon ?? [];
+  const placementBounds = targetPoints.length >= 3
+    ? {
+        minX: Math.min(...targetPoints.map(point => point.x)),
+        maxX: Math.max(...targetPoints.map(point => point.x)),
+        minY: Math.min(...targetPoints.map(point => point.y)),
+        maxY: Math.max(...targetPoints.map(point => point.y)),
+      }
+    : layout.bounds;
+  const minX = placementBounds.minX / 100;
+  const maxX = placementBounds.maxX / 100;
+  const minZ = placementBounds.minY / 100;
+  const maxZ = placementBounds.maxY / 100;
   const widthM = Math.max(2, maxX - minX);
   const depthM = Math.max(2, maxZ - minZ);
   const scale = Math.max(0.72, Math.min(1.15, Math.min(widthM, depthM) / 5.2));
@@ -296,6 +308,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   layout,
   furnishings = [],
   style = DesignStyle.MODERN,
+  targetRoomId = null,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
@@ -624,7 +637,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       .filter(op => !renderedOpeningIds.has(op.id))
       .forEach(addOpeningFallbackMarker);
 
-    addFurnitureToScene(scene, layout, furnishings, style);
+    addFurnitureToScene(scene, layout, furnishings, style, targetRoomId);
 
     const maxDim = Math.max(widthM, depthM);
     camera.position.set(maxDim * 0.48, Math.max(5.2, maxDim * 0.9), maxDim * 0.68);
@@ -666,7 +679,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
       mount.removeChild(renderer.domElement);
     };
-  }, [furnishings, layout, style]);
+  }, [furnishings, layout, style, targetRoomId]);
 
   return (
     <div className="relative h-full w-full overflow-hidden rounded-xl border border-neutral-800 bg-black">
@@ -681,8 +694,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             軟裝 {furnishings.length} 件
           </p>
         )}
+        <p className="mt-0.5 text-[11px] text-neutral-500">
+          {targetRoomId ? '家具依選定房間範圍配置' : '整屋比例草稿，未檢查房間與動線'}
+        </p>
         <p className="mt-0.5 text-[11px] text-neutral-600">
-          {layout.scale.confidence === 'calibrated' ? '比例已校正' : '比例待校正'} · 信心 {Math.round(layout.diagnostics.averageWallConfidence * 100)}%
+          {layout.scale.confidence === 'calibrated' ? '比例已校正' : '比例待校正'} · {layout.rooms.length > 0 ? '房間範圍已確認' : '牆線仍待人工確認'}
         </p>
       </div>
     </div>

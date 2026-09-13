@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2 } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
 import { BrandLogo } from './components/BrandMark';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
 import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
-import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey } from './types';
+import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
+import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStorage';
 
 const ThreeRoomViewer = lazy(() =>
   import('./components/ThreeRoomViewer').then(m => ({ default: m.ThreeRoomViewer }))
@@ -109,6 +110,20 @@ const REFINE_PRESETS_BY_ROOM: Record<string, { label: string; prompt: string }[]
   ],
 };
 
+const normalizeDimensionsToCm = (dimensions: { length: string; width: string; height: string }) => {
+  const normalize = (value: string) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) return value;
+    // Snapshots created before the centimetre migration stored metres (e.g. 5, 4, 2.8).
+    return String(parsed <= 20 ? Math.round(parsed * 100) : parsed);
+  };
+  return {
+    length: normalize(dimensions.length),
+    width: normalize(dimensions.width),
+    height: normalize(dimensions.height),
+  };
+};
+
 // Convert API-returned base64 data URL to a Blob URL to save JS heap memory.
 // Each generated image is ~1–2 MB as base64; a Blob URL is just a short reference.
 const base64ToBlobUrl = (dataUrl: string): string => {
@@ -128,6 +143,73 @@ const getStoredApiKey = () => {
   return localStorage.getItem(USER_API_KEY_STORAGE_KEY) || '';
 };
 
+const inferRoomType = (value: string | undefined, fallback: RoomType): RoomType => {
+  const normalized = value?.toLowerCase().replace(/[\s-]+/g, '_') ?? '';
+  if (/浴|bath/.test(normalized)) return RoomType.BATHROOM;
+  if (/廚|kitchen/.test(normalized)) return RoomType.KITCHEN;
+  if (/餐|dining/.test(normalized)) return RoomType.DINING_ROOM;
+  if (/書房|辦公|office|study/.test(normalized)) return RoomType.OFFICE;
+  if (/套房|studio/.test(normalized)) return RoomType.STUDIO;
+  if (/臥|房|bedroom/.test(normalized)) return RoomType.BEDROOM;
+  if (/客廳|起居|living/.test(normalized)) return RoomType.LIVING_ROOM;
+  return fallback;
+};
+
+const inferDesignStyle = (value: string | undefined, fallback: DesignStyle): DesignStyle => {
+  const normalized = value?.toLowerCase() ?? '';
+  if (/侘寂|日式|japandi|wabi/.test(normalized)) return DesignStyle.JAPANDI;
+  if (/北歐|scandinavian|nordic/.test(normalized)) return DesignStyle.SCANDINAVIAN;
+  if (/工業|industrial/.test(normalized)) return DesignStyle.INDUSTRIAL;
+  if (/中世紀|mid.?century/.test(normalized)) return DesignStyle.MID_CENTURY_MODERN;
+  if (/波西米亞|bohemian|boho/.test(normalized)) return DesignStyle.BOHEMIAN;
+  if (/海岸|coastal/.test(normalized)) return DesignStyle.COASTAL;
+  if (/奢華|輕奢|luxury/.test(normalized)) return DesignStyle.LUXURY;
+  if (/極簡|minimal/.test(normalized)) return DesignStyle.MINIMALIST;
+  if (/現代|modern/.test(normalized)) return DesignStyle.MODERN;
+  return fallback;
+};
+
+const updateLayoutAfterWallChange = (
+  layout: EmptySpaceLayout,
+  walls: EmptySpaceLayout['walls'],
+): EmptySpaceLayout => {
+  const points = walls.flatMap(wall => [
+    { x: wall.x1, y: wall.y1 },
+    { x: wall.x2, y: wall.y2 },
+    ...(wall.controlPoints ?? []),
+  ]);
+  const bounds = points.length > 0
+    ? {
+        minX: Math.min(...points.map(point => point.x)),
+        minY: Math.min(...points.map(point => point.y)),
+        maxX: Math.max(...points.map(point => point.x)),
+        maxY: Math.max(...points.map(point => point.y)),
+      }
+    : layout.bounds;
+  const wallIds = new Set(walls.map(wall => wall.id));
+  const openings = layout.openings.filter(opening => !opening.hostWallId || wallIds.has(opening.hostWallId));
+  const averageWallConfidence = walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length);
+  return {
+    ...layout,
+    generatedAt: Date.now(),
+    walls,
+    openings,
+    bounds,
+    rooms: [],
+    issues: [
+      ...layout.issues.filter(issue => issue.targetType !== 'room'),
+      {
+        id: `rooms-invalidated-${Date.now()}`,
+        severity: 'info',
+        targetType: 'room',
+        title: '房間範圍待重新確認',
+        detail: '牆線已變更，原房間邊界已清除，避免家具依過期範圍配置。',
+      },
+    ],
+    diagnostics: { ...layout.diagnostics, averageWallConfidence },
+  };
+};
+
 const App: React.FC = () => {
   const [apiKeyReady, setApiKeyReady] = useState(Boolean(process.env.API_KEY || getStoredApiKey()));
   const [isGenerating, setIsGenerating] = useState(false);
@@ -136,6 +218,9 @@ const App: React.FC = () => {
   const editingRef = useRef(false);
   const spatialContextCache = useRef<Map<string, string>>(new Map());
   const blobUrlsRef = useRef<Set<string>>(new Set());
+  const projectHydratedRef = useRef(false);
+  const projectStorageAvailableRef = useRef(true);
+  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
   // Revoke all Blob URLs on unmount to prevent memory leaks
   useEffect(() => {
@@ -152,18 +237,29 @@ const App: React.FC = () => {
     ...draft,
   });
 
-  const replaceDesignHistory = (imageSource: string, draft: VersionRecordDraft) => {
+  const appendDesignVersion = (imageSource: string, draft: VersionRecordDraft) => {
     const blobUrl = base64ToBlobUrl(imageSource);
-    blobUrlsRef.current.forEach(url => {
-      if (url !== blobUrl) URL.revokeObjectURL(url);
-    });
-    blobUrlsRef.current.clear();
     blobUrlsRef.current.add(blobUrl);
     const record = createVersionRecord(blobUrl, draft);
-    setHistory([blobUrl]);
-    setHistoryIndex(0);
-    setVersionRecords([record]);
+    const nextIndex = history.length;
+    setHistory(prev => [...prev, blobUrl]);
+    setHistoryIndex(nextIndex);
+    setVersionRecords(prev => [...prev, record]);
+    setCompareVersionIndex(null);
+    setViewMode('2d');
+    setActiveWorkflowStep(3);
     runDesignChecklist(record);
+  };
+
+  const clearDesignHistory = () => {
+    blobUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+    blobUrlsRef.current.clear();
+    setHistory([]);
+    setVersionRecords([]);
+    setHistoryIndex(-1);
+    setAppliedRefinements([]);
+    setIsComparing(false);
+    setCompareVersionIndex(null);
   };
 
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
@@ -194,10 +290,17 @@ const App: React.FC = () => {
   const [versionRecords, setVersionRecords] = useState<DesignVersionRecord[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [isComparing, setIsComparing] = useState(false);
+  const [compareVersionIndex, setCompareVersionIndex] = useState<number | null>(null);
   const [currentProjectBrief, setCurrentProjectBrief] = useState<ProjectBrief | null>(null);
 
   // Optional room dimensions injected into the render prompt
   const [roomDimensions, setRoomDimensions] = useState({ length: '', width: '', height: '' });
+  const handleThreeDimensionsChange = useCallback(({ width, length, height }: { width: number; length: number; height: number }) => {
+    setRoomDimensions(prev => {
+      const next = { width: String(width), length: String(length), height: String(height) };
+      return prev.width === next.width && prev.length === next.length && prev.height === next.height ? prev : next;
+    });
+  }, []);
 
   // Synchronize activeWorkflowStep with viewMode and display state
   useEffect(() => {
@@ -232,11 +335,73 @@ const App: React.FC = () => {
   });
   const [floorPlanLayout, setFloorPlanLayout] = useState<EmptySpaceLayout | null>(null);
   const [isAnalyzingFloorPlan, setIsAnalyzingFloorPlan] = useState(false);
+  const [floorPlanAnalysisStage, setFloorPlanAnalysisStage] = useState<'idle' | 'walls' | 'fallback' | 'finalizing'>('idle');
   const [isAIDetectingDoors, setIsAIDetectingDoors] = useState(false);
   const [floorPlanLayoutError, setFloorPlanLayoutError] = useState<string | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
   const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
   const [floorPlanFurnishings, setFloorPlanFurnishings] = useState<EmptyRoomFurnishingKey[]>([]);
+  const [selectedFloorPlanRoomId, setSelectedFloorPlanRoomId] = useState<string | null>(null);
+  const floorPlanAnalysisRevisionRef = useRef(0);
+  const [projectSaveStatus, setProjectSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
+
+  useEffect(() => {
+    let active = true;
+    const restoreProject = async () => {
+      try {
+        const restored = await loadProjectSnapshot();
+        if (!active) return;
+        if (restored) {
+          restored.history.forEach(url => blobUrlsRef.current.add(url));
+          setConfig(restored.config);
+          setHistory(restored.history);
+          setVersionRecords(restored.versionRecords);
+          setHistoryIndex(restored.historyIndex);
+          setCurrentProjectBrief(restored.currentProjectBrief);
+          setRoomDimensions(normalizeDimensionsToCm(restored.roomDimensions));
+          setLightingTime(restored.lightingTime);
+          setFloorPlanLayout(restored.floorPlanLayout);
+          setFloorPlanFurnishings(restored.floorPlanFurnishings);
+          setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
+        }
+        projectHydratedRef.current = true;
+        setProjectSaveStatus('saved');
+      } catch (storageError) {
+        console.error('Project restore failed:', storageError);
+        projectStorageAvailableRef.current = false;
+        setProjectSaveStatus('error');
+      }
+    };
+    restoreProject();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!projectHydratedRef.current || !projectStorageAvailableRef.current) return;
+    setProjectSaveStatus('saving');
+    const timer = window.setTimeout(() => {
+      const snapshot = {
+        config,
+        versionRecords,
+        historyIndex,
+        currentProjectBrief,
+        roomDimensions,
+        lightingTime,
+        floorPlanLayout,
+        floorPlanFurnishings,
+        selectedFloorPlanRoomId,
+      };
+      saveQueueRef.current = saveQueueRef.current
+        .catch(() => undefined)
+        .then(() => saveProjectSnapshot(snapshot))
+        .then(() => setProjectSaveStatus('saved'))
+        .catch(storageError => {
+          console.error('Project save failed:', storageError);
+          setProjectSaveStatus('error');
+        });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, floorPlanFurnishings, selectedFloorPlanRoomId]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -277,7 +442,7 @@ const App: React.FC = () => {
     4: {
       title: '3D 空間配置',
       now: '切到 3D 空間配置，從平面、正面和自由視角看家具大小、走道寬度與門窗位置。',
-      ai: 'AI 會保留你的設計方向，協助把漂亮的圖回到可居住的尺寸與動線。',
+      ai: '3D 工具會保留設計方向，讓你用已知尺寸核對家具比例、走道與門窗位置。',
       result: '完成後會得到更接近可溝通、可估價的家具配置參考。',
     },
   }[activeWorkflowStep];
@@ -380,20 +545,28 @@ const App: React.FC = () => {
   };
 
   const handleFloorPlanFileChange = (file: File | null) => {
+    floorPlanAnalysisRevisionRef.current += 1;
+    setIsAnalyzingFloorPlan(false);
+    setFloorPlanAnalysisStage('idle');
     setConfig(prev => ({ ...prev, floorPlan: file }));
     setFloorPlanLayout(null);
     setShowFloorPlanFurnishingPanel(false);
     setFloorPlanFurnishings([]);
+    setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
   };
 
   const handleAnalyzeFloorPlanLayout = async () => {
     if (!config.floorPlan || isAnalyzingFloorPlan) return;
 
+    const analysisRevision = ++floorPlanAnalysisRevisionRef.current;
+
     setIsAnalyzingFloorPlan(true);
+    setFloorPlanAnalysisStage('walls');
     setFloorPlanLayout(null);
     setShowFloorPlanFurnishingPanel(false);
     setFloorPlanFurnishings([]);
+    setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
     setWorkbenchTab('analysis');
 
@@ -401,44 +574,38 @@ const App: React.FC = () => {
     let layout: EmptySpaceLayout | null = null;
     let warnMsg: string | null = null;
 
-    // Primary: deterministic wall extraction, then AI-assisted door detection.
-    // This is more reliable than asking the model to infer every wall from a furniture-heavy plan.
+    // Start from deterministic geometry. AI door detection stays opt-in because furniture
+    // symbols and dimension marks are easy to mistake for openings.
     try {
       layout = await analyzeFloorPlanForEmptySpace(floorPlanFile);
-      try {
-        const aiOpenings = await detectFloorPlanOpenings(floorPlanFile, layout);
-        if (aiOpenings.length > 0) {
-          layout = {
-            ...layout,
-            openings: refineEmptySpaceOpenings(
-              layout,
-              [...layout.openings, ...refineEmptySpaceOpenings(layout, aiOpenings, { source: 'ai' })],
-              { source: 'scan' },
-            ),
-          };
-        }
-      } catch {
-        warnMsg = '牆線已完成結構化解析；開口偵測未完成，請手動加入門口。';
-      }
+      warnMsg = layout.openings.length > 0
+        ? `已標出 ${layout.openings.length} 個開口候選，請逐一核對；也可清除候選後手動標記。`
+        : '牆線已完成解析。門窗請手動標記，或在工作台視需要啟用 AI 輔助偵測。';
     } catch (pixelErr: any) {
       // Fallback: AI can still rescue unusual drawings that are not clean black-line plans.
       try {
+        setFloorPlanAnalysisStage('fallback');
         layout = await extractFloorPlanLayoutAI(floorPlanFile);
         warnMsg = `已改用 AI 全圖解析。若混入家具或標註線，請在工作台刪除多餘牆線。（${pixelErr?.message ?? ''}）`;
       } catch (aiErr: any) {
+        if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
         setFloorPlanLayoutError(aiErr?.message || pixelErr?.message || '平面圖解析失敗，請換一張更清楚的圖。');
         setIsAnalyzingFloorPlan(false);
+        setFloorPlanAnalysisStage('idle');
         return;
       }
     }
 
+    setFloorPlanAnalysisStage('finalizing');
     layout = {
       ...layout,
       openings: refineEmptySpaceOpenings(layout, layout.openings, { source: 'ai', allowUnmatched: true }),
     };
+    if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
     setFloorPlanLayout(layout);
     if (warnMsg) setFloorPlanLayoutError(warnMsg);
     setIsAnalyzingFloorPlan(false);
+    setFloorPlanAnalysisStage('idle');
   };
 
   const handleCalibrateFloorPlanScale = (wallId: string, actualLengthCm: number) => {
@@ -456,18 +623,11 @@ const App: React.FC = () => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
       const walls = prev.walls.filter(wall => wall.id !== wallId);
-      const averageWallConfidence = walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length);
-      return {
-        ...prev,
-        generatedAt: Date.now(),
-        walls,
-        issues: prev.issues.filter(issue => issue.targetId !== wallId),
-        diagnostics: {
-          ...prev.diagnostics,
-          averageWallConfidence,
-        },
-      };
+      return updateLayoutAfterWallChange(prev, walls);
     });
+    setSelectedFloorPlanRoomId(null);
+    setFloorPlanFurnishings([]);
+    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleUpdateFloorPlanWall = (
@@ -476,9 +636,7 @@ const App: React.FC = () => {
   ) => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
-      return {
-        ...prev,
-        walls: prev.walls.map(w => {
+      const walls = prev.walls.map(w => {
           if (w.id !== wallId || !w.pixel) return w;
           const cpp = prev.scale.cmPerPixel;
           const { drawingBoundsPx } = prev.sourceImage;
@@ -496,9 +654,12 @@ const App: React.FC = () => {
               y: (pt.y - cy) * cpp,
             })),
           };
-        }),
-      };
+        });
+      return updateLayoutAfterWallChange(prev, walls);
     });
+    setSelectedFloorPlanRoomId(null);
+    setFloorPlanFurnishings([]);
+    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleRemoveFloorPlanOpening = (openingId: string) => {
@@ -506,6 +667,14 @@ const App: React.FC = () => {
       if (!prev) return prev;
       return { ...prev, openings: prev.openings.filter(op => op.id !== openingId) };
     });
+  };
+
+  const handleClearDetectedFloorPlanOpenings = () => {
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      openings: prev.openings.filter(opening => opening.confidence === 1),
+      issues: prev.issues.filter(issue => issue.targetType !== 'opening'),
+    } : prev);
   };
 
   const handleAddFloorPlanOpening = (opening: Omit<import('./types').EmptySpaceOpening, 'id'>) => {
@@ -521,15 +690,29 @@ const App: React.FC = () => {
       if (!prev) return prev;
       const newId = `w-manual-${Date.now()}`;
       const walls = [...prev.walls, { ...wall, id: newId }];
-      return {
-        ...prev,
-        walls,
-        diagnostics: {
-          ...prev.diagnostics,
-          averageWallConfidence: walls.reduce((sum, w) => sum + (w.confidence ?? 0), 0) / Math.max(1, walls.length),
-        },
-      };
+      return updateLayoutAfterWallChange(prev, walls);
     });
+    setSelectedFloorPlanRoomId(null);
+    setFloorPlanFurnishings([]);
+    setShowFloorPlanFurnishingPanel(false);
+  };
+
+  const handleAddFloorPlanRoom = (room: Omit<EmptySpaceRoom, 'id'>) => {
+    const id = `room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      rooms: [...prev.rooms, { ...room, id }],
+      issues: prev.issues.filter(issue => issue.id !== 'room-boundary-required'),
+    } : prev);
+    setSelectedFloorPlanRoomId(id);
+    setFloorPlanFurnishings([]);
+  };
+
+  const handleRemoveFloorPlanRoom = (roomId: string) => {
+    setFloorPlanLayout(prev => prev ? { ...prev, rooms: prev.rooms.filter(room => room.id !== roomId) } : prev);
+    setSelectedFloorPlanRoomId(prev => prev === roomId ? null : prev);
+    setFloorPlanFurnishings([]);
+    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleUpdateFloorPlanOpening = (
@@ -546,34 +729,54 @@ const App: React.FC = () => {
   };
 
   const handleAIDetectFloorPlanOpenings = async () => {
-    if (!config.floorPlan || !floorPlanLayout) return;
-    const detected = refineEmptySpaceOpenings(
-      floorPlanLayout,
-      await detectFloorPlanOpenings(config.floorPlan, floorPlanLayout),
-      { source: 'ai' },
-    );
-    if (detected.length === 0) throw new Error('AI 未偵測到任何門口。請確認圖面清晰且有門弧標示。');
-    setFloorPlanLayout(prev => {
-      if (!prev) return prev;
-      return {
+    if (!config.floorPlan || !floorPlanLayout || isAIDetectingDoors) return;
+    setIsAIDetectingDoors(true);
+    setFloorPlanLayoutError(null);
+    try {
+      const detected = refineEmptySpaceOpenings(
+        floorPlanLayout,
+        await detectFloorPlanOpenings(config.floorPlan, floorPlanLayout),
+        { source: 'ai' },
+      );
+      if (detected.length === 0) {
+        setFloorPlanLayoutError('AI 未找到可信的門窗候選；請改用手動標記。');
+        return;
+      }
+      setFloorPlanLayout(prev => prev ? {
         ...prev,
         openings: refineEmptySpaceOpenings(prev, [...prev.openings, ...detected], { source: 'scan' }),
-      };
-    });
+      } : prev);
+      setFloorPlanLayoutError(`AI 新增 ${detected.length} 個門窗候選，請在圖上逐一核對位置。`);
+    } catch (detectError: any) {
+      setFloorPlanLayoutError(detectError?.message || 'AI 門窗偵測失敗，請改用手動標記。');
+    } finally {
+      setIsAIDetectingDoors(false);
+    }
   };
 
   const handleConfirmFloorPlanLayout = () => {
     if (!floorPlanLayout) return;
-    const { bounds } = floorPlanLayout;
-    const widthCm = bounds.maxX - bounds.minX;
-    const depthCm = bounds.maxY - bounds.minY;
+    const matchedRoom = floorPlanLayout.rooms.find(room => room.id === selectedFloorPlanRoomId)
+      ?? floorPlanLayout.rooms.find(room => room.type === config.roomType)
+      ?? floorPlanLayout.rooms[0];
+    const dimensionBounds = matchedRoom?.polygon?.length
+      ? {
+          minX: Math.min(...matchedRoom.polygon.map(point => point.x)),
+          maxX: Math.max(...matchedRoom.polygon.map(point => point.x)),
+          minY: Math.min(...matchedRoom.polygon.map(point => point.y)),
+          maxY: Math.max(...matchedRoom.polygon.map(point => point.y)),
+        }
+      : floorPlanLayout.bounds;
+    const widthCm = dimensionBounds.maxX - dimensionBounds.minX;
+    const depthCm = dimensionBounds.maxY - dimensionBounds.minY;
     setRoomDimensions(prev => ({
       ...prev,
-      length: (widthCm / 100).toFixed(1),
-      width: (depthCm / 100).toFixed(1),
+      length: String(Math.round(widthCm)),
+      width: String(Math.round(depthCm)),
     }));
+    setSelectedFloorPlanRoomId(matchedRoom?.id ?? null);
     setThreeDSpaceSource('floor_plan');
-    setShowFloorPlanFurnishingPanel(true);
+    setShowFloorPlanFurnishingPanel(Boolean(matchedRoom));
     setWorkbenchTab('3d');
   };
 
@@ -583,6 +786,50 @@ const App: React.FC = () => {
         ? prev.filter(item => item !== key)
         : [...prev, key],
     );
+  };
+
+  const prepareGenerationConfig = async (baseConfig: DesignConfig, prompt: string): Promise<DesignConfig> => {
+    const lightingDesc = LIGHTING_OPTIONS.find(option => option.key === lightingTime)?.desc ?? '';
+    const { length, width, height } = roomDimensions;
+    const dimensionTag = length && width && height
+      ? `Room dimensions: ${length}cm × ${width}cm, ceiling height ${height}cm.`
+      : length && width
+        ? `Room dimensions: ${length}cm × ${width}cm.`
+        : '';
+    const contextTags = [dimensionTag, `Lighting: ${lightingDesc}.`].filter(Boolean).join(' ');
+    let enrichedConfig = {
+      ...baseConfig,
+      prompt: prompt ? `${prompt}\n${contextTags}` : contextTags,
+    };
+
+    if (!baseConfig.floorPlan) return enrichedConfig;
+
+    try {
+      const sceneIdentity = baseConfig.realScenes
+        .map(file => `${file.name}:${file.size}:${file.lastModified}`)
+        .join('|');
+      const floorPlanIdentity = `${baseConfig.floorPlan.name}:${baseConfig.floorPlan.size}:${baseConfig.floorPlan.lastModified}`;
+      const cacheKey = `${floorPlanIdentity}|${baseConfig.roomType}|${sceneIdentity}`;
+      let spatialContext = spatialContextCache.current.get(cacheKey);
+      if (!spatialContext) {
+        spatialContext = await extractSpatialContextForRendering(
+          baseConfig.floorPlan,
+          baseConfig.roomType,
+          baseConfig.realScenes.length > 0 ? baseConfig.realScenes : undefined,
+        );
+        if (spatialContext) spatialContextCache.current.set(cacheKey, spatialContext);
+      }
+      if (spatialContext) {
+        enrichedConfig = {
+          ...enrichedConfig,
+          prompt: `${enrichedConfig.prompt}\n\n[平面圖空間語境: ${spatialContext}]`,
+        };
+      }
+    } catch {
+      // Spatial analysis is helpful context, but image generation can still proceed without it.
+    }
+
+    return enrichedConfig;
   };
 
   const handleGenerate = async () => {
@@ -598,49 +845,11 @@ const App: React.FC = () => {
     setError(null);
 
     try {
-      const lightingDesc = LIGHTING_OPTIONS.find(o => o.key === lightingTime)?.desc ?? '';
-      const { length, width, height } = roomDimensions;
-      const dimTag = (length && width && height)
-        ? `Room dimensions: ${length}m × ${width}m, ceiling height ${height}m.`
-        : (length && width) ? `Room dimensions: ${length}m × ${width}m.` : '';
-      const extras = [dimTag, `Lighting: ${lightingDesc}.`].filter(Boolean).join(' ');
-      let enrichedConfig = {
-        ...config,
-        prompt: config.prompt ? `${config.prompt}\n${extras}` : extras,
-      };
-
-      // If floor plan is provided, pre-analyse spatial layout for the target room.
-      // Cache the result by floor plan identity + room type to avoid a redundant
-      // API call when the user re-generates without changing inputs.
-      if (config.floorPlan) {
-        try {
-          const cacheKey = `${config.floorPlan.name}|${config.floorPlan.size}|${config.roomType}`;
-          let spatialContext = spatialContextCache.current.get(cacheKey);
-          if (!spatialContext) {
-            spatialContext = await extractSpatialContextForRendering(
-              config.floorPlan,
-              config.roomType,
-              config.realScenes.length > 0 ? config.realScenes : undefined
-            );
-            if (spatialContext) spatialContextCache.current.set(cacheKey, spatialContext);
-          }
-          if (spatialContext) {
-            const spatialTag = `[平面圖空間語境: ${spatialContext}]`;
-            enrichedConfig = {
-              ...enrichedConfig,
-              prompt: enrichedConfig.prompt
-                ? `${enrichedConfig.prompt}\n\n${spatialTag}`
-                : spatialTag,
-            };
-          }
-        } catch {
-          // Spatial analysis failed — continue with original config, not a blocker
-        }
-      }
+      const enrichedConfig = await prepareGenerationConfig(config, config.prompt);
 
       const resultImage = await generateDesign(enrichedConfig);
-      // Only reset history after a successful generation — preserves last image on failure
-      replaceDesignHistory(resultImage, {
+      // Keep every successful direction so the homeowner can compare alternatives later.
+      appendDesignVersion(resultImage, {
         source: 'manual_generate',
         title: '手動設定生成',
         prompt: enrichedConfig.prompt,
@@ -665,7 +874,7 @@ const App: React.FC = () => {
     if (!file) return;
     // Use Blob URL directly — no base64 roundtrip needed for imported files
     const blobUrl = URL.createObjectURL(file);
-    replaceDesignHistory(blobUrl, {
+    appendDesignVersion(blobUrl, {
       source: 'import',
       title: '匯入既有設計圖',
       prompt: file.name,
@@ -693,34 +902,17 @@ const App: React.FC = () => {
       // Always edit based on the CURRENT (latest) image in the stack
       const sourceImage = history[historyIndex];
       const newImage = await editDesignImage(sourceImage, editPrompt);
-      const newBlobUrl = base64ToBlobUrl(newImage);
-      blobUrlsRef.current.add(newBlobUrl);
-
-      // Add to history and remove any future history (if we were in the middle of the stack)
-      const newHistory = history.slice(0, historyIndex + 1);
-      // Revoke any discarded future Blob URLs
-      history.slice(historyIndex + 1).forEach(url => {
-        URL.revokeObjectURL(url);
-        blobUrlsRef.current.delete(url);
-      });
-      newHistory.push(newBlobUrl);
-
-      const nextRecords = versionRecords.slice(0, historyIndex + 1);
-      const editRecord = createVersionRecord(newBlobUrl, {
+      const sourceVersion = versionRecords[historyIndex];
+      appendDesignVersion(newImage, {
         source: 'magic_edit',
-        title: `局部微調 V${nextRecords.length + 1}`,
+        title: `局部微調 V${history.length + 1}`,
         prompt: editPrompt,
-        style: config.style,
-        roomType: config.roomType,
+        style: sourceVersion?.style ?? config.style,
+        roomType: sourceVersion?.roomType ?? config.roomType,
         changeReason: editPrompt,
         aiSummary: currentProjectBrief?.summary,
         projectBrief: currentProjectBrief,
       });
-
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      setVersionRecords([...nextRecords, editRecord]);
-      runDesignChecklist(editRecord);
       
       // Record 3D refinement sync
       if (!appliedRefinements.includes(editPrompt)) {
@@ -757,6 +949,34 @@ const App: React.FC = () => {
       link.click();
       document.body.removeChild(link);
     }
+  };
+
+  const exportProjectSummary = () => {
+    const brief = currentProjectBrief;
+    const lines = [
+      '# RoomWise 居家空間專案摘要', '',
+      `匯出時間：${new Date().toLocaleString('zh-TW')}`, '',
+      '## 目前需求', '',
+      `- 空間：${brief?.targetRoom || ROOM_TYPE_LABELS[config.roomType]}`,
+      `- 風格：${brief?.stylePreference || DESIGN_STYLE_LABELS[config.style]}`,
+      `- 居住成員：${brief?.household || '待確認'}`,
+      `- 面積：${brief?.area || '待確認'}`,
+      `- 預算：${brief?.budget || '待確認'}`,
+      `- 痛點：${brief?.painPoints || config.prompt || '待確認'}`,
+      `- 收納：${brief?.storageNeeds || '待確認'}`,
+      `- 施工限制：${brief?.constructionLimits || '待確認'}`, '',
+      '## 空間尺寸', '',
+      `- 寬 × 長 × 高：${roomDimensions.width || '？'} × ${roomDimensions.length || '？'} × ${roomDimensions.height || '？'} cm`, '',
+      '## 方案版本', '',
+      ...versionRecords.map((version, index) => `${index + 1}. ${version.favorite ? '★ ' : ''}${version.title}（${sourceLabels[version.source]}）— ${version.changeReason}`), '',
+      '> AI 圖像與檢核為設計討論參考；施工尺寸、法規與報價仍需由專業人員現場確認。',
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `roomwise-project-${Date.now()}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   if (!apiKeyReady) {
@@ -820,10 +1040,10 @@ const App: React.FC = () => {
           <div className="mb-5 text-left bg-neutral-800/40 border border-neutral-700/40 rounded-xl px-4 py-3 space-y-1.5">
             <p className="text-xs font-semibold text-neutral-300">為什麼需要 Gemini API Key？</p>
             <p className="text-[11px] text-neutral-500 leading-relaxed">
-              RoomWise 所有 AI 功能皆由 Google Gemini 驅動。為保護您的隱私，我們不代管任何 API Key——您使用自己的金鑰直接呼叫 AI，費用透明、資料不經第三方。
+              RoomWise 的 AI 功能會從瀏覽器直接呼叫 Google Gemini。您上傳的圖片、文件與文字會傳送給 Google 處理，使用量計入您的金鑰所屬專案。
             </p>
             <p className="text-[11px] text-neutral-600">
-              🔒 Key 僅存於您的瀏覽器本機，不上傳任何伺服器。
+              🔒 Key 保存在此瀏覽器，呼叫 AI 時會直接傳送給 Google，不經 RoomWise 自有伺服器。
             </p>
           </div>
 
@@ -895,7 +1115,7 @@ const App: React.FC = () => {
               </div>
               <div className="flex items-center justify-between mt-1">
                 <p className="text-[10px] text-neutral-600 leading-relaxed">
-                  🔒 僅存於本機瀏覽器，不上傳任何伺服器。
+                  🔒 保存在此瀏覽器；AI 請求會直接送往 Google。
                 </p>
                 <a
                   href="https://aistudio.google.com/apikey"
@@ -991,7 +1211,7 @@ const App: React.FC = () => {
               </div>
               <div className="flex items-center justify-between mt-1">
                 <p className="text-[10px] text-neutral-600 leading-relaxed">
-                  🔒 僅存於本機瀏覽器，不上傳任何伺服器。
+                  🔒 保存在此瀏覽器；AI 請求會直接送往 Google。
                 </p>
                 <a
                   href="https://aistudio.google.com/apikey"
@@ -1167,11 +1387,15 @@ const App: React.FC = () => {
               }}
               onProjectBriefChange={(brief) => {
                 setCurrentProjectBrief(brief);
-                if (brief?.summary) {
-                  setConfig(prev => ({ ...prev, prompt: brief.summary }));
-                }
+                if (!brief) return;
+                setConfig(prev => ({
+                  ...prev,
+                  prompt: brief.summary || prev.prompt,
+                  roomType: inferRoomType(brief.targetRoom, prev.roomType),
+                  style: inferDesignStyle(brief.stylePreference, prev.style),
+                }));
               }}
-              onGenerate={async (aiPrompt, projectBrief, aiSummary) => {
+              onGenerate={async (aiPrompt, projectBrief, aiSummary, selection) => {
                 if (generatingRef.current || isGenerating) return;
 
                 // Generate using images from config + AI-collected prompt
@@ -1189,16 +1413,25 @@ const App: React.FC = () => {
                 try {
                   if (projectBrief) setCurrentProjectBrief(projectBrief);
                   const promptForGeneration = aiPrompt || config.prompt;
-                  const resultImage = await generateDesign({
+                  const alignedConfig: DesignConfig = {
                     ...config,
-                    prompt: promptForGeneration,
-                  });
-                  replaceDesignHistory(resultImage, {
+                    roomType: inferRoomType(selection?.roomKey || projectBrief?.targetRoom, config.roomType),
+                    style: inferDesignStyle(projectBrief?.stylePreference, config.style),
+                  };
+                  setConfig(prev => ({
+                    ...prev,
+                    roomType: alignedConfig.roomType,
+                    style: alignedConfig.style,
+                    prompt: projectBrief?.summary || prev.prompt,
+                  }));
+                  const enrichedConfig = await prepareGenerationConfig(alignedConfig, promptForGeneration);
+                  const resultImage = await generateDesign(enrichedConfig);
+                  appendDesignVersion(resultImage, {
                     source: 'ai_generate',
                     title: 'AI 引導生成',
-                    prompt: promptForGeneration,
-                    style: config.style,
-                    roomType: config.roomType,
+                    prompt: enrichedConfig.prompt,
+                    style: enrichedConfig.style,
+                    roomType: enrichedConfig.roomType,
                     changeReason: '依 AI 引導整理出的空間需求與渲染指令產生版本。',
                     aiSummary,
                     projectBrief: projectBrief ?? currentProjectBrief,
@@ -1303,7 +1536,7 @@ const App: React.FC = () => {
 
 	          {/* Optional room dimensions */}
 	          <div className="space-y-1.5">
-	            <label className="text-xs font-medium text-neutral-400">補充尺寸 <span className="text-neutral-600 font-normal">(選填・公尺)</span></label>
+	            <label className="text-xs font-medium text-neutral-400">補充尺寸 <span className="text-neutral-600 font-normal">(選填・公分)</span></label>
             <div className="grid grid-cols-3 gap-2">
               {(['length', 'width', 'height'] as const).map((dim, i) => (
                 <div key={dim} className="space-y-0.5">
@@ -1311,8 +1544,8 @@ const App: React.FC = () => {
                   <input
                     type="number"
                     min="0"
-                    step="0.1"
-                    placeholder={['5', '4', '2.8'][i]}
+                    step="10"
+                    placeholder={['500', '400', '280'][i]}
                     value={roomDimensions[dim]}
                     onChange={e => setRoomDimensions(prev => ({ ...prev, [dim]: e.target.value }))}
                     className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-2 py-1.5 text-xs text-white placeholder:text-neutral-600 focus:ring-1 focus:ring-white/20 outline-none"
@@ -1442,6 +1675,27 @@ const App: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 flex-shrink-0">
+                <span
+                    className={`hidden sm:inline-flex items-center gap-1.5 text-[9px] ${
+                      projectSaveStatus === 'error' ? 'text-amber-400' : 'text-neutral-500'
+                    }`}
+                    title={projectSaveStatus === 'error' ? '瀏覽器無法使用本機專案儲存' : '需求、附件、格局與方案會保存在此瀏覽器'}
+                >
+                    <span className={`w-1.5 h-1.5 rounded-full ${
+                      projectSaveStatus === 'saving' || projectSaveStatus === 'loading'
+                        ? 'bg-indigo-400 animate-pulse'
+                        : projectSaveStatus === 'error'
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-500'
+                    }`} />
+                    {projectSaveStatus === 'loading'
+                      ? '載入專案'
+                      : projectSaveStatus === 'saving'
+                        ? '儲存中'
+                        : projectSaveStatus === 'error'
+                          ? '無法自動儲存'
+                          : '已自動儲存'}
+                </span>
                 <Button
                     variant="outline"
                     className="!py-1 !px-2.5 !text-[11px] !border-neutral-700 flex items-center gap-1.5"
@@ -1454,7 +1708,7 @@ const App: React.FC = () => {
                 {displayImage && (
 	                    <Button 
 	                        variant="ghost" 
-	                        onClick={() => { setHistory([]); setVersionRecords([]); setHistoryIndex(-1); }}
+	                        onClick={clearDesignHistory}
 	                        title="清除本次結果"
                         className="!py-1 !px-2.5"
                     >
@@ -1515,7 +1769,11 @@ const App: React.FC = () => {
                 title: "3D 空間配置",
                 subtitle: "家具大小與走道",
                 active: activeWorkflowStep === 4,
-                done: viewMode === '3d'
+                done: Boolean(
+                  threeDSpaceSource === 'floor_plan'
+                    ? floorPlanLayout && (floorPlanLayout.rooms.length > 0 || showFloorPlanFurnishingPanel)
+                    : threeDSpaceSource === 'manual' && roomDimensions.width && roomDimensions.length && roomDimensions.height
+                )
               }
             ]).map((s, i, arr) => (
               <React.Fragment key={s.step}>
@@ -1655,8 +1913,12 @@ const App: React.FC = () => {
                               onCalibrateScale={handleCalibrateFloorPlanScale}
                               onRemoveWall={handleRemoveFloorPlanWall}
                               onRemoveOpening={handleRemoveFloorPlanOpening}
+                              onClearDetectedOpenings={handleClearDetectedFloorPlanOpenings}
                               onAddOpening={handleAddFloorPlanOpening}
                               onAddWall={handleAddFloorPlanWall}
+                              onAddRoom={handleAddFloorPlanRoom}
+                              onRemoveRoom={handleRemoveFloorPlanRoom}
+                              defaultRoomType={config.roomType}
                               onAIDetectOpenings={handleAIDetectFloorPlanOpenings}
                               onUpdateWall={handleUpdateFloorPlanWall}
                               onUpdateOpening={handleUpdateFloorPlanOpening}
@@ -1665,7 +1927,7 @@ const App: React.FC = () => {
                             />
                           )
                         ) : (
-                          <div className={`grid h-full min-h-0 grid-cols-1 gap-3 ${
+                          <div className={`relative grid h-full min-h-0 grid-cols-1 gap-3 ${
                             showFloorPlanFurnishingPanel ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : ''
                           }`}>
                             <Suspense fallback={
@@ -1678,14 +1940,39 @@ const App: React.FC = () => {
                                 layout={floorPlanLayout}
                                 furnishings={floorPlanFurnishings}
                                 style={config.style}
+                                targetRoomId={selectedFloorPlanRoomId}
                               />
                             </Suspense>
+                            {!showFloorPlanFurnishingPanel && floorPlanLayout.rooms.length === 0 && (
+                              <div className="absolute bottom-4 left-1/2 z-20 w-[min(92%,560px)] -translate-x-1/2 rounded-xl border border-amber-500/30 bg-neutral-950/95 p-3 shadow-2xl backdrop-blur-md">
+                                <p className="text-xs font-bold text-amber-200">尚未取得可確認的房間邊界</p>
+                                <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+                                  為避免把家具任意放進整戶範圍，正式配置已暫停。你仍可開啟整屋比例草稿進行概念預覽。
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedFloorPlanRoomId(null);
+                                    setShowFloorPlanFurnishingPanel(true);
+                                  }}
+                                  className="mt-2 rounded-lg bg-amber-500/15 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+                                >
+                                  開啟整屋比例草稿
+                                </button>
+                              </div>
+                            )}
                             {showFloorPlanFurnishingPanel && (
                               <FloorPlanFurnishingPanel
                                 selected={floorPlanFurnishings}
                                 style={config.style}
                                 wallCount={floorPlanLayout.walls.length}
                                 openingCount={floorPlanLayout.openings.length}
+                                rooms={floorPlanLayout.rooms}
+                                selectedRoomId={selectedFloorPlanRoomId}
+                                onRoomChange={roomId => {
+                                  setSelectedFloorPlanRoomId(roomId);
+                                  setFloorPlanFurnishings([]);
+                                }}
                                 onToggle={handleToggleFloorPlanFurnishing}
                                 onClear={() => setFloorPlanFurnishings([])}
                               />
@@ -1727,9 +2014,19 @@ const App: React.FC = () => {
                         )}
 
                         {isAnalyzingFloorPlan && (
-                          <div className="mt-3 flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 text-xs text-neutral-400">
-                            <div className="h-3 w-3 flex-shrink-0 animate-spin rounded-full border-2 border-neutral-600 border-t-white" />
-                            AI 解析牆面與開口中…
+                          <div className="mt-3 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 text-xs text-neutral-400">
+                            <div className="flex items-center gap-2">
+                              <div className="h-3 w-3 flex-shrink-0 animate-spin rounded-full border-2 border-neutral-600 border-t-white" />
+                              {floorPlanAnalysisStage === 'walls' && '辨識主要牆線與圖面範圍…'}
+                              {floorPlanAnalysisStage === 'fallback' && '一般解析不適用，改用 AI 讀取特殊圖面…'}
+                              {floorPlanAnalysisStage === 'finalizing' && '整理可編輯的牆線與開口候選…'}
+                            </div>
+                            <div className="mt-2 grid grid-cols-3 gap-1" aria-hidden="true">
+                              {['walls', 'fallback', 'finalizing'].map((stage, index) => {
+                                const activeIndex = floorPlanAnalysisStage === 'walls' ? 0 : floorPlanAnalysisStage === 'fallback' ? 1 : 2;
+                                return <span key={stage} className={`h-1 rounded-full ${index <= activeIndex ? 'bg-indigo-400' : 'bg-neutral-800'}`} />;
+                              })}
+                            </div>
                           </div>
                         )}
 
@@ -1757,6 +2054,12 @@ const App: React.FC = () => {
                  <ThreeRoomViewer
                     style={config.style} onRoomTypeChange={(newRoomType) => setConfig(prev => ({ ...prev, roomType: newRoomType }))} isSidebarCollapsed={isSidebarCollapsed}
                     roomType={config.roomType}
+                    initialDimensionsCm={{
+                      width: Number(roomDimensions.width) || undefined,
+                      length: Number(roomDimensions.length) || undefined,
+                      height: Number(roomDimensions.height) || undefined,
+                    }}
+                    onDimensionsChange={handleThreeDimensionsChange}
                     appliedRefinements={appliedRefinements}
                     onApplyRefinement={(prompt, isToRemove) => {
                        if (isToRemove) {
@@ -1797,9 +2100,14 @@ const App: React.FC = () => {
                         {/* Compare — only when history exists */}
                         {historyIndex > 0 && (
                           <button
-                            onMouseDown={() => setIsComparing(true)}
-                            onMouseUp={() => setIsComparing(false)}
-                            onMouseLeave={() => setIsComparing(false)}
+                            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setIsComparing(true); }}
+                            onPointerUp={event => { event.currentTarget.releasePointerCapture(event.pointerId); setIsComparing(false); }}
+                            onPointerCancel={() => setIsComparing(false)}
+                            onPointerLeave={() => setIsComparing(false)}
+                            onKeyDown={event => {
+                              if (event.key === 'Enter' || event.key === ' ') setIsComparing(true);
+                            }}
+                            onKeyUp={() => setIsComparing(false)}
                             className={`p-1.5 rounded-full mr-0.5 transition-colors flex-shrink-0 ${isComparing ? 'text-indigo-400' : 'text-neutral-600 hover:text-neutral-300'}`}
                             title="按住對比原始版本"
                           >
@@ -1839,14 +2147,64 @@ const App: React.FC = () => {
                      </div>
                 </div>
 
+                {history.length > 1 && (
+                  <div className="mb-1 flex w-full max-w-5xl flex-shrink-0 items-center gap-2 overflow-x-auto px-2 pb-1 scrollbar-none" aria-label="方案版本">
+                    {versionRecords.map((version, index) => {
+                      const selected = index === historyIndex;
+                      const comparing = index === compareVersionIndex;
+                      return (
+                        <div key={version.id} className={`flex flex-shrink-0 items-center gap-1 rounded-lg border p-1 ${selected ? 'border-indigo-400 bg-indigo-500/10' : comparing ? 'border-amber-400/70 bg-amber-500/10' : 'border-neutral-800 bg-neutral-900/80'}`}>
+                          <button
+                            type="button"
+                            onClick={() => { setHistoryIndex(index); if (compareVersionIndex === index) setCompareVersionIndex(null); }}
+                            className="group/version flex items-center gap-2 text-left"
+                            title={`切換至 V${index + 1}：${version.title}`}
+                          >
+                            <img src={history[index]} alt="" className="h-10 w-14 rounded object-cover" />
+                            <span className="max-w-24 pr-1">
+                              <span className="block text-[10px] font-bold text-neutral-200">V{index + 1}{version.favorite ? ' ★' : ''}</span>
+                              <span className="block truncate text-[9px] text-neutral-500">{version.title}</span>
+                            </span>
+                          </button>
+                          {!selected && (
+                            <button
+                              type="button"
+                              onClick={() => setCompareVersionIndex(comparing ? null : index)}
+                              className={`rounded-md p-1.5 ${comparing ? 'bg-amber-400 text-black' : 'text-neutral-500 hover:bg-neutral-800 hover:text-white'}`}
+                              title={comparing ? '結束並排比較' : `與目前 V${historyIndex + 1} 並排比較`}
+                            >
+                              <Columns2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {/* Image Container with precise responsive calculation limit so that it never leaks out of the viewport bounds */}
 	                <div className="relative flex-1 min-h-0 w-full max-w-5xl flex items-center justify-center p-1 md:p-1.5">
 	                    <div className="relative rounded-xl overflow-hidden shadow-2xl shadow-black/60 border border-neutral-800/90 max-h-full max-w-full flex items-center justify-center bg-neutral-900 group">
-                        <img 
-                            src={displayImage} 
-                            alt="Generated Interior Design" 
-                            className="max-h-[calc(100vh-210px)] md:max-h-[calc(100vh-220px)] lg:max-h-[calc(100vh-165px)] w-auto max-w-full object-contain select-none transition-transform duration-300 shadow-inner"
-                        />
+                        {compareVersionIndex !== null && compareVersionIndex !== historyIndex ? (
+                          <div className="grid max-h-full w-full grid-cols-2 gap-px bg-neutral-800">
+                            {[
+                              { index: historyIndex, label: `目前 V${historyIndex + 1}` },
+                              { index: compareVersionIndex, label: `比較 V${compareVersionIndex + 1}` },
+                            ].map(item => (
+                              <figure key={item.index} className="relative flex min-w-0 items-center justify-center bg-neutral-950">
+                                <img src={history[item.index]} alt={item.label} className="max-h-[calc(100vh-260px)] w-full object-contain" />
+                                <figcaption className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-1 text-[10px] font-bold text-white backdrop-blur">{item.label}</figcaption>
+                              </figure>
+                            ))}
+                            <button type="button" onClick={() => setCompareVersionIndex(null)} className="absolute right-2 top-2 rounded-full bg-black/70 p-1.5 text-white hover:bg-black" title="結束並排比較"><X size={13} /></button>
+                          </div>
+                        ) : (
+                          <img
+                              src={displayImage}
+                              alt="Generated Interior Design"
+                              className="max-h-[calc(100vh-210px)] md:max-h-[calc(100vh-220px)] lg:max-h-[calc(100vh-165px)] w-auto max-w-full object-contain select-none transition-transform duration-300 shadow-inner"
+                          />
+                        )}
                          {/* Comparison Indicator Overlay */}
                          {isComparing && (
                            <div className="absolute top-4 left-4 bg-indigo-600/90 text-white text-xs px-3 py-1.5 rounded-full backdrop-blur-md shadow-lg font-medium animate-pulse pointer-events-none">
@@ -1924,9 +2282,24 @@ const App: React.FC = () => {
 
                       {resultInfoTab === 'version' && (
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 mb-1">
+                        <div className="flex items-center gap-1.5 mb-1">
                             <History size={12} className="text-indigo-400 flex-shrink-0" />
-                            <span className="text-[10px] font-bold text-neutral-200 truncate">這版怎麼來的</span>
+                            <input
+                              value={currentVersion.title}
+                              onChange={event => setVersionRecords(prev => prev.map(item => item.id === currentVersion.id ? { ...item, title: event.target.value } : item))}
+                              aria-label="方案名稱"
+                              className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-[10px] font-bold text-neutral-200 outline-none hover:border-neutral-700 focus:border-indigo-600"
+                            />
+                            <button
+                              onClick={() => setVersionRecords(prev => prev.map(item => item.id === currentVersion.id ? { ...item, favorite: !item.favorite } : item))}
+                              className={currentVersion.favorite ? 'text-amber-400' : 'text-neutral-600 hover:text-amber-300'}
+                              title={currentVersion.favorite ? '取消收藏' : '收藏此方案'}
+                            >
+                              <Star size={12} fill={currentVersion.favorite ? 'currentColor' : 'none'} />
+                            </button>
+                            <button onClick={exportProjectSummary} className="text-[9px] text-neutral-500 hover:text-white" title="匯出專案摘要">
+                              匯出摘要
+                            </button>
                           </div>
                           <p className="text-[10px] text-neutral-400 leading-relaxed line-clamp-2">{currentVersion.changeReason}</p>
                           {(currentVersion.aiSummary || currentVersion.projectBrief?.summary) && (
@@ -1942,13 +2315,13 @@ const App: React.FC = () => {
                           <div className="flex items-center justify-between gap-2 mb-2">
                             <div className="flex items-center gap-1.5">
                               <ClipboardCheck size={12} className="text-emerald-400" />
-                              <span className="text-[10px] font-bold text-neutral-200">AI 幫你檢查好不好住</span>
+                              <span className="text-[10px] font-bold text-neutral-200">AI 圖面風險提示</span>
                             </div>
                             <span className="text-[9px] text-neutral-600">
                               {currentVersion.checklistStatus === 'checking'
                                 ? '檢核中'
                                 : currentVersion.checklistStatus === 'done'
-                                  ? '已完成'
+                                  ? '已初步判讀'
                                   : currentVersion.checklistStatus === 'error'
                                     ? '需人工複核'
                                     : '等待檢核'}
@@ -1958,13 +2331,14 @@ const App: React.FC = () => {
                           {currentVersion.checklistStatus === 'checking' && (
                             <div className="flex items-center gap-2 text-[10px] text-neutral-500">
                               <CircleDashed size={12} className="animate-spin text-neutral-500" />
-                              正在檢查動線、收納、比例、採光與濕區風險...
+                              正在從圖面初步辨識動線、比例與濕區風險...
                             </div>
                           )}
 
                           {currentVersion.checklistStatus !== 'checking' && currentVersion.checklist && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-1.5">
-                              {currentVersion.checklist.map(item => {
+                            <>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-1.5">
+                                {currentVersion.checklist.map(item => {
                                 const tone =
                                   item.status === 'pass'
                                     ? 'border-emerald-800/50 bg-emerald-950/20 text-emerald-300'
@@ -1983,8 +2357,12 @@ const App: React.FC = () => {
                                     <p className="text-[9px] leading-snug text-neutral-400 line-clamp-2">{item.note}</p>
                                   </div>
                                 );
-                              })}
-                            </div>
+                                })}
+                              </div>
+                              <p className="mt-1.5 text-[9px] leading-snug text-neutral-600">
+                                僅依目前圖片與需求初判；尺寸、動線淨寬、管線及防水仍需以現場實測與專業圖說確認。
+                              </p>
+                            </>
                           )}
                         </div>
                       )}
@@ -2034,7 +2412,7 @@ const App: React.FC = () => {
                         <div className="px-4">
 	                             <h3 className="text-xl font-bold text-white mb-3 bg-gradient-to-r from-white via-neutral-100 to-indigo-200 bg-clip-text text-transparent">正在產生第一版設計圖...</h3>
 	                             <p className="text-xs text-neutral-400 leading-relaxed font-sans">
-	                                 AI 正在參考左側的現況照片、需求與風格，完成後會一起檢查動線、收納和家具比例。
+	                                 AI 正在參考左側的現況照片、需求與風格；完成後會提供動線、收納和家具比例的初步風險提示。
 	                             </p>
                         </div>
                     </div>

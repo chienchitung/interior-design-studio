@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch } from 'lucide-react';
-import { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall } from '../types';
+import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine } from 'lucide-react';
+import { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceRoom, EmptySpaceWall, RoomType, ROOM_TYPE_LABELS } from '../types';
 
 type FilterMode = null | 'walls' | 'openings';
 type PixelState = { x1: number; y1: number; x2: number; y2: number; controlPoints?: { x: number; y: number }[] };
@@ -19,6 +19,7 @@ type OpeningDrag = {
   origCy: number;
 } | null;
 type WallDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
+type RoomDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
 
 interface FloorPlanAnalysisWorkbenchProps {
   floorPlan: File;
@@ -28,8 +29,12 @@ interface FloorPlanAnalysisWorkbenchProps {
   onCalibrateScale: (wallId: string, actualLengthCm: number) => void;
   onRemoveWall: (wallId: string) => void;
   onRemoveOpening?: (openingId: string) => void;
+  onClearDetectedOpenings?: () => void;
   onAddOpening?: (opening: Omit<EmptySpaceOpening, 'id'>) => void;
   onAddWall?: (wall: Omit<EmptySpaceWall, 'id'>) => void;
+  onAddRoom?: (room: Omit<EmptySpaceRoom, 'id'>) => void;
+  onRemoveRoom?: (roomId: string) => void;
+  defaultRoomType?: RoomType;
   onAIDetectOpenings?: () => Promise<void>;
   onUpdateWall?: (wallId: string, pixel: PixelState) => void;
   onUpdateOpening?: (openingId: string, updates: { x: number; y: number; hostWallId?: string; rotation: number }) => void;
@@ -47,8 +52,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   onCalibrateScale,
   onRemoveWall,
   onRemoveOpening,
+  onClearDetectedOpenings,
   onAddOpening,
   onAddWall,
+  onAddRoom,
+  onRemoveRoom,
+  defaultRoomType = RoomType.LIVING_ROOM,
+  onAIDetectOpenings,
   onUpdateWall,
   onUpdateOpening,
   onReanalyze,
@@ -87,6 +97,11 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const [addWallMode, setAddWallMode] = useState(false);
   const wallDrawRef = useRef<WallDrawState>(null);
   const [wallDrawPreview, setWallDrawPreview] = useState<WallDrawState>(null);
+  const [roomDrawMode, setRoomDrawMode] = useState(false);
+  const roomDrawRef = useRef<RoomDrawState>(null);
+  const [roomDrawPreview, setRoomDrawPreview] = useState<RoomDrawState>(null);
+  const [roomDraftType, setRoomDraftType] = useState<RoomType>(defaultRoomType);
+  const [roomDraftName, setRoomDraftName] = useState(ROOM_TYPE_LABELS[defaultRoomType].split(' ')[0]);
 
   useEffect(() => {
     const url = URL.createObjectURL(floorPlan);
@@ -106,11 +121,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       if (pendingPx) { setPendingPx(null); return; }
       if (addMode) { setAddMode(false); return; }
       if (addWallMode) { setAddWallMode(false); return; }
+      if (roomDrawMode) { setRoomDrawMode(false); return; }
       if (filterMode) setFilterMode(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addMode, addWallMode, pendingPx, filterMode]);
+  }, [addMode, addWallMode, roomDrawMode, pendingPx, filterMode]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -373,7 +389,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   // Grabbing the wall body itself (not just its endpoints) moves the whole wall in parallel.
   // Falls back to plain select if there's no pixel data / no update handler to drag with.
   const handleWallMouseDown = (e: React.MouseEvent, wall: EmptySpaceWall) => {
-    if (addMode || addWallMode) return;
+    if (addMode || addWallMode || roomDrawMode) return;
     e.stopPropagation();
     if (!wall.pixel || !onUpdateWall) {
       setSelectedWallId(wall.id);
@@ -386,6 +402,59 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   // Draw a brand-new wall from scratch: mousedown sets the start point, drag defines the end
   // point (auto-snapped to horizontal/vertical), mouseup commits it via onAddWall.
   const handleWallDrawMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (roomDrawMode) {
+      const svg = e.currentTarget;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return;
+      const point = svg.createSVGPoint();
+      point.x = e.clientX; point.y = e.clientY;
+      const start = point.matrixTransform(ctm.inverse());
+      const initial: RoomDrawState = { x1: start.x, y1: start.y, x2: start.x, y2: start.y };
+      roomDrawRef.current = initial;
+      setRoomDrawPreview(initial);
+
+      const onMove = (event: MouseEvent) => {
+        if (!roomDrawRef.current || !svgRef.current) return;
+        const nextCtm = svgRef.current.getScreenCTM();
+        if (!nextCtm) return;
+        const nextPoint = svgRef.current.createSVGPoint();
+        nextPoint.x = event.clientX; nextPoint.y = event.clientY;
+        const current = nextPoint.matrixTransform(nextCtm.inverse());
+        const next = { ...roomDrawRef.current, x2: current.x, y2: current.y };
+        roomDrawRef.current = next;
+        setRoomDrawPreview(next);
+      };
+      const onUp = () => {
+        const draft = roomDrawRef.current;
+        roomDrawRef.current = null;
+        setRoomDrawPreview(null);
+        document.body.style.cursor = '';
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        if (!draft || !onAddRoom) return;
+        const minX = Math.min(draft.x1, draft.x2), maxX = Math.max(draft.x1, draft.x2);
+        const minY = Math.min(draft.y1, draft.y2), maxY = Math.max(draft.y1, draft.y2);
+        if (maxX - minX < 24 || maxY - minY < 24) return;
+        const { drawingBoundsPx } = layout.sourceImage;
+        const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+        const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+        const cpp = layout.scale.cmPerPixel;
+        const toCm = (x: number, y: number) => ({ x: (x - cx) * cpp, y: (y - cy) * cpp });
+        const widthCm = (maxX - minX) * cpp;
+        const heightCm = (maxY - minY) * cpp;
+        onAddRoom({
+          name: roomDraftName.trim() || ROOM_TYPE_LABELS[roomDraftType].split(' ')[0],
+          type: roomDraftType,
+          polygon: [toCm(minX, minY), toCm(maxX, minY), toCm(maxX, maxY), toCm(minX, maxY)],
+          areaSqM: widthCm * heightCm / 10000,
+        });
+        setRoomDrawMode(false);
+      };
+      document.body.style.cursor = 'crosshair';
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+      return;
+    }
     if (!addWallMode) return;
     const svg = e.currentTarget;
     const ctm = svg.getScreenCTM();
@@ -550,7 +619,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   }, [pendingPx, pendingOrientation, layout.walls]);
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!addMode || dragState) return;
+    if (!addMode || roomDrawMode || dragState) return;
     const svg = e.currentTarget;
     const ctm = svg.getScreenCTM();
     if (!ctm) return;
@@ -654,12 +723,27 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             )}
             <svg
               ref={svgRef}
-              className={`absolute inset-0 h-full w-full ${addMode || addWallMode ? 'cursor-crosshair' : ''}`}
+              className={`absolute inset-0 h-full w-full ${addMode || addWallMode || roomDrawMode ? 'cursor-crosshair' : ''}`}
               viewBox={`0 0 ${drawingWidth} ${drawingHeight}`}
               preserveAspectRatio="xMidYMid meet"
               onClick={handleSvgClick}
               onMouseDown={handleWallDrawMouseDown}
             >
+              {/* Confirmed room ranges */}
+              {layout.rooms.map(room => {
+                const { drawingBoundsPx } = layout.sourceImage;
+                const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+                const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+                const cpp = layout.scale.cmPerPixel;
+                const points = room.polygon.map(point => `${cx + point.x / cpp},${cy + point.y / cpp}`).join(' ');
+                const first = room.polygon[0];
+                return (
+                  <g key={room.id} pointerEvents="none">
+                    <polygon points={points} fill="rgba(168,85,247,0.13)" stroke="#c084fc" strokeWidth={Math.max(1, 2 / svgScale)} strokeDasharray={`${7 / svgScale} ${4 / svgScale}`} />
+                    {first && <text x={cx + first.x / cpp + 8} y={cy + first.y / cpp + 18} fill="#e9d5ff" fontSize={Math.max(11, 13 / svgScale)} fontWeight="700">{room.name}</text>}
+                  </g>
+                );
+              })}
               {/* Walls */}
               {layout.walls.map(wall => {
                 if (!wall.pixel) return null;
@@ -668,16 +752,16 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 const selected = wall.id === selectedWallId;
                 const svgPath = getWallSvgPath(px);
                 const hitSw = Math.max(18, (wall.pixel.thicknessPx ?? 4) + 12);
-                const wallMouseDownHandler = (addMode || addWallMode) ? undefined : (e: React.MouseEvent) => handleWallMouseDown(e, wall);
+                const wallMouseDownHandler = (addMode || addWallMode || roomDrawMode) ? undefined : (e: React.MouseEvent) => handleWallMouseDown(e, wall);
                 return (
                   <g key={wall.id}>
                     {/* Hit area — mousedown drags the whole wall; a near-zero-movement release
                         is treated as a plain select click (see startDrag's 'move' handling). */}
                     {svgPath
                       ? <path d={svgPath} stroke="transparent" strokeWidth={hitSw} fill="none" strokeLinecap="round"
-                          className={addMode || addWallMode || dragState ? undefined : 'cursor-grab'} onMouseDown={wallMouseDownHandler} />
+                          className={addMode || addWallMode || roomDrawMode || dragState ? undefined : 'cursor-grab'} onMouseDown={wallMouseDownHandler} />
                       : <line x1={px.x1} y1={px.y1} x2={px.x2} y2={px.y2} stroke="transparent" strokeWidth={hitSw}
-                          strokeLinecap="round" className={addMode || addWallMode || dragState ? undefined : 'cursor-grab'} onMouseDown={wallMouseDownHandler} />
+                          strokeLinecap="round" className={addMode || addWallMode || roomDrawMode || dragState ? undefined : 'cursor-grab'} onMouseDown={wallMouseDownHandler} />
                     }
                     {/* Visible wall */}
                     {svgPath
@@ -687,7 +771,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                           strokeLinecap="round" opacity={opacity} pointerEvents="none" />
                     }
                     {/* Endpoint drag handles */}
-                    {selected && !addMode && !addWallMode && onUpdateWall && (() => {
+                    {selected && !addMode && !addWallMode && !roomDrawMode && onUpdateWall && (() => {
                       const hitR = Math.min(40, Math.max(8, 14 / svgScale));
                       const visR = Math.min(16, Math.max(4, 6 / svgScale));
                       const sw = Math.min(3, Math.max(0.5, 1.5 / svgScale));
@@ -735,8 +819,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     <line
                       x1={dx1} y1={dy1} x2={dx2} y2={dy2}
                       stroke="transparent" strokeWidth={op.hitW} strokeLinecap="round"
-                      className={addMode || addWallMode ? undefined : 'cursor-grab'}
-                      onMouseDown={addMode || addWallMode ? undefined : e => startOpeningDrag(e, op)}
+                      className={addMode || addWallMode || roomDrawMode ? undefined : 'cursor-grab'}
+                      onMouseDown={addMode || addWallMode || roomDrawMode ? undefined : e => startOpeningDrag(e, op)}
                     />
                     <line
                       x1={dx1} y1={dy1} x2={dx2} y2={dy2}
@@ -784,6 +868,17 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   strokeDasharray={`${6 / svgScale} ${4 / svgScale}`} opacity={0.9} pointerEvents="none"
                 />
               )}
+              {roomDrawPreview && (
+                <rect
+                  x={Math.min(roomDrawPreview.x1, roomDrawPreview.x2)}
+                  y={Math.min(roomDrawPreview.y1, roomDrawPreview.y2)}
+                  width={Math.abs(roomDrawPreview.x2 - roomDrawPreview.x1)}
+                  height={Math.abs(roomDrawPreview.y2 - roomDrawPreview.y1)}
+                  fill="rgba(168,85,247,0.18)" stroke="#c084fc"
+                  strokeWidth={Math.max(1.5, 2.5 / svgScale)} strokeDasharray={`${8 / svgScale} ${4 / svgScale}`}
+                  pointerEvents="none"
+                />
+              )}
             </svg>
 
             {/* Legend */}
@@ -819,6 +914,25 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         {/* Scrollable content */}
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
 
+          {layout.issues.length > 0 && (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 p-3">
+              <p className="mb-2 text-xs font-bold text-amber-200">解析後待確認</p>
+              <div className="space-y-2">
+                {layout.issues.filter(issue => issue.severity !== 'info' || issue.targetType === 'wall').slice(0, 5).map(issue => (
+                  <button
+                    key={issue.id}
+                    type="button"
+                    onClick={() => issue.targetId && setSelectedWallId(issue.targetId)}
+                    className="block w-full rounded-md border border-neutral-800/80 bg-neutral-950/65 px-2.5 py-2 text-left"
+                  >
+                    <span className="block text-[10px] font-bold text-neutral-200">{issue.title}</span>
+                    <span className="mt-0.5 block text-[10px] leading-relaxed text-neutral-500">{issue.detail}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Scale calibration */}
           <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3">
             <div className="mb-2 flex items-center gap-2 text-xs font-bold text-neutral-200">
@@ -848,6 +962,56 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200 disabled:bg-neutral-800 disabled:text-neutral-500"
               >套用</button>
             </div>
+          </div>
+
+          {/* Wall operations */}
+          <div className="rounded-lg border border-violet-500/25 bg-violet-500/8 p-3">
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold text-violet-200">
+              <ScanLine size={14} />目標房間範圍
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={roomDraftName}
+                onChange={event => setRoomDraftName(event.target.value)}
+                aria-label="房間名稱"
+                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-[11px] text-white outline-none focus:border-violet-500"
+              />
+              <select
+                value={roomDraftType}
+                onChange={event => {
+                  const type = event.target.value as RoomType;
+                  setRoomDraftType(type);
+                  setRoomDraftName(ROOM_TYPE_LABELS[type].split(' ')[0]);
+                }}
+                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-[11px] text-white outline-none focus:border-violet-500"
+              >
+                {Object.values(RoomType).map(type => <option key={type} value={type}>{ROOM_TYPE_LABELS[type]}</option>)}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRoomDrawMode(prev => !prev);
+                setAddMode(false);
+                setAddWallMode(false);
+                setPendingPx(null);
+              }}
+              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold transition-colors ${roomDrawMode ? 'border-violet-400 bg-violet-500/20 text-violet-100' : 'border-violet-500/30 bg-neutral-950 text-violet-300 hover:border-violet-400'}`}
+            >
+              {roomDrawMode ? <X size={12} /> : <ScanLine size={12} />}
+              {roomDrawMode ? '取消框選' : '在圖上拖曳框選房間'}
+            </button>
+            {roomDrawMode && <p className="mt-2 text-center text-[10px] text-violet-300/70">從房間左上拖到右下；完成後可繼續建立其他房間。</p>}
+            {layout.rooms.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {layout.rooms.map(room => (
+                  <div key={room.id} className="flex items-center justify-between rounded-md bg-neutral-950/70 px-2 py-1.5 text-[10px] text-neutral-300">
+                    <span>{room.name} · {room.areaSqM ? `${layout.scale.confidence === 'calibrated' ? '' : '約 '}${room.areaSqM.toFixed(1)} m²${layout.scale.confidence === 'calibrated' ? '' : '（估算）'}` : '面積待確認'}</span>
+                    {onRemoveRoom && <button onClick={() => onRemoveRoom(room.id)} className="text-neutral-600 hover:text-red-300" title="刪除房間範圍"><Trash2 size={11} /></button>}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Wall operations */}
@@ -921,6 +1085,27 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 </span>
               )}
             </div>
+
+            {onAIDetectOpenings && (
+              <button
+                type="button"
+                onClick={() => void onAIDetectOpenings()}
+                disabled={isAIDetectingDoors}
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2 py-2 text-[11px] font-bold text-indigo-200 transition-colors hover:border-indigo-400/50 disabled:opacity-50"
+              >
+                <ScanLine size={12} />{isAIDetectingDoors ? 'AI 偵測中…' : 'AI 輔助找門窗候選'}
+              </button>
+            )}
+
+            {layout.openings.some(opening => opening.confidence !== 1) && onClearDetectedOpenings && (
+              <button
+                type="button"
+                onClick={onClearDetectedOpenings}
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-[11px] text-neutral-400 transition-colors hover:border-red-500/40 hover:text-red-200"
+              >
+                <Trash2 size={12} />清除自動偵測候選
+              </button>
+            )}
 
             {/* Manual mark toggle */}
             <button
@@ -1011,15 +1196,23 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         {onConfirmLayout && (
           <div className="flex-shrink-0 border-t border-neutral-800 p-3">
             {layout.scale.confidence !== 'calibrated' && (
-              <p className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/8 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-300/80">
-                比例尚未校正，3D 家具尺寸可能不準確。
-              </p>
+              <div className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/8 px-2.5 py-2 text-[10px] leading-relaxed text-amber-300/80">
+                <p>先選取一段已知長度的牆並輸入實際公分，才能得到可比較家具比例的 3D。</p>
+                <button
+                  type="button"
+                  onClick={onConfirmLayout}
+                  className="mt-1.5 font-semibold text-amber-200 underline underline-offset-2 hover:text-white"
+                >
+                  暫時以估算比例預覽
+                </button>
+              </div>
             )}
             <button
               onClick={onConfirmLayout}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200 active:scale-[0.98]"
+              disabled={layout.scale.confidence !== 'calibrated'}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:hover:bg-neutral-800"
             >
-              確認格局，開始配置家具
+              {layout.scale.confidence === 'calibrated' ? '確認格局，開始配置家具' : '校正比例後開始精準配置'}
               <ArrowRight size={13} />
             </button>
           </div>

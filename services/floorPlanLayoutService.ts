@@ -7,7 +7,10 @@ type AxisBand = {
   to: number;
 };
 
-const MAX_ANALYSIS_SIZE = 900;
+// Preserve short walls, jambs, and door gaps that disappear when architectural
+// drawings are reduced too aggressively. 1600px remains small enough for the
+// synchronous browser mask pass while providing ~3x the pixel area of 900px.
+const MAX_ANALYSIS_SIZE = 1600;
 const ASSUMED_LONG_SIDE_CM = 700;
 const BAND_MERGE_TOLERANCE = 10;
 const SPAN_OVERLAP_TOLERANCE = 22;
@@ -31,10 +34,48 @@ const loadImage = (file: File): Promise<HTMLImageElement> => new Promise((resolv
   image.src = url;
 });
 
-const isDarkPixel = (r: number, g: number, b: number, a: number) => {
+const isDarkPixel = (r: number, g: number, b: number, a: number, threshold = 95) => {
   if (a < 40) return false;
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance < 95;
+  return luminance < threshold;
+};
+
+const getAdaptiveDarkThreshold = (data: Uint8ClampedArray) => {
+  const histogram = new Uint32Array(256);
+  let count = 0;
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 40) continue;
+    const luminance = Math.max(0, Math.min(255, Math.round(
+      0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2],
+    )));
+    histogram[luminance] += 1;
+    total += luminance;
+    count += 1;
+  }
+  if (count === 0) return 95;
+
+  // Otsu separates the dark drawing ink from the paper background. Clamping
+  // prevents tinted paper or shadows in photographed plans from swallowing the page.
+  let backgroundWeight = 0;
+  let backgroundSum = 0;
+  let bestVariance = -1;
+  let bestThreshold = 95;
+  for (let threshold = 0; threshold < 255; threshold++) {
+    backgroundWeight += histogram[threshold];
+    if (backgroundWeight === 0) continue;
+    const foregroundWeight = count - backgroundWeight;
+    if (foregroundWeight === 0) break;
+    backgroundSum += threshold * histogram[threshold];
+    const backgroundMean = backgroundSum / backgroundWeight;
+    const foregroundMean = (total - backgroundSum) / foregroundWeight;
+    const betweenVariance = backgroundWeight * foregroundWeight * (backgroundMean - foregroundMean) ** 2;
+    if (betweenVariance > bestVariance) {
+      bestVariance = betweenVariance;
+      bestThreshold = threshold;
+    }
+  }
+  return Math.max(72, Math.min(178, bestThreshold + 10));
 };
 
 const rangesOverlap = (a: AxisBand, b: AxisBand, tolerance: number) => {
@@ -667,7 +708,17 @@ const buildLayoutIssues = (
       severity: 'info',
       targetType: 'opening',
       title: `偵測到 ${openingCount} 個開口`,
-      detail: '已從牆線間隙自動標記門口位置，3D 白模牆體會對應留出缺口。如有誤判可忽略。',
+      detail: '已從牆線間隙自動標記候選開口。請逐一對照門弧，刪除家具或窗線造成的誤判。',
+    });
+  }
+
+  if (openingCount >= 5 && openingCount / Math.max(1, walls.length) > 0.42) {
+    issues.push({
+      id: 'openings-many',
+      severity: 'warning',
+      targetType: 'opening',
+      title: '候選開口數量偏多',
+      detail: `目前 ${walls.length} 段牆出現 ${openingCount} 個候選開口，可能混入窗框、櫃體或家具間隙。`,
     });
   }
 
@@ -688,6 +739,10 @@ export const rescaleEmptySpaceLayout = (
     x2: scalePoint(wall.x2),
     y2: scalePoint(wall.y2),
     thicknessCm: scalePoint(wall.thicknessCm),
+    controlPoints: wall.controlPoints?.map(point => ({
+      x: scalePoint(point.x),
+      y: scalePoint(point.y),
+    })),
   }));
 
   return {
@@ -873,6 +928,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
   ctx.drawImage(image, 0, 0, width, height);
 
   const imageData = ctx.getImageData(0, 0, width, height);
+  const darkThreshold = getAdaptiveDarkThreshold(imageData.data);
   const mask = new Uint8Array(width * height);
   let darkCount = 0;
   let minX = width;
@@ -887,6 +943,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
       imageData.data[offset + 1],
       imageData.data[offset + 2],
       imageData.data[offset + 3],
+      darkThreshold,
     );
     if (!dark) continue;
     mask[i] = 1;

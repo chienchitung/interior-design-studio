@@ -22,7 +22,48 @@ interface ThreeRoomViewerProps {
   onApplyRefinement: (prompt: string, isToRemove?: boolean) => void;
   onRoomTypeChange?: (roomType: RoomType) => void;
   isSidebarCollapsed?: boolean;
+  initialDimensionsCm?: { width?: number; length?: number; height?: number };
+  onDimensionsChange?: (dimensions: { width: number; length: number; height: number }) => void;
 }
+
+type FurnitureTransform = {
+  x: number;
+  y: number;
+  z: number;
+  rotation: number;
+  scale: number;
+};
+
+const FURNITURE_TRANSFORMS_STORAGE_KEY = 'roomwise.furniture-transforms.v1';
+const ROOM_HISTORY_STORAGE_KEY = 'roomwise.room-configurations.v1';
+
+const loadFurnitureTransforms = (): Record<string, FurnitureTransform> => {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FURNITURE_TRANSFORMS_STORAGE_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, value]) => {
+        if (!value || typeof value !== 'object') return false;
+        const transform = value as Partial<FurnitureTransform>;
+        return [transform.x, transform.y, transform.z, transform.rotation, transform.scale]
+          .every(number => typeof number === 'number' && Number.isFinite(number));
+      }),
+    ) as Record<string, FurnitureTransform>;
+  } catch {
+    return {};
+  }
+};
+
+const loadRoomHistory = (): Record<string, Record<string, unknown>> => {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ROOM_HISTORY_STORAGE_KEY) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
 
 // Preset textures/materials mappings
 const FLOOR_TYPES = [
@@ -896,7 +937,9 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
   appliedRefinements,
   onApplyRefinement,
   onRoomTypeChange,
-  isSidebarCollapsed = false
+  isSidebarCollapsed = false,
+  initialDimensionsCm,
+  onDimensionsChange,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1098,9 +1141,13 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
   // Custom room size in centimeters (Length * Width / Height)
   // Default values requested: Width = 500 cm, Length = 400 cm, Height = 260 cm
-  const [roomWidth, setRoomWidth] = useState(500);   // X-axis (Width): 5.0m
-  const [roomLength, setRoomLength] = useState(400);  // Z-axis (Length): 4.0m
-  const [roomHeight, setRoomHeight] = useState(260);  // Y-axis (Height): 2.6m
+  const [roomWidth, setRoomWidth] = useState(() => initialDimensionsCm?.width || 500);
+  const [roomLength, setRoomLength] = useState(() => initialDimensionsCm?.length || 400);
+  const [roomHeight, setRoomHeight] = useState(() => initialDimensionsCm?.height || 260);
+
+  useEffect(() => {
+    onDimensionsChange?.({ width: roomWidth, length: roomLength, height: roomHeight });
+  }, [roomWidth, roomLength, roomHeight, onDimensionsChange]);
 
   const [sofaType, setSofaType] = useState<'three' | 'two' | 'l_shape'>('three');
   const [bedType, setBedType] = useState<'double' | 'single'>('double');
@@ -1111,11 +1158,15 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
   const [furnitureZ, setFurnitureZ] = useState(1.47); // default sofa placement offset
   const [furnitureRot, setFurnitureRot] = useState(Math.PI); // default sofa rotation so it backs against the wall and faces the TV
   const [furnitureScale, setFurnitureScale] = useState(1);
+  const [furnitureTransforms, setFurnitureTransforms] = useState<Record<string, FurnitureTransform>>(loadFurnitureTransforms);
+  const [sceneBuildRevision, setSceneBuildRevision] = useState(0);
+  const furnitureTransformsHydratedRef = useRef(false);
 
   // Per-room state history to maintain structural, materials, and furniture adjustments independently
-  const roomHistoryRef = useRef<Record<string, any>>({});
+  const roomHistoryRef = useRef<Record<string, any>>(loadRoomHistory());
   const lastStyleRef = useRef(style);
-  const lastRoomTypeRef = useRef(roomType);
+  const lastRoomTypeRef = useRef<RoomType | '__initial__'>('__initial__');
+  const roomStateLoadPendingRef = useRef(false);
 
   const currentStatesRef = useRef<any>({});
   currentStatesRef.current = {
@@ -1217,8 +1268,11 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
     const prevRoomType = lastRoomTypeRef.current;
     if (prevRoomType !== roomType) {
       // 1. Save the previous room's configuration snapshot
-      const snapshot = { ...currentStatesRef.current };
-      roomHistoryRef.current[prevRoomType] = snapshot;
+      if (prevRoomType !== '__initial__') {
+        const snapshot = { ...currentStatesRef.current };
+        roomHistoryRef.current[prevRoomType] = snapshot;
+      }
+      roomStateLoadPendingRef.current = true;
 
       // 2. Load the target room's configuration if it was already modified and saved
       const saved = roomHistoryRef.current[roomType];
@@ -1379,6 +1433,19 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       return () => clearTimeout(timer);
     }
   }, [roomType]);
+
+  useEffect(() => {
+    if (roomStateLoadPendingRef.current) {
+      roomStateLoadPendingRef.current = false;
+      return;
+    }
+    roomHistoryRef.current[roomType] = { ...currentStatesRef.current };
+    try {
+      localStorage.setItem(ROOM_HISTORY_STORAGE_KEY, JSON.stringify(roomHistoryRef.current));
+    } catch (storageError) {
+      console.error('Room configuration save failed:', storageError);
+    }
+  });
 
   // Helper to get furniture coordinates defaults based on RoomType & Furniture ID
   const getFurnitureDefaults = (rType: RoomType, item: string) => {
@@ -1702,6 +1769,79 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
     setFurnitureRot(defaults.rot);
     setFurnitureScale(defaults.scale);
   };
+
+  const furnitureTransformKey = (rType: RoomType, item: string) => `${rType}:${item}`;
+
+  const getStoredFurnitureTransform = (rType: RoomType, item: string): FurnitureTransform => {
+    const stored = furnitureTransforms[furnitureTransformKey(rType, item)];
+    if (stored) return stored;
+    const defaults = getFurnitureDefaults(rType, item);
+    return {
+      x: defaults.x,
+      y: 0,
+      z: defaults.z,
+      rotation: defaults.rot,
+      scale: defaults.scale,
+    };
+  };
+
+  const selectFurniture = (nextItem: string) => {
+    const currentKey = furnitureTransformKey(roomType, selectedFurniture);
+    const currentTransform = {
+      x: furnitureX,
+      y: furnitureY,
+      z: furnitureZ,
+      rotation: furnitureRot,
+      scale: furnitureScale,
+    };
+    const nextTransform = furnitureTransforms[furnitureTransformKey(roomType, nextItem)]
+      ?? (() => {
+        const defaults = getFurnitureDefaults(roomType, nextItem);
+        return { x: defaults.x, y: 0, z: defaults.z, rotation: defaults.rot, scale: defaults.scale };
+      })();
+
+    setFurnitureTransforms(prev => ({ ...prev, [currentKey]: currentTransform }));
+    setSelectedFurniture(nextItem);
+    setFurnitureX(nextTransform.x);
+    setFurnitureY(nextTransform.y);
+    setFurnitureZ(nextTransform.z);
+    setFurnitureRot(nextTransform.rotation);
+    setFurnitureScale(nextTransform.scale);
+  };
+
+  useEffect(() => {
+    const key = furnitureTransformKey(roomType, selectedFurniture);
+    if (!furnitureTransformsHydratedRef.current) {
+      furnitureTransformsHydratedRef.current = true;
+      const stored = furnitureTransforms[key];
+      if (stored) {
+        setFurnitureX(stored.x);
+        setFurnitureY(stored.y);
+        setFurnitureZ(stored.z);
+        setFurnitureRot(stored.rotation);
+        setFurnitureScale(stored.scale);
+      }
+      return;
+    }
+    setFurnitureTransforms(prev => ({
+      ...prev,
+      [key]: {
+        x: furnitureX,
+        y: furnitureY,
+        z: furnitureZ,
+        rotation: furnitureRot,
+        scale: furnitureScale,
+      },
+    }));
+  }, [roomType, selectedFurniture, furnitureX, furnitureY, furnitureZ, furnitureRot, furnitureScale]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FURNITURE_TRANSFORMS_STORAGE_KEY, JSON.stringify(furnitureTransforms));
+    } catch (storageError) {
+      console.error('Furniture placement save failed:', storageError);
+    }
+  }, [furnitureTransforms]);
 
   // Synchronized via main room-switching hook
 
@@ -2248,7 +2388,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           if (next) {
             setCustomLampsOn(true);
           } else {
-            if (selectedFurniture === 'accent_lamp') setSelectedFurniture('sofa_or_bed');
+            if (selectedFurniture === 'accent_lamp') selectFurniture('sofa_or_bed');
             if (!tableLampAdded && !mushroomLampAdded && !vintageLampAdded && !cantileverLampAdded && !retroSphereLampAdded) setCustomLampsOn(false);
           }
           return next;
@@ -2257,21 +2397,21 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       case 'plant':
         setPlantAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'accent_plant') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'accent_plant') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'art':
         setArtworkAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'accent_artwork') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'accent_artwork') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'wine_cabinet':
         setWineCabinetAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'wine_cabinet') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'wine_cabinet') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
@@ -2279,7 +2419,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         setWardrobeAdded(prev => {
           const next = !prev;
           if (!next && selectedFurniture === 'wardrobe') {
-            setSelectedFurniture('sofa_or_bed');
+            selectFurniture('sofa_or_bed');
           }
           return next;
         });
@@ -2287,14 +2427,14 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       case 'cat_tower':
         setCatTowerAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'cat_tower') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'cat_tower') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'bar_cart':
         setBarCartAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'bar_cart') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'bar_cart') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
@@ -2304,14 +2444,14 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       case 'diffuser':
         setDiffuserAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'diffuser') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'diffuser') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'cushions':
         setCushionsAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'cushions') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'cushions') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
@@ -2321,7 +2461,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       case 'throw_blanket':
         setThrowBlanketAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'throw_blanket') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'throw_blanket') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
@@ -2331,7 +2471,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       case 'wall_mirror':
         setWallMirrorAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'wall_mirror') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'wall_mirror') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
@@ -2339,7 +2479,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         setVaseAdded(prev => {
           const next = !prev;
           if (!next && selectedFurniture === 'vase') {
-            setSelectedFurniture('sofa_or_bed');
+            selectFurniture('sofa_or_bed');
           }
           return next;
         });
@@ -2348,7 +2488,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         setClockAdded(prev => {
           const next = !prev;
           if (!next && selectedFurniture === 'clock') {
-            setSelectedFurniture('sofa_or_bed');
+            selectFurniture('sofa_or_bed');
           }
           return next;
         });
@@ -2357,7 +2497,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         setShoeCabinetAdded(prev => {
           const next = !prev;
           if (!next && selectedFurniture === 'shoe_cabinet') {
-            setSelectedFurniture('sofa_or_bed');
+            selectFurniture('sofa_or_bed');
           }
           return next;
         });
@@ -2368,7 +2508,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           if (next) {
             setCustomLampsOn(true);
           } else {
-            if (selectedFurniture === 'table_lamp') setSelectedFurniture('sofa_or_bed');
+            if (selectedFurniture === 'table_lamp') selectFurniture('sofa_or_bed');
             if (!floorLampAdded && !mushroomLampAdded && !vintageLampAdded && !cantileverLampAdded && !retroSphereLampAdded) setCustomLampsOn(false);
           }
           return next;
@@ -2379,7 +2519,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           const next = !prev;
           if (next) { setCustomLampsOn(true); }
           else {
-            if (selectedFurniture === 'mushroom_lamp') setSelectedFurniture('sofa_or_bed');
+            if (selectedFurniture === 'mushroom_lamp') selectFurniture('sofa_or_bed');
             if (!floorLampAdded && !tableLampAdded && !vintageLampAdded && !cantileverLampAdded && !retroSphereLampAdded) setCustomLampsOn(false);
           }
           return next;
@@ -2390,7 +2530,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           const next = !prev;
           if (next) { setCustomLampsOn(true); }
           else {
-            if (selectedFurniture === 'vintage_lamp') setSelectedFurniture('sofa_or_bed');
+            if (selectedFurniture === 'vintage_lamp') selectFurniture('sofa_or_bed');
             if (!floorLampAdded && !tableLampAdded && !mushroomLampAdded && !cantileverLampAdded && !retroSphereLampAdded) setCustomLampsOn(false);
           }
           return next;
@@ -2401,7 +2541,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           const next = !prev;
           if (next) { setCustomLampsOn(true); }
           else {
-            if (selectedFurniture === 'cantilever_lamp') setSelectedFurniture('sofa_or_bed');
+            if (selectedFurniture === 'cantilever_lamp') selectFurniture('sofa_or_bed');
             if (!floorLampAdded && !tableLampAdded && !mushroomLampAdded && !vintageLampAdded && !retroSphereLampAdded) setCustomLampsOn(false);
           }
           return next;
@@ -2412,7 +2552,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           const next = !prev;
           if (next) { setCustomLampsOn(true); }
           else {
-            if (selectedFurniture === 'retro_sphere_lamp') setSelectedFurniture('sofa_or_bed');
+            if (selectedFurniture === 'retro_sphere_lamp') selectFurniture('sofa_or_bed');
             if (!floorLampAdded && !tableLampAdded && !mushroomLampAdded && !vintageLampAdded && !cantileverLampAdded) setCustomLampsOn(false);
           }
           return next;
@@ -2421,42 +2561,42 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       case 'turntable':
         setTurntableAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'turntable') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'turntable') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'sculpture':
         setSculptureAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'sculpture') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'sculpture') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'stacked_books':
         setStackedBooksAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'stacked_books') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'stacked_books') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'botanical_print':
         setBotanicalPrintAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'botanical_print') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'botanical_print') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'abstract_oil':
         setAbstractOilAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'abstract_oil') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'abstract_oil') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
       case 'japan_ink':
         setJapanInkAdded(prev => {
           const next = !prev;
-          if (!next && selectedFurniture === 'japan_ink') setSelectedFurniture('sofa_or_bed');
+          if (!next && selectedFurniture === 'japan_ink') selectFurniture('sofa_or_bed');
           return next;
         });
         break;
@@ -4718,12 +4858,10 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         const isRight = idx === 2;
         const xOffset = isRight ? 0.46 : isLeftFront ? -0.28 : -0.48;
         const yOffset = isLeftFront ? 0.19 : 0.23;
-        const zOffset = roomType === RoomType.LIVING_ROOM
-          ? (isLeftFront ? -0.15 : isRight ? -0.24 : -0.28)
-          : (isLeftFront ? 0.11 : isRight ? 0.02 : -0.04);
+        const zOffset = isLeftFront ? 0.11 : isRight ? 0.02 : -0.04;
         pillowMesh.position.set(xOffset, yOffset, zOffset);
         pillowMesh.rotation.set(
-          isLeftFront ? -0.035 : roomType === RoomType.LIVING_ROOM ? -0.09 : 0.04,
+          isLeftFront ? -0.035 : 0.04,
           isRight ? -0.1 : isLeftFront ? 0.04 : 0.08,
           isRight ? 0.1 : isLeftFront ? 0.07 : -0.09
         );
@@ -5757,6 +5895,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
     // Add the new atomic room container to the scene
     scene.add(roomContainer);
+    setSceneBuildRevision(revision => revision + 1);
 
     // Camera initial framing adjust
     if (camera) camera.lookAt(0, 0.5, 0);
@@ -5839,20 +5978,21 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           child.userData.initialY = child.position.y;
         }
         const isSelected = child.name === selectedFurniture;
-        const defaults = getFurnitureDefaults(roomType, child.name);
-        
-        const targetX = isSelected ? furnitureX : defaults.x;
-        const targetY = isSelected ? (child.userData.initialY + furnitureY) : child.userData.initialY;
-        const targetZ = isSelected ? furnitureZ : defaults.z;
-        const targetRot = isSelected ? furnitureRot : defaults.rot;
-        const targetScale = isSelected ? furnitureScale : defaults.scale;
+        const transform = isSelected
+          ? { x: furnitureX, y: furnitureY, z: furnitureZ, rotation: furnitureRot, scale: furnitureScale }
+          : getStoredFurnitureTransform(roomType, child.name);
+        const targetX = transform.x;
+        const targetY = child.userData.initialY + transform.y;
+        const targetZ = transform.z;
+        const targetRot = transform.rotation;
+        const targetScale = transform.scale;
 
         child.position.set(targetX, targetY, targetZ);
         child.rotation.y = targetRot;
         child.scale.set(targetScale, targetScale, targetScale);
       }
     });
-  }, [selectedFurniture, furnitureX, furnitureY, furnitureZ, furnitureRot, furnitureScale, roomType]);
+  }, [selectedFurniture, furnitureX, furnitureY, furnitureZ, furnitureRot, furnitureScale, furnitureTransforms, roomType, sceneBuildRevision]);
 
   // Adjust camera point of view directly
   const adjustCameraView = (view: 'orbit' | 'top' | 'front') => {
@@ -5889,6 +6029,8 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
   // Reset furniture offsets
   const resetFurniturePlacement = () => {
+    setFurnitureTransforms({});
+    localStorage.removeItem(FURNITURE_TRANSFORMS_STORAGE_KEY);
     syncSlidersToDefault(roomType, selectedFurniture);
   };
 
@@ -6174,7 +6316,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     </div>
                     <input 
                       type="range" 
-                      min="300" 
+                      min="160"
                       max="1000" 
                       step="10"
                       value={roomWidth} 
@@ -6190,7 +6332,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     </div>
                     <input 
                       type="range" 
-                      min="300" 
+                      min="160"
                       max="1000" 
                       step="10"
                       value={roomLength} 
@@ -6639,11 +6781,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                 <div className="space-y-1">
                   <select
                     value={selectedFurniture}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedFurniture(val);
-                      syncSlidersToDefault(roomType, val);
-                    }}
+                    onChange={(e) => selectFurniture(e.target.value)}
                     className="w-full bg-neutral-800 border border-neutral-700/60 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none font-sans cursor-pointer focus:border-indigo-500 transition-all text-sm"
                   >
                     {roomType === RoomType.LIVING_ROOM && (

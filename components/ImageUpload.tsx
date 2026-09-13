@@ -28,6 +28,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   // Single-file preview URL — managed via effect to avoid per-render leaks
   const [singlePreview, setSinglePreview] = useState<string | null>(null);
   // Previews for multiple files to avoid constant URL regeneration
@@ -67,19 +68,32 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     if (!newFiles) return;
 
     const validFiles: File[] = [];
+    let rejectedType = 0;
+    let rejectedSize = 0;
     for (let i = 0; i < newFiles.length; i++) {
       const f = newFiles[i];
-      if (f.type === 'image/jpeg' || f.type === 'image/png' || f.type === 'image/webp') {
+      if (f.size > 15 * 1024 * 1024) {
+        rejectedSize += 1;
+      } else if (f.type === 'image/jpeg' || f.type === 'image/png' || f.type === 'image/webp') {
         validFiles.push(f);
+      } else {
+        rejectedType += 1;
       }
     }
 
-    if (validFiles.length === 0) return;
+    const availableSlots = multiple ? Math.max(0, maxFiles - (files?.length || 0)) : 1;
+    const rejectedLimit = Math.max(0, validFiles.length - availableSlots);
+    const reasons = [
+      rejectedType > 0 ? `${rejectedType} 個格式不支援` : '',
+      rejectedSize > 0 ? `${rejectedSize} 個超過 15 MB` : '',
+      rejectedLimit > 0 || (availableSlots === 0 && validFiles.length > 0) ? `最多可上傳 ${maxFiles} 張` : '',
+    ].filter(Boolean);
+    setValidationError(reasons.length > 0 ? reasons.join('；') : null);
+
+    if (validFiles.length === 0 || availableSlots <= 0) return;
 
     if (multiple && onFilesChange && files) {
-      const remaining = maxFiles - files.length;
-      if (remaining <= 0) return;
-      onFilesChange([...files, ...validFiles.slice(0, remaining)]);
+      onFilesChange([...files, ...validFiles.slice(0, availableSlots)]);
     } else if (onFileChange) {
       onFileChange(validFiles[0]);
     }
@@ -177,6 +191,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
             </button>
           )}
         </div>
+        {validationError && <p role="alert" className="mt-1 text-[9px] text-amber-400">{validationError}</p>}
       </div>
     );
   }
@@ -279,6 +294,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
           </div>
         )}
       </div>
+      {validationError && <p role="alert" className="mt-2 text-xs text-amber-400">{validationError}</p>}
     </div>
   );
 };

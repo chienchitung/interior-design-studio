@@ -18,7 +18,12 @@ interface Props {
   floorPlan: File | null;
   realScenes: File[];
   context: DesignContext;
-  onGenerate: (renderPrompt: string, projectBrief?: ProjectBrief | null, aiSummary?: string) => void;
+  onGenerate: (
+    renderPrompt: string,
+    projectBrief?: ProjectBrief | null,
+    aiSummary?: string,
+    selection?: { roomKey?: string },
+  ) => void;
   onProjectBriefChange?: (brief: ProjectBrief | null) => void;
   isGenerating: boolean;
 }
@@ -61,6 +66,27 @@ const stripRenderTag = (text: string) =>
 const INITIAL_MESSAGE: ChatMessage = {
   role: 'assistant',
   content: '你好，我是你的 AI 室內設計師。可以直接告訴我你的設計想法，也可以上傳平面圖、報價單或補充資料，我會陪你一起梳理生活需求、預算與風格方向。',
+};
+
+const AI_SESSION_STORAGE_KEY = 'roomwise.ai-designer-session.v1';
+type PersistedAISession = {
+  messages?: ChatMessage[];
+  roomList?: RoomInfo[];
+  selectedRoom?: RoomInfo | null;
+  renderPrompt?: string;
+  projectBrief?: ProjectBrief | null;
+  conversationSummary?: string;
+  floorPlanIdentity?: string;
+};
+
+const loadAISession = (): PersistedAISession => {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(AI_SESSION_STORAGE_KEY) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
 };
 
 const MAX_REFERENCE_FILES = 6;
@@ -317,7 +343,7 @@ const CompactionBanner = ({ summary, surface }: { summary: string; surface: Chat
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-800/80 border border-neutral-700/60 text-neutral-500 hover:text-neutral-300 hover:border-neutral-600 transition-colors text-[10px] whitespace-nowrap select-none"
         >
           <Archive size={10} />
-          <span>已自動壓縮對話上下文</span>
+          <span>較早的對話摘要</span>
           <ChevronDown size={10} className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
         </button>
         <div className="flex-1 h-px bg-neutral-700/50" />
@@ -392,7 +418,8 @@ const AIDesignerSidebar: React.FC<Props> = ({
   onProjectBriefChange,
   isGenerating,
 }) => {
-  const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
+  const initialSessionRef = useRef<PersistedAISession>(loadAISession());
+  const [messages, setMessages] = useState<ChatMessage[]>(() => initialSessionRef.current.messages?.length ? initialSessionRef.current.messages : [INITIAL_MESSAGE]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -401,15 +428,16 @@ const AIDesignerSidebar: React.FC<Props> = ({
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [isChatExpanded, setIsChatExpanded] = useState(false);
   const [showRenderPromptDetails, setShowRenderPromptDetails] = useState(false);
+  const [isEditingBrief, setIsEditingBrief] = useState(false);
 
   // Floor plan analysis
   const [analyzingRooms, setAnalyzingRooms] = useState(false);
-  const [roomList, setRoomList] = useState<RoomInfo[]>([]);
-  const [selectedRoom, setSelectedRoom] = useState<RoomInfo | null>(null);
+  const [roomList, setRoomList] = useState<RoomInfo[]>(() => initialSessionRef.current.roomList || []);
+  const [selectedRoom, setSelectedRoom] = useState<RoomInfo | null>(() => initialSessionRef.current.selectedRoom || null);
 
   // Final render prompt (extracted from AI [渲染指令: ...] tag)
-  const [renderPrompt, setRenderPrompt] = useState('');
-  const [projectBrief, setProjectBrief] = useState<ProjectBrief | null>(null);
+  const [renderPrompt, setRenderPrompt] = useState(() => initialSessionRef.current.renderPrompt || '');
+  const [projectBrief, setProjectBrief] = useState<ProjectBrief | null>(() => initialSessionRef.current.projectBrief || null);
 
   // AI mode context: strip style/roomType so AI discovers them through conversation
   const aiContext: DesignContext = {
@@ -422,9 +450,34 @@ const AIDesignerSidebar: React.FC<Props> = ({
   // ConversationSummaryBufferMemory: compress history after 6 rounds (12 messages)
   const SUMMARY_THRESHOLD = 12;
   const KEEP_RECENT = 6; // keep last 3 rounds verbatim
-  const [conversationSummary, setConversationSummary] = useState('');
+  const [conversationSummary, setConversationSummary] = useState(() => initialSessionRef.current.conversationSummary || '');
   const isSummarizingRef = useRef(false);
   const [compactionBanner, setCompactionBanner] = useState<{ summary: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(AI_SESSION_STORAGE_KEY, JSON.stringify({
+        messages,
+        roomList,
+        selectedRoom,
+        renderPrompt,
+        projectBrief,
+        conversationSummary,
+        floorPlanIdentity: floorPlan ? `${floorPlan.name}:${floorPlan.size}:${floorPlan.lastModified}` : '',
+      } satisfies PersistedAISession));
+    } catch (storageError) {
+      console.error('AI session save failed:', storageError);
+    }
+  }, [messages, roomList, selectedRoom, renderPrompt, projectBrief, conversationSummary, floorPlan]);
+
+  const updateBriefField = (field: keyof ProjectBrief, value: string) => {
+    setProjectBrief(prev => {
+      if (!prev) return prev;
+      const next = { ...prev, [field]: value };
+      onProjectBriefChange?.(next);
+      return next;
+    });
+  };
 
   // Typewriter animation for the initial assistant message.
   // Triggered when the AI tab becomes active for the first time — the component is
@@ -499,7 +552,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
   const expandedInputRef = useRef<HTMLTextAreaElement>(null);
   const referenceFileInputRef = useRef<HTMLInputElement>(null);
   const expandedReferenceFileInputRef = useRef<HTMLInputElement>(null);
-  const prevFloorPlanName = useRef('');
+  const prevFloorPlanName = useRef(initialSessionRef.current.floorPlanIdentity || '');
   const prevRealScenesCount = useRef(0);
   const chatInFlightRef = useRef(false);
 
@@ -624,8 +677,10 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
   // When floor plan changes → analyze rooms
   useEffect(() => {
-    if (!isActive || !floorPlan || floorPlan.name === prevFloorPlanName.current) return;
-    prevFloorPlanName.current = floorPlan.name;
+    if (!isActive || !floorPlan) return;
+    const floorPlanIdentity = `${floorPlan.name}:${floorPlan.size}:${floorPlan.lastModified}`;
+    if (floorPlanIdentity === prevFloorPlanName.current) return;
+    prevFloorPlanName.current = floorPlanIdentity;
 
     const analyze = async () => {
       setAnalyzingRooms(true);
@@ -830,7 +885,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
             </svg>
           </div>
           <p className={`${surface === 'expanded' ? 'text-sm' : 'text-xs'} text-neutral-500 text-center leading-relaxed`}>
-            上傳平面圖後 AI 自動識別空間<br />選擇房間 → 討論設計 → 精準渲染
+            上傳平面圖後 AI 協助辨識空間<br />選擇房間 → 討論設計 → 風格渲染
           </p>
         </div>
       )}
@@ -1007,7 +1062,12 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
     return (
       <button
-        onClick={() => onGenerate(`[AI_BRIEF]\n${renderPrompt}`, projectBrief, projectBrief?.summary)}
+        onClick={() => onGenerate(
+          `[AI_BRIEF]\n${renderPrompt}`,
+          projectBrief,
+          projectBrief?.summary,
+          { roomKey: selectedRoom?.key },
+        )}
         disabled={isGenerating}
         className={`group relative w-full overflow-hidden ${
           surface === 'expanded' ? 'py-4 rounded-2xl text-[15px]' : 'py-3.5 rounded-xl text-sm'
@@ -1075,13 +1135,45 @@ const AIDesignerSidebar: React.FC<Props> = ({
           {compactText(directionSummary, 76)}
         </p>
 
-        <button
-          type="button"
-          onClick={() => setShowRenderPromptDetails(prev => !prev)}
-          className="mt-3 inline-flex items-center rounded-lg border border-neutral-800 bg-neutral-950/50 px-2.5 py-1.5 text-[10px] font-bold text-neutral-400 transition-all hover:border-neutral-700 hover:text-white"
-        >
-          {showRenderPromptDetails ? '收合渲染指令' : '查看渲染指令'}
-        </button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {projectBrief && (
+            <button
+              type="button"
+              onClick={() => setIsEditingBrief(prev => !prev)}
+              className="inline-flex items-center rounded-lg border border-emerald-800/50 bg-emerald-950/30 px-2.5 py-1.5 text-[10px] font-bold text-emerald-300 transition-all hover:border-emerald-700"
+            >
+              {isEditingBrief ? '完成需求編輯' : '編輯需求'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowRenderPromptDetails(prev => !prev)}
+            className="inline-flex items-center rounded-lg border border-neutral-800 bg-neutral-950/50 px-2.5 py-1.5 text-[10px] font-bold text-neutral-400 transition-all hover:border-neutral-700 hover:text-white"
+          >
+            {showRenderPromptDetails ? '收合渲染指令' : '查看渲染指令'}
+          </button>
+        </div>
+
+        {projectBrief && isEditingBrief && (
+          <div className="mt-3 grid gap-2 rounded-xl border border-emerald-900/40 bg-neutral-950/60 p-3 sm:grid-cols-2">
+            {([
+              ['household', '居住成員'], ['area', '空間坪數'], ['budget', '預算'],
+              ['targetRoom', '目標空間'], ['stylePreference', '風格偏好'], ['rejectedElements', '不喜歡的元素'],
+              ['painPoints', '目前痛點'], ['storageNeeds', '收納需求'], ['constructionLimits', '施工限制'],
+              ['lifestyleNotes', '生活習慣'], ['summary', '需求摘要'],
+            ] as [keyof ProjectBrief, string][]).map(([field, label]) => (
+              <label key={field} className={field === 'summary' ? 'sm:col-span-2' : ''}>
+                <span className="mb-1 block text-[9px] font-semibold text-neutral-500">{label}</span>
+                <textarea
+                  value={projectBrief[field]}
+                  onChange={event => updateBriefField(field, event.target.value)}
+                  rows={field === 'summary' ? 2 : 1}
+                  className="w-full resize-y rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-[10px] leading-relaxed text-neutral-200 outline-none focus:border-emerald-700"
+                />
+              </label>
+            ))}
+          </div>
+        )}
 
         {showRenderPromptDetails && (
           <div className="mt-2 max-h-28 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/70 p-2.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-neutral-700">

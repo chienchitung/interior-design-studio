@@ -84,6 +84,7 @@ export interface DesignVersionRecord {
   createdAt: number;
   source: 'manual_generate' | 'ai_generate' | 'import' | 'magic_edit';
   title: string;
+  favorite?: boolean;
   prompt: string;
   style: DesignStyle;
   roomType: RoomType;

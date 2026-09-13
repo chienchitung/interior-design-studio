@@ -409,7 +409,7 @@ export const evaluateDesignChecklist = async (
         parts: [
           imagePart,
           {
-            text: `你是一位資深室內設計師，請針對這張生成後的室內設計圖做「好住」檢核，不要只評估美感。
+            text: `你是一位資深室內設計師，請針對這張生成後的室內設計圖做初步風險提示，不要把單張效果圖當成尺寸或施工驗證。
 
 空間類型：${context.roomType}
 風格：${context.style}
@@ -421,6 +421,11 @@ circulation, storage, scale, daylight, wet_kitchen
 
 每個物件格式：
 {"key":"circulation","label":"走道與動線","status":"pass|warning|fail|unknown","note":"20字內繁體中文判斷"}
+
+判讀規則：
+- 只有圖片或專案資料提供明確、可核對證據時才能標示 pass。
+- 無法從單張圖片確認的淨寬、實際尺寸、管線、防水、排煙與櫃門開啟範圍，一律標示 unknown，note 說明需要補什麼資料。
+- 看起來合理不等於通過；不要猜測被遮擋或未提供的條件。
 
 判斷重點：
 1. 走道是否可能不足、座椅後退或櫃門開啟是否卡動線
@@ -437,12 +442,27 @@ circulation, storage, scale, daylight, wet_kitchen
     const allowedKeys = new Set(['circulation', 'storage', 'scale', 'daylight', 'wet_kitchen']);
     const normalized = parsed
       .filter(item => allowedKeys.has(item.key))
-      .map(item => ({
-        key: item.key,
-        label: item.label || item.key,
-        status: ['pass', 'warning', 'fail', 'unknown'].includes(item.status) ? item.status : 'unknown',
-        note: item.note || '需要人工複核。',
-      })) as DesignChecklistItem[];
+      .map(item => {
+        let status = ['pass', 'warning', 'fail', 'unknown'].includes(item.status) ? item.status : 'unknown';
+        let note = item.note || '需要人工複核。';
+        // This request contains a generated perspective image, not calibrated geometry.
+        // Keep measurements and construction claims unknown even if the model overstates certainty.
+        if (['circulation', 'scale', 'wet_kitchen'].includes(item.key)) {
+          status = 'unknown';
+          note = item.key === 'circulation'
+            ? '需用校正格局量測淨寬。'
+            : item.key === 'scale'
+              ? '需提供房間與家具尺寸。'
+              : '需以管線、防水圖說確認。';
+        } else if (item.key === 'daylight' && status === 'pass') {
+          status = 'warning';
+          note = '效果圖採光不代表現場日照。';
+        } else if (item.key === 'storage' && status === 'pass') {
+          status = 'warning';
+          note = '可見收納，但容量仍待盤點。';
+        }
+        return { key: item.key, label: item.label || item.key, status, note };
+      }) as DesignChecklistItem[];
 
     return normalized.length > 0 ? normalized : fallbackChecklist();
   } catch (error) {
@@ -594,13 +614,15 @@ export const analyzeFloorPlanRooms = async (files: File[]): Promise<RoomInfo[]> 
 - 不可使用 Markdown（不要 **、*、-、#、數字列點）
 - 不要輸出任何說明文字，只輸出資料行
 - 英文識別碼只用小寫英文和底線
-- 描述包含：尺寸估計、窗戶採光方向、現有家具位置
+- 描述只包含圖面可直接看到的房間標籤、相鄰空間、門窗符號與家具符號
+- 沒有清楚尺寸標註時不要估計長寬或坪數
+- 沒有北向箭頭時不要使用東西南北；改用「圖面左側／右側／上方／下方」
 
 輸出範例（嚴格照此格式）：
-客廳|living_room|約5×4m，東側落地窗，沙發靠北牆，橢圓茶几居中
-主臥室|bedroom_main|約4×3.5m，北側雙窗，雙人床靠北牆
-次臥室|bedroom_second|約3×3m，東側窗，單人床
-廚房|kitchen|L形廚台，爐台在南牆
+客廳|living_room|圖面右側有窗戶符號，沙發符號靠圖面上方，茶几居中
+主臥室|bedroom_main|圖面上方有雙窗符號，雙人床符號靠上方牆面
+次臥室|bedroom_second|圖面右側有窗戶符號與單人床符號
+廚房|kitchen|可見L形廚台符號，爐台位於圖面下方牆面
 衛浴|bathroom|馬桶、洗手台、淋浴區`
     });
 
@@ -671,7 +693,7 @@ ${rooms.map(r => `• ${r.zhName}（${r.key}）：${r.description}`).join('\n')}
 
 根據以上平面圖資訊，你的工作流程：
 1. 告知使用者已識別哪些空間，詢問他想渲染哪個空間
-2. 根據平面圖確認該空間的視角、採光方向、家具位置
+2. 根據平面圖討論該空間的視角、採光與家具位置；無法從圖面直接證實的內容必須詢問屋主
 3. 【重要】主動詢問屋主的設計風格偏好和色調喜好，不可自行假設
 4. 收集完整後，輸出精準渲染指令
 
@@ -683,6 +705,12 @@ ${rooms.map(r => `• ${r.zhName}（${r.key}）：${r.description}`).join('\n')}
 - 可以提供2-3種風格選項供屋主參考，但最終由屋主決定
 - 常見風格參考：北歐簡約、日式侘寂、現代輕奢、工業風、法式古典、地中海風
 
+【圖面證據守則】
+- 不得自行編造房間長寬、坪數、東西南北方位、落地窗形式、承重牆、管線或家具尺寸
+- 房間辨識結果中的 description 只視為待確認線索，不是實測資料；未由屋主提供或圖面清楚標註時，請說「圖面看起來可能是…，仍需確認」
+- 屋主要求 90 公分走道等尺寸時，只能記錄為配置目標；沒有已校正格局與家具尺寸時，不得宣稱已確保、已符合或一定放得下
+- 不要因為渲染圖看起來合理，就宣稱格局、採光、動線或施工可行性已驗證
+
 【渲染指令輸出格式】
 當你從對話中收集完所有資訊（目標空間、視角、採光、家具位置、屋主確認的設計風格）後，在回覆末尾依序加上：
 [專案資料: {"household":"家庭成員","area":"坪數或面積","budget":"預算","painPoints":"生活痛點","stylePreference":"風格偏好","rejectedElements":"不可接受元素","targetRoom":"目標空間","constructionLimits":"施工限制","storageNeeds":"收納需求","lifestyleNotes":"生活習慣","summary":"80字內專案摘要"}]
@@ -692,7 +720,7 @@ ${rooms.map(r => `• ${r.zhName}（${r.key}）：${r.description}`).join('\n')}
 - 語氣親切、溫和、專業，有設計師的判斷力與陪伴感，像在陪屋主一起把家的樣子慢慢釐清，使用繁體中文
 - 少用工具式說明，多用自然提問引導屋主描述生活情境、喜好與限制
 - 每次回覆聚焦一個重點，2-3句話（渲染指令除外）；若正在閱讀報價單、需求表或規格資料，可用3-5個短段落整理重點、金額、疑點與下一步
-- 渲染指令要詳細具體，約80-120字
+- 渲染指令要詳細具體，約80-120字；未知尺寸以「依已校正格局」或「待確認」表示，不得補上猜測數字
 - 專案資料必須是合法 JSON，未知欄位用空字串，不要猜測未確認的預算或家庭成員
 - 【重要】嚴禁使用 Markdown 格式：不可使用 **粗體**、*斜體*、# 標題或 - 列點。需要分段時，請用短標題加自然段落，例如「總金額：」、「主要項目：」、「需要確認：」，不要輸出任何星號`;
 

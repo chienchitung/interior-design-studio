@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Armchair, CheckCircle2, Lightbulb, PackagePlus, RotateCcw } from 'lucide-react';
-import { DesignStyle, DESIGN_STYLE_LABELS, EmptyRoomFurnishingKey } from '../types';
+import { DesignStyle, DESIGN_STYLE_LABELS, EmptyRoomFurnishingKey, EmptySpaceRoom } from '../types';
 
 type FurnishingCategory = 'all' | 'core_furniture' | 'storage' | 'textiles' | 'lighting' | 'accents';
 
@@ -17,6 +17,9 @@ interface FloorPlanFurnishingPanelProps {
   style: DesignStyle;
   wallCount: number;
   openingCount: number;
+  rooms: EmptySpaceRoom[];
+  selectedRoomId: string | null;
+  onRoomChange: (roomId: string | null) => void;
   onToggle: (key: EmptyRoomFurnishingKey) => void;
   onClear: () => void;
 }
@@ -164,6 +167,9 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   style,
   wallCount,
   openingCount,
+  rooms,
+  selectedRoomId,
+  onRoomChange,
   onToggle,
   onClear,
 }) => {
@@ -214,6 +220,25 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
       </div>
 
       <div className="flex-shrink-0 border-b border-neutral-900 px-4 py-3">
+        {rooms.length > 0 ? (
+          <label className="mb-3 block text-[11px] font-bold text-neutral-400">
+            家具配置範圍
+            <select
+              value={selectedRoomId ?? ''}
+              onChange={event => onRoomChange(event.target.value || null)}
+              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+            >
+              <option value="">整屋比例草稿</option>
+              {rooms.map(room => (
+                <option key={room.id} value={room.id}>{room.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
+            目前沒有已確認的房間邊界。家具只作整屋比例草稿，不代表實際放得下或動線通過。
+          </p>
+        )}
         <div className="flex items-center justify-between rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-2">
           <span className="flex items-center gap-2 text-[11px] font-bold text-indigo-200">
             <PackagePlus size={13} />
