@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DESIGN_STYLE_LABELS, DesignStyle, RoomType } from '../types';
-import { Armchair, Camera, Sun, Moon, RotateCcw, Box, HelpCircle, Palette, Eye, ArrowRightLeft, Move, Trash2, CheckCircle2, Sliders, Download, Info } from 'lucide-react';
+import { Armchair, Camera, Sun, Moon, RotateCcw, Box, HelpCircle, Palette, Eye, ArrowRightLeft, Move, Trash2, CheckCircle2, Sliders, Download, Info, Sofa, LampFloor, Leaf, BookOpen, PanelsTopLeft } from 'lucide-react';
 import {
   buildLivingRoomFurniture,
   buildBedroomFurniture,
@@ -85,6 +85,15 @@ const WALL_COLORS = [
   { id: 'slate', name: '現代工業岩石灰 (Navy Slate)', color: 0x363d4a },
   { id: 'beige', name: '侘寂沙丘暖褐 (Wabi Beige)', color: 0xd2b48c }
 ];
+
+const getFurnitureCategoryIcon = (category: string) => {
+  if (category === 'lighting') return LampFloor;
+  if (category === 'accents') return Leaf;
+  if (category === 'soft_furniture') return BookOpen;
+  if (category === 'textiles') return PanelsTopLeft;
+  if (category === 'core_furniture') return Sofa;
+  return Armchair;
+};
 
 const createViewerRoundedBox = (
   width: number,
@@ -982,7 +991,8 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
   const [lightTemperature, setLightTemperature] = useState<'white' | 'warmwhite' | 'warmyellow'>('warmwhite');
   const [ceilingLightStyle, setCeilingLightStyle] = useState<'flushmount' | 'modern' | 'scandinavian' | 'industrial' | 'luxury'>('flushmount');
   const [activePanelTab, setActivePanelTab] = useState<'layout' | 'materials' | 'furniture'>('furniture');
-  const [selectedPresetTab, setSelectedPresetTab] = useState<'all' | 'core_furniture' | 'soft_furniture' | 'textiles' | 'lighting' | 'accents'>('all');
+  const [selectedPresetTab, setSelectedPresetTab] = useState<'all' | 'core_furniture' | 'soft_furniture' | 'textiles' | 'lighting' | 'accents'>('core_furniture');
+  const [showAdvancedControls, setShowAdvancedControls] = useState(false);
 
   // Core Furniture Visibility state variables (to make ALL default/initial furniture optional)
   const [livingSofaAdded, setLivingSofaAdded] = useState(true);
@@ -1855,6 +1865,43 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const canvasPointerStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleCanvasPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    canvasPointerStartRef.current = { x: event.clientX, y: event.clientY };
+  };
+
+  const handleCanvasPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const start = canvasPointerStartRef.current;
+    canvasPointerStartRef.current = null;
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
+
+    const camera = cameraRef.current;
+    const furnitureGroup = furnitureGroupRef.current;
+    const canvas = canvasRef.current;
+    if (!camera || !furnitureGroup || !canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, camera);
+    const interactiveNames = new Set([
+      'sofa_or_bed', 'coffee_table', 'tv_console', 'stands', 'sideboard', 'bookcase', 'vanity', 'toilet', 'fridge', 'studio_sofa',
+      'accent_plant', 'accent_artwork', 'wine_cabinet', 'cat_tower', 'bar_cart', 'accent_lamp', 'diffuser', 'cushions', 'table_lamp',
+      'wardrobe', 'vase', 'clock', 'shoe_cabinet', 'mushroom_lamp', 'vintage_lamp', 'cantilever_lamp', 'retro_sphere_lamp',
+      'turntable', 'sculpture', 'stacked_books', 'throw_blanket', 'wall_mirror',
+    ]);
+    const hit = raycaster.intersectObject(furnitureGroup, true)[0];
+    let target: THREE.Object3D | null = hit?.object ?? null;
+    while (target && target !== furnitureGroup && !interactiveNames.has(target.name)) target = target.parent;
+    if (!target || target === furnitureGroup || !interactiveNames.has(target.name)) return;
+
+    selectFurniture(target.name);
+    setActivePanelTab('furniture');
+  };
 
   const processedRefinementsRef = useRef<Set<string>>(new Set());
 
@@ -2701,7 +2748,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       rendererRef.current = renderer;
 
       // Controls
@@ -3835,7 +3882,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(plantGroup);
     }
 
-    // --- ACCENTS: Artisanal Flower Vase (🏺 芙蓉冰裂釉工藝花瓶, Triggered by Preset) ---
+    // --- ACCENTS: Artisanal Flower Vase (芙蓉冰裂釉工藝花瓶, Triggered by Preset) ---
     if (vaseAdded) {
       const vaseGroup = new THREE.Group();
       vaseGroup.name = "vase";
@@ -3914,7 +3961,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(vaseGroup);
     }
 
-    // --- ACCENTS: Radial Modernist Wall Clock (🕰️ 現代輕奢金屬掛鐘) ---
+    // --- ACCENTS: Radial Modernist Wall Clock (現代輕奢金屬掛鐘) ---
     if (clockAdded) {
       const clockGroup = new THREE.Group();
       clockGroup.name = "clock";
@@ -4011,7 +4058,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(mirrorGroup);
     }
 
-    // --- FURNITURE: Slatted Cherry Wood Shoe Cabinet (👞 經典櫻桃木格柵對開鞋櫃) ---
+    // --- FURNITURE: Slatted Cherry Wood Shoe Cabinet (經典櫻桃木格柵對開鞋櫃) ---
     if (shoeCabinetAdded) {
       const cabinetGroup = new THREE.Group();
       cabinetGroup.name = "shoe_cabinet";
@@ -4972,7 +5019,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(tLampGroup);
     }
 
-    // --- ACCENTS: Italian Cream Mushroom Lamp (🍄 義式奶油玻璃蘑菇檯燈) ---
+    // --- ACCENTS: Italian Cream Mushroom Lamp (義式奶油玻璃蘑菇檯燈) ---
     if (mushroomLampAdded) {
       const mushGroup = new THREE.Group();
       mushGroup.name = "mushroom_lamp";
@@ -5034,7 +5081,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(mushGroup);
     }
 
-    // --- ACCENTS: Emerald Banker Table Lamp (📻 復古長型祖母綠玻璃書桌燈) ---
+    // --- ACCENTS: Emerald Banker Table Lamp (復古長型祖母綠玻璃書桌燈) ---
     if (vintageLampAdded) {
       const vinGroup = new THREE.Group();
       vinGroup.name = "vintage_lamp";
@@ -5122,7 +5169,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(vinGroup);
     }
 
-    // --- ACCENTS: Minimalist Cantilever Floor Lamp (💡 北歐極簡懸臂落地燈) ---
+    // --- ACCENTS: Minimalist Cantilever Floor Lamp (北歐極簡懸臂落地燈) ---
     if (cantileverLampAdded) {
       const cantGroup = new THREE.Group();
       cantGroup.name = "cantilever_lamp";
@@ -5229,7 +5276,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(cantGroup);
     }
 
-    // --- ACCENTS: 1970 Chrome Eyeball Floor Lamp (💡 1970 太空球形落地燈) ---
+    // --- ACCENTS: 1970 Chrome Eyeball Floor Lamp (1970 太空球形落地燈) ---
     if (retroSphereLampAdded) {
       const retroGroup = new THREE.Group();
       retroGroup.name = "retro_sphere_lamp";
@@ -5309,7 +5356,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(retroGroup);
     }
 
-    // --- ACCENTS: Craftsman Suitcase Record Turntable (🎵 職人手提黑膠唱片機) ---
+    // --- ACCENTS: Craftsman Suitcase Record Turntable (職人手提黑膠唱片機) ---
     if (turntableAdded) {
       const turntableGroup = new THREE.Group();
       turntableGroup.name = "turntable";
@@ -5393,7 +5440,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(turntableGroup);
     }
 
-    // --- ACCENTS: Wabi-Sabi Geometric Clay Sculpture (🧱 侘寂工藝石膏幾何雕塑) ---
+    // --- ACCENTS: Wabi-Sabi Geometric Clay Sculpture (侘寂工藝石膏幾何雕塑) ---
     if (sculptureAdded) {
       const sculptureGroup = new THREE.Group();
       sculptureGroup.name = "sculpture";
@@ -5451,7 +5498,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       furnitureGroup.add(sculptureGroup);
     }
 
-    // --- ACCENTS: Stacked Coffee Table Art Books and Candle (📚 巴黎藝術史疊書與香氛) ---
+    // --- ACCENTS: Stacked Coffee Table Art Books and Candle (巴黎藝術史疊書與香氛) ---
     if (stackedBooksAdded) {
       const booksGroup = new THREE.Group();
       booksGroup.name = "stacked_books";
@@ -6158,10 +6205,10 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       {/* Configuration checker header & quick switcher row */}
       <div className={`bg-neutral-950 px-4 py-2 border-b border-neutral-800/90 flex flex-col ${isSidebarCollapsed ? 'lg:flex-row lg:items-center' : 'xl:flex-row xl:items-center'} justify-between gap-2 shrink-0`}>
         <div className="flex items-center gap-1.5 select-none py-1">
-          <span className="px-2.5 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-[11px] font-semibold text-neutral-200 leading-none">
+          <span className="px-2.5 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-xs font-semibold text-neutral-200 leading-none">
             {currentRoomLabel}
           </span>
-          <span className="px-2.5 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-[11px] font-semibold text-neutral-200 leading-none">
+          <span className="px-2.5 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-xs font-semibold text-neutral-200 leading-none">
             風格：{currentStyleLabel}
           </span>
         </div>
@@ -6170,7 +6217,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         <div className={`flex items-center gap-1 bg-neutral-900 p-1 rounded-lg border border-neutral-800 shadow-lg select-none w-full ${isSidebarCollapsed ? 'lg:w-auto' : 'xl:w-auto'} overflow-hidden`}>
           <div className="flex items-center gap-1.5 mr-1 px-1.5 py-0.5 border-r border-neutral-800 shrink-0">
             <ArrowRightLeft size={11} className="text-indigo-400 shrink-0" />
-            <span className="text-[10px] sm:text-[11px] uppercase font-bold tracking-wider text-neutral-300 whitespace-nowrap">
+            <span className="text-xs sm:text-xs uppercase font-bold tracking-wider text-neutral-300 whitespace-nowrap">
               切換空間
             </span>
           </div>
@@ -6190,7 +6237,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   key={key}
                   disabled={isCurrent}
                   onClick={() => onRoomTypeChange?.(key as RoomType)}
-                  className={`text-[10px] sm:text-[11px] px-2 py-1 rounded transition-all whitespace-nowrap cursor-pointer ${
+                  className={`text-xs sm:text-xs px-2 py-1 rounded transition-all whitespace-nowrap cursor-pointer ${
                     isCurrent
                       ? 'bg-indigo-600 text-white font-semibold shadow shadow-indigo-650/30'
                       : 'bg-neutral-950 text-neutral-400 hover:text-white hover:bg-neutral-800'
@@ -6207,12 +6254,17 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       <div className="flex-1 flex flex-col sm:flex-row min-h-0 min-w-0 overflow-hidden">
         {/* 3D Interactive WebGL Canvas */}
         <div ref={containerRef} className="flex-1 min-w-0 min-h-[250px] sm:min-h-0 relative bg-neutral-900 group">
-          <canvas ref={canvasRef} className="w-full h-full block cursor-grab active:cursor-grabbing outline-none" />
+          <canvas
+            ref={canvasRef}
+            className="w-full h-full block cursor-grab active:cursor-grabbing outline-none"
+            onPointerDown={handleCanvasPointerDown}
+            onPointerUp={handleCanvasPointerUp}
+          />
           
           {/* Helper instruction floating card */}
-          <div className="absolute top-4 left-4 bg-black/75 backdrop-blur-md border border-neutral-800 rounded-lg px-3 py-1.5 text-[10px] sm:text-xs text-neutral-400 font-medium pointer-events-none select-none flex items-center gap-2">
+          <div className="absolute top-4 left-4 bg-black/75 backdrop-blur-md border border-neutral-800 rounded-lg px-3 py-1.5 text-xs sm:text-xs text-neutral-400 font-medium pointer-events-none select-none flex items-center gap-2">
             <Info size={13} className="text-indigo-400 animate-pulse" />
-            <span>拖曳旋轉、滾輪縮放，從不同角度檢查家具會不會太擠</span>
+            <span>點家具可直接選取；拖曳旋轉、滾輪縮放視角</span>
           </div>
 
           {/* HUD Quick POV adjust */}
@@ -6282,6 +6334,20 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
           </button>
         </div>
 
+        <div className="mb-4 flex flex-shrink-0 items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950/70 px-3 py-2">
+          <div>
+            <p className="text-xs font-bold text-neutral-200">{showAdvancedControls ? '進階調整' : '基本設定'}</p>
+            <p className="text-xs text-neutral-600">{showAdvancedControls ? '可調整門窗、材質細節與精細參數' : '保留屋主最常使用的尺寸、色彩與家具功能'}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAdvancedControls(value => !value)}
+            className={`flex-shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${showAdvancedControls ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100' : 'border-neutral-700 text-neutral-400 hover:text-white'}`}
+          >
+            {showAdvancedControls ? '回到基本' : '顯示進階'}
+          </button>
+        </div>
+
         <div className="flex-1 space-y-4">
           
           {/* TAB 1: LAYOUT & DOORS / WINDOWS */}
@@ -6289,8 +6355,8 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
             <div className="space-y-4 animate-in fade-in duration-300">
               
               {/* Reset layout button */}
-              <div className="flex justify-between items-center bg-neutral-950/60 p-3.5 rounded-xl border border-neutral-800/85">
-                <span className="text-[13px] text-neutral-400 font-semibold select-none">重置當前客製隔局尺寸</span>
+              {showAdvancedControls && <div className="flex justify-between items-center bg-neutral-950/60 p-3.5 rounded-xl border border-neutral-800/85">
+                <span className="text-[13px] text-neutral-400 font-semibold select-none">重置目前格局與尺寸</span>
                 <button
                   onClick={resetWholeLayout}
                   className="text-neutral-400 hover:text-white px-2 py-1 rounded hover:bg-neutral-800 font-sans transition-all flex items-center gap-1 text-xs font-semibold border border-neutral-800 cursor-pointer"
@@ -6299,20 +6365,22 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   <RotateCcw size={10} />
                   <span>重置</span>
                 </button>
-              </div>
+              </div>}
               
               {/* Box 1: Dimensions */}
               <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80">
                 <h4 className="text-sm font-extrabold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-                  📐 空間尺寸設定
+                  房間尺寸
                 </h4>
                 
                 <div className="space-y-3 text-[13px]">
                   <div>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>客製寬度 (Width):</span>
-                      <span className="text-emerald-400 font-bold font-mono">{roomWidth} cm</span>
+                      <span>房間寬度</span>
+                      <label className="flex items-center gap-1 text-emerald-400 font-bold font-mono">
+                        <input aria-label="房間寬度（公分）" type="number" min="160" max="1000" step="10" value={roomWidth} onChange={e => setRoomWidth(Number(e.target.value))} className="w-16 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-right text-xs outline-none focus:border-emerald-500" /> cm
+                      </label>
                     </div>
                     <input 
                       type="range" 
@@ -6327,8 +6395,10 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
                   <div>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>客製長度 (Length / 深度):</span>
-                      <span className="text-emerald-400 font-bold font-mono">{roomLength} cm</span>
+                      <span>房間長度</span>
+                      <label className="flex items-center gap-1 text-emerald-400 font-bold font-mono">
+                        <input aria-label="房間長度（公分）" type="number" min="160" max="1000" step="10" value={roomLength} onChange={e => setRoomLength(Number(e.target.value))} className="w-16 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-right text-xs outline-none focus:border-emerald-500" /> cm
+                      </label>
                     </div>
                     <input 
                       type="range" 
@@ -6343,8 +6413,10 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
                   <div>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>天花板高度 (Ceiling):</span>
-                      <span className="text-emerald-400 font-bold font-mono">{roomHeight} cm</span>
+                      <span>天花板高度</span>
+                      <label className="flex items-center gap-1 text-emerald-400 font-bold font-mono">
+                        <input aria-label="天花板高度（公分）" type="number" min="200" max="450" step="5" value={roomHeight} onChange={e => setRoomHeight(Number(e.target.value))} className="w-16 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-right text-xs outline-none focus:border-emerald-500" /> cm
+                      </label>
                     </div>
                     <input 
                       type="range" 
@@ -6373,7 +6445,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
               <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80">
                 <h4 className="text-sm font-extrabold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />
-                  ☀️ 空間採光與夜間照明
+                  ☀️ 光線與氣氛
                 </h4>
                 
                 <div className="grid grid-cols-3 gap-1">
@@ -6381,19 +6453,19 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     onClick={() => setTimeOfDay('day')}
                     className={`py-1.5 rounded-lg text-[13px] font-bold text-center transition-all cursor-pointer ${timeOfDay === 'day' ? 'bg-white text-black font-extrabold shadow-sm' : 'bg-neutral-800 hover:bg-neutral-750 text-neutral-400'}`}
                   >
-                    🌞 白天陽光
+                    白天
                   </button>
                   <button
                     onClick={() => setTimeOfDay('sunset')}
                     className={`py-1.5 rounded-lg text-[13px] font-bold text-center transition-all cursor-pointer ${timeOfDay === 'sunset' ? 'bg-orange-500 text-white font-extrabold shadow-sm' : 'bg-neutral-800 hover:bg-neutral-750 text-neutral-400'}`}
                   >
-                    🌇 夕陽餘暉
+                    黃昏
                   </button>
                   <button
                     onClick={() => setTimeOfDay('night')}
                     className={`py-1.5 rounded-lg text-[13px] font-bold text-center transition-all cursor-pointer ${timeOfDay === 'night' ? 'bg-indigo-900 text-white font-extrabold shadow-sm' : 'bg-neutral-800 hover:bg-neutral-750 text-neutral-400'}`}
                   >
-                    🌌 靜謐月夜
+                    夜晚
                   </button>
                 </div>
                 
@@ -6402,13 +6474,13 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     onClick={() => setCustomLampsOn(!customLampsOn)}
                     className={`px-2.5 py-1.5 w-full rounded-lg text-[13px] font-bold transition-all cursor-pointer border ${customLampsOn ? 'bg-amber-500/10 border-amber-500 text-amber-400 font-extrabold shadow-sm shadow-amber-500/10' : 'bg-neutral-800 border-transparent text-neutral-400 hover:text-neutral-300'}`}
                   >
-                    {customLampsOn ? '💡 點擊切換氣氛燈：已啟動 ON' : '💡 點擊切換氣氛燈：未啟動 OFF'}
+                    {customLampsOn ? '氣氛燈已開啟' : '開啟氣氛燈'}
                   </button>
                 </div>
 
                 <div className="space-y-1 select-none pt-1">
                   <div className="flex justify-between text-[13px] text-neutral-400">
-                    <span>💡 點選切換燈光色溫:</span>
+                    <span>燈光色溫</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     <button
@@ -6434,7 +6506,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
               </div>
 
               {/* Box 3: Doors & Windows */}
-              <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80 font-sans">
+              {showAdvancedControls && <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80 font-sans">
                 <h4 className="text-sm font-extrabold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-1.5 h-1.5 bg-blue-500 rounded-full" />
                   🚪 動線大門與採光窗戶
@@ -6470,9 +6542,9 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                         onChange={(e) => setDoorPosition(e.target.value)}
                         className="w-full bg-neutral-800 border border-neutral-700/60 rounded px-1.5 py-1 text-white outline-none cursor-pointer text-[13px]"
                       >
-                        <option value="right">🧱 右側邊牆</option>
-                        <option value="left">🧱 左側邊牆</option>
-                        <option value="back">🧱 後方底牆</option>
+                        <option value="right">右側邊牆</option>
+                        <option value="left">左側邊牆</option>
+                        <option value="back">後方底牆</option>
                       </select>
                     </div>
                   </div>
@@ -6537,9 +6609,9 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                         onChange={(e) => setWindowPosition(e.target.value)}
                         className="w-full bg-neutral-800 border border-neutral-700/60 rounded px-1.5 py-1 text-white outline-none cursor-pointer text-[13px]"
                       >
-                        <option value="left">🧱 左側邊牆</option>
-                        <option value="back">🧱 後方底牆</option>
-                        <option value="right">🧱 右側邊牆</option>
+                        <option value="left">左側邊牆</option>
+                        <option value="back">後方底牆</option>
+                        <option value="right">右側邊牆</option>
                       </select>
                     </div>
                   </div>
@@ -6587,7 +6659,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     </div>
                   </div>
                 </div>
-              </div>
+              </div>}
 
             </div>
           )}
@@ -6597,7 +6669,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
             <div className="space-y-4 animate-in fade-in duration-300">
               
               {/* Reset materials button */}
-              <div className="flex justify-between items-center bg-neutral-950/60 p-3.5 rounded-xl border border-neutral-800/85">
+              {showAdvancedControls && <div className="flex justify-between items-center bg-neutral-950/60 p-3.5 rounded-xl border border-neutral-800/85">
                 <span className="text-[13px] text-neutral-400 font-semibold select-none">重置全域材質與色彩配置</span>
                 <button
                   onClick={resetWholeMaterials}
@@ -6607,17 +6679,16 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   <RotateCcw size={10} />
                   <span>重置</span>
                 </button>
-              </div>
+              </div>}
               
               {/* Floor Materials and Tiling Settings */}
               <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80">
                 <h4 className="text-sm font-extrabold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 bg-amber-500 rounded-full" />
-                  🪵 地板表面材質工藝
+                  <Box size={15} className="text-amber-400" />地板材質
                 </h4>
                 
                 <div className="space-y-1">
-                  <label className="text-[13px] text-neutral-400 block">材質面層選擇:</label>
+                  <label className="text-[13px] text-neutral-400 block">選擇地板</label>
                   <select
                     value={floorStyle}
                     onChange={(e) => {
@@ -6630,7 +6701,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[13px] pt-1">
+                {showAdvancedControls && <div className="grid grid-cols-2 gap-2 text-[13px] pt-1">
                   <div>
                     <span className="text-neutral-400 block mb-1">地板光澤與霧面感:</span>
                     <input 
@@ -6655,28 +6726,27 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                       className="w-full accent-indigo-500 h-1.5 bg-neutral-800 rounded-full outline-none cursor-pointer"
                     />
                   </div>
-                </div>
+                </div>}
               </div>
 
               {/* Walls base material, wall accent, custom colors */}
               <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80">
                 <h4 className="text-sm font-extrabold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 bg-pink-500 rounded-full" />
-                  🎨 牆面漆色與底層紋理
+                  <Palette size={15} className="text-pink-400" />牆面材質與顏色
                 </h4>
                 
                 <div className="space-y-1">
-                  <label className="text-[13px] text-neutral-400 block">牆面底材款式:</label>
+                  <label className="text-[13px] text-neutral-400 block">選擇牆面材質</label>
                   <select
                     value={wallMaterialType}
                     onChange={(e) => setWallMaterialType(e.target.value)}
                     className="w-full bg-neutral-800 border border-neutral-700/60 rounded px-2 py-1 text-sm text-white focus:border-indigo-500 outline-none cursor-pointer"
                   >
-                    <option value="paint">🎨 極簡平滑乳膠漆 (Matte Paint)</option>
-                    <option value="wood">🪵 經典實木條分柵板 (Wood Panels)</option>
-                    <option value="concrete">🧱 粗獷清水混凝土面 (Raw Concrete)</option>
-                    <option value="plaster">✨ 威尼斯藝術微水泥藝術批土 (Plaster)</option>
-                    <option value="tile">🧮 衛浴防潮亮面磁磚舖貼 (Ceramic Tiles)</option>
+                    <option value="paint">乳膠漆</option>
+                    <option value="wood">木質格柵</option>
+                    <option value="concrete">清水模</option>
+                    <option value="plaster">藝術塗料</option>
+                    <option value="tile">磁磚</option>
                   </select>
                 </div>
 
@@ -6752,7 +6822,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
             <div className="space-y-4 animate-in fade-in duration-300">
               
               {/* Single Consolidated Reset Button for Furniture & Soft Decoration */}
-              <div className="flex justify-between items-center bg-neutral-950/60 p-3.5 rounded-xl border border-neutral-800/85">
+              {showAdvancedControls && <div className="flex justify-between items-center bg-neutral-950/60 p-3.5 rounded-xl border border-neutral-800/85">
                 <span className="text-[13px] text-neutral-400 font-semibold select-none">重置全域家具與軟裝擺設</span>
                 <button 
                   onClick={() => {
@@ -6765,14 +6835,13 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   <RotateCcw size={10} />
                   <span>重置</span>
                 </button>
-              </div>
+              </div>}
               
               {/* Furniture translation tools container */}
               <div className="space-y-4 bg-neutral-950/40 p-4 rounded-xl border border-neutral-800/80">
                 <div className="flex justify-between items-center text-sm">
                   <h4 className="font-extrabold text-neutral-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-                    🛋️ 家具擺設位置微調
+                    <Armchair size={15} className="text-emerald-400" />調整家具位置
                   </h4>
                 </div>
                 
@@ -6786,76 +6855,76 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   >
                     {roomType === RoomType.LIVING_ROOM && (
                       <>
-                        <option value="sofa_or_bed">🛋️ 主沙發組合 (Sofa Group)</option>
-                        <option value="coffee_table">☕ 圓形茶几 (Coffee Table)</option>
-                        <option value="tv_console">📺 懸掛電視櫃 (TV Console)</option>
+                        <option value="sofa_or_bed">主沙發組合</option>
+                        <option value="coffee_table">圓形茶几</option>
+                        <option value="tv_console">懸掛電視櫃</option>
                       </>
                     )}
                     {roomType === RoomType.BEDROOM && (
                       <>
-                        <option value="sofa_or_bed">🛏️ 臥室主床鋪 (Master Bed)</option>
-                        <option value="stands">🗄️ 雙側床頭櫃與檯燈 (Nightstands)</option>
+                        <option value="sofa_or_bed">臥室主床鋪 (Master Bed)</option>
+                        <option value="stands">雙側床頭櫃與檯燈 (Nightstands)</option>
                       </>
                     )}
                     {roomType === RoomType.DINING_ROOM && (
                       <>
-                        <option value="sofa_or_bed">🪑 六人座實木餐桌椅 (Dining Set)</option>
-                        <option value="sideboard">🍷 輕奢餐邊收納櫃 (Sideboard)</option>
+                        <option value="sofa_or_bed">六人座實木餐桌椅 (Dining Set)</option>
+                        <option value="sideboard">輕奢餐邊收納櫃 (Sideboard)</option>
                       </>
                     )}
                     {roomType === RoomType.OFFICE && (
                       <>
-                        <option value="sofa_or_bed">🖥️ 現代行政辦公桌椅 (Desk & Chair)</option>
-                        <option value="bookcase">📚 滿牆高檔書架 (Bookcase)</option>
+                        <option value="sofa_or_bed">現代行政辦公桌椅 (Desk & Chair)</option>
+                        <option value="bookcase">滿牆高檔書架 (Bookcase)</option>
                       </>
                     )}
                     {roomType === RoomType.BATHROOM && (
                       <>
-                        <option value="sofa_or_bed">🛁 現代獨立浴缸 (Bathtub)</option>
-                        <option value="vanity">🧼 雙盆大理石洗手池 (Vanity)</option>
-                        <option value="toilet">🚽 智能懸掛馬桶 (Smart Toilet)</option>
+                        <option value="sofa_or_bed">現代獨立浴缸 (Bathtub)</option>
+                        <option value="vanity">雙盆大理石洗手池 (Vanity)</option>
+                        <option value="toilet">智能懸掛馬桶 (Smart Toilet)</option>
                       </>
                     )}
                     {roomType === RoomType.KITCHEN && (
                       <>
-                        <option value="sofa_or_bed">🍳 豪華一字型中島廚櫃 (Kitchen Counter)</option>
-                        <option value="fridge">❄️ 嵌入式雙門冰箱 (Smart Refrigerator)</option>
+                        <option value="sofa_or_bed">豪華一字型中島廚櫃 (Kitchen Counter)</option>
+                        <option value="fridge">嵌入式雙門冰箱 (Smart Refrigerator)</option>
                       </>
                     )}
                     {roomType === RoomType.STUDIO && (
                       <>
-                        <option value="sofa_or_bed">🛏️ 精緻單人床組 (Studio Bed)</option>
-                        <option value="studio_sofa">🖥️ 職人工作書桌椅 (Desk & Chair)</option>
-                        <option value="coffee_table">🗃️ 質感收納大衣櫃 (Wardrobe / Closet)</option>
+                        <option value="sofa_or_bed">精緻單人床組 (Studio Bed)</option>
+                        <option value="studio_sofa">職人工作書桌椅 (Desk & Chair)</option>
+                        <option value="coffee_table">質感收納大衣櫃 (Wardrobe / Closet)</option>
                       </>
                     )}
 
                     {/* Accent items added via Preset / Phase 2 buttons */}
-                    {wardrobeAdded && <option value="wardrobe">🗃️ 質感收納大衣櫃 (Wardrobe)</option>}
-                    {plantAdded && <option value="accent_plant">🪴 羽裂龜背芋植栽 (Corner Plant)</option>}
-                    {artworkAdded && <option value="accent_artwork">🎨 幾何極簡抽象藝術畫</option>}
-                    {botanicalPrintAdded && <option value="botanical_print">🌿 莫蘭迪植物版畫</option>}
-                    {abstractOilAdded && <option value="abstract_oil">🖼️ 抽象表現主義油畫</option>}
-                    {japanInkAdded && <option value="japan_ink">🗻 日式水墨山水掛軸</option>}
-                    {wineCabinetAdded && <option value="wine_cabinet">🍷 頂級玻璃恆溫酒櫃 (Wine Cabinet)</option>}
-                    {catTowerAdded && <option value="cat_tower">🐱 寵物北歐實木貓攀架 (Cat Tower)</option>}
-                    {barCartAdded && <option value="bar_cart">🥂 移動型白色大理石吧台車 (Bar Cart)</option>}
-                    {floorLampAdded && <option value="accent_lamp">💡 落日星辰落地燈 (Floor Lamp)</option>}
-                    {diffuserAdded && <option value="diffuser">🏺 工藝香氛擴香 (Aroma Diffuser)</option>}
-                    {cushionsAdded && roomType !== RoomType.LIVING_ROOM && <option value="cushions">🛋️ 方形軟抱枕組 (Cozy Cushions)</option>}
-                    {throwBlanketAdded && <option value="throw_blanket">🧶 風格織品披毯 (Throw Blanket)</option>}
-                    {wallMirrorAdded && <option value="wall_mirror">🪞 圓形金屬框牆鏡 (Wall Mirror)</option>}
-                    {tableLampAdded && <option value="table_lamp">🪔 摺紙百褶檯燈 (Pleated Table Lamp)</option>}
-                    {vaseAdded && <option value="vase">🏺 芙蓉曜變花瓶 (Floral Vase)</option>}
-                    {clockAdded && <option value="clock">🕰️ 現代藝術奢華掛鐘 (Art Wall Clock)</option>}
-                    {shoeCabinetAdded && <option value="shoe_cabinet">👞 櫻桃木格柵鞋櫃 (Shoe Cabinet)</option>}
-                    {mushroomLampAdded && <option value="mushroom_lamp">🍄 義式奶油玻璃蘑菇檯燈 (Mushroom Lamp)</option>}
-                    {vintageLampAdded && <option value="vintage_lamp">📻 復古長型祖母綠書桌燈 (Banker Table Lamp)</option>}
-                    {cantileverLampAdded && <option value="cantilever_lamp">💡 北歐極簡懸臂落地燈 (Cantilever Floor Lamp)</option>}
-                    {retroSphereLampAdded && <option value="retro_sphere_lamp">💡 1970 太空球形落地燈 (Chrome Eyeball Floor Lamp)</option>}
-                    {turntableAdded && <option value="turntable">🎵 職人手提黑膠唱片機 (Suitcase Record Player)</option>}
-                    {sculptureAdded && <option value="sculpture">🧱 侘寂工藝石膏幾何雕塑 (Travertine Sculpture)</option>}
-                    {stackedBooksAdded && <option value="stacked_books">📚 巴黎藝術史疊書與香氛 (Stacked Books & Candle)</option>}
+                    {wardrobeAdded && <option value="wardrobe">質感收納大衣櫃 (Wardrobe)</option>}
+                    {plantAdded && <option value="accent_plant">羽裂龜背芋植栽 (Corner Plant)</option>}
+                    {artworkAdded && <option value="accent_artwork">幾何極簡抽象藝術畫</option>}
+                    {botanicalPrintAdded && <option value="botanical_print">莫蘭迪植物版畫</option>}
+                    {abstractOilAdded && <option value="abstract_oil">抽象表現主義油畫</option>}
+                    {japanInkAdded && <option value="japan_ink">日式水墨山水掛軸</option>}
+                    {wineCabinetAdded && <option value="wine_cabinet">頂級玻璃恆溫酒櫃 (Wine Cabinet)</option>}
+                    {catTowerAdded && <option value="cat_tower">寵物北歐實木貓攀架 (Cat Tower)</option>}
+                    {barCartAdded && <option value="bar_cart">移動型白色大理石吧台車 (Bar Cart)</option>}
+                    {floorLampAdded && <option value="accent_lamp">落日星辰落地燈 (Floor Lamp)</option>}
+                    {diffuserAdded && <option value="diffuser">工藝香氛擴香 (Aroma Diffuser)</option>}
+                    {cushionsAdded && roomType !== RoomType.LIVING_ROOM && <option value="cushions">方形軟抱枕組 (Cozy Cushions)</option>}
+                    {throwBlanketAdded && <option value="throw_blanket">風格織品披毯 (Throw Blanket)</option>}
+                    {wallMirrorAdded && <option value="wall_mirror">圓形金屬框牆鏡 (Wall Mirror)</option>}
+                    {tableLampAdded && <option value="table_lamp">摺紙百褶檯燈 (Pleated Table Lamp)</option>}
+                    {vaseAdded && <option value="vase">芙蓉曜變花瓶 (Floral Vase)</option>}
+                    {clockAdded && <option value="clock">現代藝術奢華掛鐘 (Art Wall Clock)</option>}
+                    {shoeCabinetAdded && <option value="shoe_cabinet">櫻桃木格柵鞋櫃 (Shoe Cabinet)</option>}
+                    {mushroomLampAdded && <option value="mushroom_lamp">義式奶油玻璃蘑菇檯燈 (Mushroom Lamp)</option>}
+                    {vintageLampAdded && <option value="vintage_lamp">復古長型祖母綠書桌燈 (Banker Table Lamp)</option>}
+                    {cantileverLampAdded && <option value="cantilever_lamp">北歐極簡懸臂落地燈 (Cantilever Floor Lamp)</option>}
+                    {retroSphereLampAdded && <option value="retro_sphere_lamp">1970 太空球形落地燈 (Chrome Eyeball Floor Lamp)</option>}
+                    {turntableAdded && <option value="turntable">職人手提黑膠唱片機 (Suitcase Record Player)</option>}
+                    {sculptureAdded && <option value="sculpture">侘寂工藝石膏幾何雕塑 (Travertine Sculpture)</option>}
+                    {stackedBooksAdded && <option value="stacked_books">巴黎藝術史疊書與香氛 (Stacked Books & Candle)</option>}
                   </select>
                 </div>
 
@@ -6863,7 +6932,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                 <div className="space-y-3 pt-1 text-[13px]">
                   <div>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>左右水平位移 (X軸):</span>
+                      <span>左右位置：</span>
                       <span className="text-emerald-400 font-bold font-mono">{furnitureX.toFixed(2)}m</span>
                     </div>
                     <input 
@@ -6879,7 +6948,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
                   <div>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>前後深淺距離 (Z軸):</span>
+                      <span>前後位置：</span>
                       <span className="text-emerald-400 font-bold font-mono">{furnitureZ.toFixed(2)}m</span>
                     </div>
                     <input 
@@ -6893,9 +6962,9 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     />
                   </div>
 
-                  <div>
+                  <div className={showAdvancedControls ? '' : 'hidden'}>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>上下垂直高度 (Y軸):</span>
+                      <span>離地高度：</span>
                       <span className="text-emerald-400 font-bold font-mono">{(furnitureY >= 0 ? '+' : '')}{furnitureY.toFixed(2)}m</span>
                     </div>
                     <input 
@@ -6911,7 +6980,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
 
                   <div>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>水平旋轉角度 (Rotation):</span>
+                      <span>旋轉角度：</span>
                       <span className="text-emerald-400 font-bold font-mono">{Math.round(furnitureRot * (180 / Math.PI))}°</span>
                     </div>
                     <input 
@@ -6925,9 +6994,9 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     />
                   </div>
 
-                  <div>
+                  <div className={showAdvancedControls ? '' : 'hidden'}>
                     <div className="flex justify-between text-neutral-400 mb-1.5">
-                      <span>等比例尺寸縮放:</span>
+                      <span>家具大小：</span>
                       <span className="text-emerald-400 font-bold font-mono">{(furnitureScale * 100).toFixed(0)}%</span>
                     </div>
                     <input 
@@ -6945,16 +7014,16 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   {roomType === RoomType.LIVING_ROOM && selectedFurniture === 'sofa_or_bed' && (
                     <div className="pt-2.5 border-t border-neutral-800/60 mt-1">
                       <div className="flex justify-between text-neutral-400 mb-1.5">
-                        <span>主沙發規格款式:</span>
+                        <span>沙發尺寸與形式</span>
                       </div>
                       <select
                         value={sofaType}
                         onChange={(e) => setSofaType(e.target.value as any)}
                         className="w-full bg-neutral-950 border border-neutral-800/80 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer focus:border-indigo-500 transition-all text-sm"
                       >
-                        <option value="three">🛋️ 奢華三人沙發 (Three-Seater Sofa)</option>
-                        <option value="two">🛋️ 精緻雙人沙發 (Two-Seater Sofa)</option>
-                        <option value="l_shape">🛋️ 豪華 L 型沙發 (L-Shaped Sectional)</option>
+                        <option value="three">奢華三人沙發 (Three-Seater Sofa)</option>
+                        <option value="two">精緻雙人沙發 (Two-Seater Sofa)</option>
+                        <option value="l_shape">豪華 L 型沙發 (L-Shaped Sectional)</option>
                       </select>
                     </div>
                   )}
@@ -6969,8 +7038,8 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                         onChange={(e) => setBedType(e.target.value as any)}
                         className="w-full bg-neutral-950 border border-neutral-800/80 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer focus:border-indigo-500 transition-all text-sm"
                       >
-                        <option value="double">🛏️ 雙人床配置 (Double Bed)</option>
-                        <option value="single">🛏️ 單人床配置 (Single Bed)</option>
+                        <option value="double">雙人床配置 (Double Bed)</option>
+                        <option value="single">單人床配置 (Single Bed)</option>
                       </select>
                     </div>
                   )}
@@ -6985,7 +7054,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                       <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />
                       家具、燈飾與軟裝搭配
                     </span>
-                    <span className="mt-1 block text-[11px] text-neutral-500">依目前房型顯示可用項目</span>
+                    <span className="mt-1 block text-xs text-neutral-500">依目前房型顯示可用項目</span>
                   </div>
                 </div>
 
@@ -7014,50 +7083,50 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                   {[
                     // --- Core Furniture Category ---
                     // Living Room
-                    { key: 'living_sofa', rooms: [RoomType.LIVING_ROOM], name: '🛋️ 客廳核心沙發組', category: 'core_furniture', recLabel: '客廳核心', desc: '客廳舒適主座大沙發組，提供高密度回彈泡棉與奢華布藝面料。', active: livingSofaAdded, prompt: '在客廳中配置核心沙發座組' },
-                    { key: 'living_coffee_table', rooms: [RoomType.LIVING_ROOM], name: '☕ 客廳圓形茶几', category: 'core_furniture', recLabel: '客廳核心', desc: '擺設於沙發前方的天然大理石圓形低盤茶几，點綴金屬細腿。', active: livingCoffeeTableAdded, prompt: '在客廳沙發前擺放天然石茶几' },
-                    { key: 'living_tv_console', rooms: [RoomType.LIVING_ROOM], name: '📺 客廳懸空電視櫃', category: 'core_furniture', recLabel: '客廳核心', desc: '簡約橡木懸空抽屜式電視櫃，完美藏線且增加牆面輕盈立體感。', active: livingTvConsoleAdded, prompt: '在客廳電視牆下掛置橡木懸空櫃' },
+                    { key: 'living_sofa', rooms: [RoomType.LIVING_ROOM], name: '客廳核心沙發組', category: 'core_furniture', recLabel: '客廳核心', desc: '客廳舒適主座大沙發組，提供高密度回彈泡棉與奢華布藝面料。', active: livingSofaAdded, prompt: '在客廳中配置核心沙發座組' },
+                    { key: 'living_coffee_table', rooms: [RoomType.LIVING_ROOM], name: '客廳圓形茶几', category: 'core_furniture', recLabel: '客廳核心', desc: '擺設於沙發前方的天然大理石圓形低盤茶几，點綴金屬細腿。', active: livingCoffeeTableAdded, prompt: '在客廳沙發前擺放天然石茶几' },
+                    { key: 'living_tv_console', rooms: [RoomType.LIVING_ROOM], name: '客廳懸空電視櫃', category: 'core_furniture', recLabel: '客廳核心', desc: '簡約橡木懸空抽屜式電視櫃，完美藏線且增加牆面輕盈立體感。', active: livingTvConsoleAdded, prompt: '在客廳電視牆下掛置橡木懸空櫃' },
                     // Bedroom
-                    { key: 'bedroom_bed', rooms: [RoomType.BEDROOM], name: '🛏️ 臥室主床鋪', category: 'core_furniture', recLabel: '臥室核心', desc: '高級進口乳膠主床，搭配舒適棉麻高靠背與飽滿羽絨枕頭。', active: bedroomBedAdded, prompt: '在臥室正中安放寬敞舒適的主床' },
-                    { key: 'bedroom_stands', rooms: [RoomType.BEDROOM], name: '🗄️ 臥室床頭櫃一組', category: 'core_furniture', recLabel: '臥室核心', desc: '主床兩側的雙抽屜對稱床頭儲物矮櫃。', active: bedroomStandsAdded, prompt: '在主床左右對稱安裝橡木床頭櫃' },
+                    { key: 'bedroom_bed', rooms: [RoomType.BEDROOM], name: '臥室主床鋪', category: 'core_furniture', recLabel: '臥室核心', desc: '高級進口乳膠主床，搭配舒適棉麻高靠背與飽滿羽絨枕頭。', active: bedroomBedAdded, prompt: '在臥室正中安放寬敞舒適的主床' },
+                    { key: 'bedroom_stands', rooms: [RoomType.BEDROOM], name: '臥室床頭櫃一組', category: 'core_furniture', recLabel: '臥室核心', desc: '主床兩側的雙抽屜對稱床頭儲物矮櫃。', active: bedroomStandsAdded, prompt: '在主床左右對稱安裝橡木床頭櫃' },
                     // Dining Room
-                    { key: 'dining_set', rooms: [RoomType.DINING_ROOM], name: '🪑 餐廳實木餐桌椅組', category: 'core_furniture', recLabel: '餐廳核心', desc: '六人位北美實木餐桌，配有微軟真皮包覆透氣餐椅，極佳溫馨感。', active: diningSetAdded, prompt: '在餐廳中置入溫馨長型實木餐桌椅' },
+                    { key: 'dining_set', rooms: [RoomType.DINING_ROOM], name: '餐廳實木餐桌椅組', category: 'core_furniture', recLabel: '餐廳核心', desc: '六人位北美實木餐桌，配有微軟真皮包覆透氣餐椅，極佳溫馨感。', active: diningSetAdded, prompt: '在餐廳中置入溫馨長型實木餐桌椅' },
                     // Office
-                    { key: 'office_desk', rooms: [RoomType.OFFICE], name: '🖥️ 書房職人辦公桌椅組', category: 'core_furniture', recLabel: '書房核心', desc: '實木長型大辦公桌，搭配電競人體工學網椅，長時間工作腰椎無負擔。', active: officeDeskAdded, prompt: '在書房深處擺放職人工作大平桌與人體工學椅' },
+                    { key: 'office_desk', rooms: [RoomType.OFFICE], name: '書房職人辦公桌椅組', category: 'core_furniture', recLabel: '書房核心', desc: '實木長型大辦公桌，搭配電競人體工學網椅，長時間工作腰椎無負擔。', active: officeDeskAdded, prompt: '在書房深處擺放職人工作大平桌與人體工學椅' },
                     // Bathroom
-                    { key: 'bathroom_bathtub', rooms: [RoomType.BATHROOM], name: '🛁 浴室獨立橢圓浴缸', category: 'core_furniture', recLabel: '衛浴核心', desc: '一體成型高水準壓克力人造石独立浴缸，防污保溫效果極佳。', active: bathroomBathtubAdded, prompt: '在浴室靠牆擺設精緻橢圓獨立式浴缸' },
-                    { key: 'bathroom_vanity', rooms: [RoomType.BATHROOM], name: '🚰 浴室大理石洗手池', category: 'core_furniture', recLabel: '衛浴核心', desc: '奢享岩板洗手台面，下方附有實木防潮雙層置物抽屜櫃。', active: bathroomVanityAdded, prompt: '在浴室靠背牆設置大理石洗手池與儲物櫃' },
-                    { key: 'bathroom_toilet', rooms: [RoomType.BATHROOM], name: '🚽 浴室智能智慧馬桶', category: 'core_furniture', recLabel: '衛浴核心', desc: '極簡无水箱壁掛智能馬桶，帶有自動感應翻蓋、溫水洗淨與夜燈烘乾。', active: bathroomToiletAdded, prompt: '在衛浴安設極簡壁掛智能馬桶' },
-                    { key: 'bathroom_shower', rooms: [RoomType.BATHROOM], name: '🚿 浴室淋浴花灑蓮蓬頭組', category: 'core_furniture', recLabel: '衛浴核心', desc: '乾濕分離頂級淋浴花灑，含一體式大雨淋頭、手持精緻蓮蓬頭及防爆鋼化玻璃屏。', active: bathroomShowerAdded, prompt: '在浴室角落佈置精緻淋浴套件及乾濕分離玻璃屏' },
+                    { key: 'bathroom_bathtub', rooms: [RoomType.BATHROOM], name: '浴室獨立橢圓浴缸', category: 'core_furniture', recLabel: '衛浴核心', desc: '一體成型高水準壓克力人造石独立浴缸，防污保溫效果極佳。', active: bathroomBathtubAdded, prompt: '在浴室靠牆擺設精緻橢圓獨立式浴缸' },
+                    { key: 'bathroom_vanity', rooms: [RoomType.BATHROOM], name: '浴室大理石洗手池', category: 'core_furniture', recLabel: '衛浴核心', desc: '奢享岩板洗手台面，下方附有實木防潮雙層置物抽屜櫃。', active: bathroomVanityAdded, prompt: '在浴室靠背牆設置大理石洗手池與儲物櫃' },
+                    { key: 'bathroom_toilet', rooms: [RoomType.BATHROOM], name: '浴室智能智慧馬桶', category: 'core_furniture', recLabel: '衛浴核心', desc: '極簡无水箱壁掛智能馬桶，帶有自動感應翻蓋、溫水洗淨與夜燈烘乾。', active: bathroomToiletAdded, prompt: '在衛浴安設極簡壁掛智能馬桶' },
+                    { key: 'bathroom_shower', rooms: [RoomType.BATHROOM], name: '浴室淋浴花灑蓮蓬頭組', category: 'core_furniture', recLabel: '衛浴核心', desc: '乾濕分離頂級淋浴花灑，含一體式大雨淋頭、手持精緻蓮蓬頭及防爆鋼化玻璃屏。', active: bathroomShowerAdded, prompt: '在浴室角落佈置精緻淋浴套件及乾濕分離玻璃屏' },
                     // Kitchen
-                    { key: 'kitchen_counter', rooms: [RoomType.KITCHEN], name: '🍳 廚房中島島台廚櫃', category: 'core_furniture', recLabel: '廚房核心', desc: '石英石防刮高白備料中島島台，整合了嵌入式電磁爐與實用洗滌水槽。', active: kitchenCounterAdded, prompt: '在廚房中央設置備料中島島台櫃體' },
-                    { key: 'kitchen_fridge', rooms: [RoomType.KITCHEN], name: '❄️ 廚房嵌入式雙門冰箱', category: 'core_furniture', recLabel: '廚房核心', desc: '法式曜石黑雙開門大容量冰箱，節能一級標章，保留最新新鮮。', active: kitchenFridgeAdded, prompt: '在廚房牆體內嵌入大型法式對開門冰箱' },
+                    { key: 'kitchen_counter', rooms: [RoomType.KITCHEN], name: '廚房中島島台廚櫃', category: 'core_furniture', recLabel: '廚房核心', desc: '石英石防刮高白備料中島島台，整合了嵌入式電磁爐與實用洗滌水槽。', active: kitchenCounterAdded, prompt: '在廚房中央設置備料中島島台櫃體' },
+                    { key: 'kitchen_fridge', rooms: [RoomType.KITCHEN], name: '廚房嵌入式雙門冰箱', category: 'core_furniture', recLabel: '廚房核心', desc: '法式曜石黑雙開門大容量冰箱，節能一級標章，保留最新新鮮。', active: kitchenFridgeAdded, prompt: '在廚房牆體內嵌入大型法式對開門冰箱' },
                     // --- Textiles & Materials Category ---
-                    { key: 'leather', rooms: [RoomType.LIVING_ROOM], name: '🛋️ 棕色皮革沙發面料', category: 'textiles', recLabel: '風格面料', desc: '切換沙發為富有人文歷史厚度與溫潤光澤的頂級棕色皮革。', active: leatherPresetActive, prompt: '將主沙發更換為溫潤色澤的頂級棕色皮革沙發' },
+                    { key: 'leather', rooms: [RoomType.LIVING_ROOM], name: '棕色皮革沙發面料', category: 'textiles', recLabel: '風格面料', desc: '切換沙發為富有人文歷史厚度與溫潤光澤的頂級棕色皮革。', active: leatherPresetActive, prompt: '將主沙發更換為溫潤色澤的頂級棕色皮革沙發' },
                     { key: 'area_rug', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO], name: '▰ 風格區域地毯', category: 'textiles', recLabel: '地面織品', desc: '依目前風格自動搭配低飽和、可襯托家具比例的區域地毯。', active: areaRugAdded, prompt: '在空間中央鋪設依風格搭配的柔軟區域地毯' },
                     { key: 'curtains', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO], name: '▥ 柔性窗簾布幔', category: 'textiles', recLabel: '窗邊織品', desc: '依窗戶位置加入兩側落地簾片，讓空間從硬邊框轉為更柔和的生活感。', active: curtainsAdded, prompt: '在窗邊配置與空間風格相襯的柔性窗簾' },
                     { key: 'throw_blanket', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.STUDIO], name: '▤ 風格織品披毯', category: 'textiles', recLabel: '沙發床品', desc: '在沙發座面或床尾加入折痕與流蘇細節，顏色會依空間風格自動搭配。', active: throwBlanketAdded, prompt: '在沙發或床尾加入與風格相襯的織品披毯' },
-                    { key: 'cushions', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.STUDIO], name: '🛋️ 方形軟抱枕搭配', category: 'textiles', recLabel: '靠墊織品', desc: '客廳控制沙發本體抱枕，臥室與工作室則加入正方形、帶滾邊且依風格配色的靠面抱枕組。', active: cushionsAdded, prompt: '在沙發或床邊配置依風格搭配的方形軟抱枕' },
+                    { key: 'cushions', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.STUDIO], name: '方形軟抱枕搭配', category: 'textiles', recLabel: '靠墊織品', desc: '客廳控制沙發本體抱枕，臥室與工作室則加入正方形、帶滾邊且依風格配色的靠面抱枕組。', active: cushionsAdded, prompt: '在沙發或床邊配置依風格搭配的方形軟抱枕' },
 
                     // --- Soft Furniture Category ---
-                    { key: 'dining_sideboard', rooms: [RoomType.DINING_ROOM], name: '🪑 餐廳輕奢餐邊矮櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '北美胡桃木與半透長虹玻璃拼貼，收納餐盤及咖啡器具優美典雅。', active: diningSideboardAdded, prompt: '在餐廳牆邊配置輕奢長春花玻璃餐邊櫃' },
-                    { key: 'office_bookcase', rooms: [RoomType.OFFICE], name: '📚 書房高檔隔板滿牆書櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '無背板大空間直落式多層書隔，隨心佈置藝術書籍與珍藏展品。', active: officeBookcaseAdded, prompt: '在書房牆面佈置通頂多層實木大書櫃' },
-                    { key: 'wardrobe', rooms: [RoomType.BEDROOM], name: '🗃️ 臥室金屬收納大衣櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '極高對開高光澤烤漆長門板搭配精緻鍍金拉手，提供極致奢華的大幅床邊收納可能。', active: wardrobeAdded, prompt: '在臥室佈置一座簡潔美觀的高大收納衣櫃' },
-                    { key: 'wine_cabinet', rooms: [RoomType.LIVING_ROOM, RoomType.DINING_ROOM], name: '🍷 餐廳玻璃恆溫落地酒櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '添置奢華黑色框架與暗黑色高透防爆玻璃的嵌入式落地酒櫃。', active: wineCabinetAdded, prompt: '在空間中添置一座優雅奢華的恆溫玻璃落地酒櫃' },
-                    { key: 'bar_cart', rooms: [RoomType.LIVING_ROOM, RoomType.DINING_ROOM], name: '🥂 爵士白吧台手推車', category: 'soft_furniture', recLabel: '風格軟裝', desc: '拉絲黃銅金屬框架，上下雙層奢華大理石板與精緻酒具。', active: barCartAdded, prompt: '在空間擺設輕奢黃銅大理石頂級雙層移動吧台車' },
-                    { key: 'cat_tower', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM], name: '🐱 實木貓咪攀爬架', category: 'soft_furniture', recLabel: '風格軟裝', desc: '進口松木多層跳台、劍麻實木抓柱與頂端圓形溫馨貓窩。', active: catTowerAdded, prompt: '設置北歐風格的松木貓爬架，結合天然麻繩抓柱' },
-                    { key: 'shoe_cabinet', rooms: [RoomType.LIVING_ROOM, RoomType.STUDIO], name: '👞 櫻桃木格柵對開鞋櫃', category: 'soft_furniture', recLabel: '風格軟裝', desc: '傳統卡榫榫接、經典櫻桃木深沉色澤，飾有防塵通風格柵木板以及精美雙拉絲實心把手。', active: shoeCabinetAdded, prompt: '在玄關或角落擺設一座櫻桃木格柵雕工雙門鞋櫃' },
+                    { key: 'dining_sideboard', rooms: [RoomType.DINING_ROOM], name: '餐廳輕奢餐邊矮櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '北美胡桃木與半透長虹玻璃拼貼，收納餐盤及咖啡器具優美典雅。', active: diningSideboardAdded, prompt: '在餐廳牆邊配置輕奢長春花玻璃餐邊櫃' },
+                    { key: 'office_bookcase', rooms: [RoomType.OFFICE], name: '書房高檔隔板滿牆書櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '無背板大空間直落式多層書隔，隨心佈置藝術書籍與珍藏展品。', active: officeBookcaseAdded, prompt: '在書房牆面佈置通頂多層實木大書櫃' },
+                    { key: 'wardrobe', rooms: [RoomType.BEDROOM], name: '臥室金屬收納大衣櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '極高對開高光澤烤漆長門板搭配精緻鍍金拉手，提供極致奢華的大幅床邊收納可能。', active: wardrobeAdded, prompt: '在臥室佈置一座簡潔美觀的高大收納衣櫃' },
+                    { key: 'wine_cabinet', rooms: [RoomType.LIVING_ROOM, RoomType.DINING_ROOM], name: '餐廳玻璃恆溫落地酒櫃', category: 'soft_furniture', recLabel: '風格儲物', desc: '添置奢華黑色框架與暗黑色高透防爆玻璃的嵌入式落地酒櫃。', active: wineCabinetAdded, prompt: '在空間中添置一座優雅奢華的恆溫玻璃落地酒櫃' },
+                    { key: 'bar_cart', rooms: [RoomType.LIVING_ROOM, RoomType.DINING_ROOM], name: '爵士白吧台手推車', category: 'soft_furniture', recLabel: '風格軟裝', desc: '拉絲黃銅金屬框架，上下雙層奢華大理石板與精緻酒具。', active: barCartAdded, prompt: '在空間擺設輕奢黃銅大理石頂級雙層移動吧台車' },
+                    { key: 'cat_tower', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM], name: '實木貓咪攀爬架', category: 'soft_furniture', recLabel: '風格軟裝', desc: '進口松木多層跳台、劍麻實木抓柱與頂端圓形溫馨貓窩。', active: catTowerAdded, prompt: '設置北歐風格的松木貓爬架，結合天然麻繩抓柱' },
+                    { key: 'shoe_cabinet', rooms: [RoomType.LIVING_ROOM, RoomType.STUDIO], name: '櫻桃木格柵對開鞋櫃', category: 'soft_furniture', recLabel: '風格軟裝', desc: '傳統卡榫榫接、經典櫻桃木深沉色澤，飾有防塵通風格柵木板以及精美雙拉絲實心把手。', active: shoeCabinetAdded, prompt: '在玄關或角落擺設一座櫻桃木格柵雕工雙門鞋櫃' },
 
                     // --- Lighting Category ---
-                    { key: 'lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO], name: '💡 落日星辰角落地燈', category: 'lighting', recLabel: '燈飾照明', desc: '角落嵌入折射微瀾晚霞暖橘夕陽光影的落日藝術立燈。', active: floorLampAdded, prompt: '在角落或天花板邊緣導入柔和的暖黃色落日落地燈' },
-                    { key: 'table_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.OFFICE], name: '🪔 摺紙百褶檯燈', category: 'lighting', recLabel: '燈飾照明', desc: '侘寂復古質地褶縐燈罩配上細巧黃銅燈橈，釋放宛如微風吹彿的靜謐暖調光晕。', active: tableLampAdded, prompt: '在床頭櫃或書桌頂部架設一座褶縐 Origami 百褶摺紙精緻精美檯燈' },
-                    { key: 'mushroom_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM], name: '🍄 義式奶油玻璃蘑菇檯燈', category: 'lighting', recLabel: '復古蘑菇燈', desc: '亮麗的圓拱壓克力與吹製奶油玻璃燈身，折射出慵懶溫存的七十年代復古暖流。', active: mushroomLampAdded, prompt: '在房間中置入一展溫馨亮麗的義式奶油玻璃蘑菇檯燈' },
-                    { key: 'vintage_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.OFFICE], name: '📻 復古長型祖母綠書桌燈', category: 'lighting', recLabel: '祖母綠檯燈', desc: '經典黃銅重基座拉絲燈桿配上瑩潤祖母綠玻璃，展現學院派與大正浪漫的優雅情懷。', active: vintageLampAdded, prompt: '在桌面上添置一盞極具年代感與浪漫文藝氣息的祖母綠玻璃檯燈' },
-                    { key: 'cantilever_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.OFFICE], name: '📐 北歐極簡懸臂折疊落地燈', category: 'lighting', recLabel: '懸臂設計燈', desc: '雙節可調彈性碳鋼懸臂設計，配手感微褶宣紙燈罩，提供安穩聚焦的精準投光角度。', active: cantileverLampAdded, prompt: '在角落擺設一盞充滿力學設計張力的極簡懸臂落地燈' },
-                    { key: 'retro_sphere_lamp', rooms: [RoomType.LIVING_ROOM], name: '💡 1970 太空球形電鍍落地燈', category: 'lighting', recLabel: '太空前衛燈', desc: '三頭高低錯落分佈的電鍍高亮鍍鉻球形燈罩，折射全幅空間，自帶太空時代的前衛感。', active: retroSphereLampAdded, prompt: '在死角增設一組前衛藝術感的球形電鍍落地燈' },
+                    { key: 'lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO], name: '落日星辰角落地燈', category: 'lighting', recLabel: '燈飾照明', desc: '角落嵌入折射微瀾晚霞暖橘夕陽光影的落日藝術立燈。', active: floorLampAdded, prompt: '在角落或天花板邊緣導入柔和的暖黃色落日落地燈' },
+                    { key: 'table_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.OFFICE], name: '摺紙百褶檯燈', category: 'lighting', recLabel: '燈飾照明', desc: '侘寂復古質地褶縐燈罩配上細巧黃銅燈橈，釋放宛如微風吹彿的靜謐暖調光晕。', active: tableLampAdded, prompt: '在床頭櫃或書桌頂部架設一座褶縐 Origami 百褶摺紙精緻精美檯燈' },
+                    { key: 'mushroom_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM], name: '義式奶油玻璃蘑菇檯燈', category: 'lighting', recLabel: '復古蘑菇燈', desc: '亮麗的圓拱壓克力與吹製奶油玻璃燈身，折射出慵懶溫存的七十年代復古暖流。', active: mushroomLampAdded, prompt: '在房間中置入一展溫馨亮麗的義式奶油玻璃蘑菇檯燈' },
+                    { key: 'vintage_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.OFFICE], name: '復古長型祖母綠書桌燈', category: 'lighting', recLabel: '祖母綠檯燈', desc: '經典黃銅重基座拉絲燈桿配上瑩潤祖母綠玻璃，展現學院派與大正浪漫的優雅情懷。', active: vintageLampAdded, prompt: '在桌面上添置一盞極具年代感與浪漫文藝氣息的祖母綠玻璃檯燈' },
+                    { key: 'cantilever_lamp', rooms: [RoomType.LIVING_ROOM, RoomType.OFFICE], name: '北歐極簡懸臂折疊落地燈', category: 'lighting', recLabel: '懸臂設計燈', desc: '雙節可調彈性碳鋼懸臂設計，配手感微褶宣紙燈罩，提供安穩聚焦的精準投光角度。', active: cantileverLampAdded, prompt: '在角落擺設一盞充滿力學設計張力的極簡懸臂落地燈' },
+                    { key: 'retro_sphere_lamp', rooms: [RoomType.LIVING_ROOM], name: '1970 太空球形電鍍落地燈', category: 'lighting', recLabel: '太空前衛燈', desc: '三頭高低錯落分佈的電鍍高亮鍍鉻球形燈罩，折射全幅空間，自帶太空時代的前衛感。', active: retroSphereLampAdded, prompt: '在死角增設一組前衛藝術感的球形電鍍落地燈' },
                     {
                       key: 'ceiling_modern',
-                      name: '💡 天花：現代極簡微米筒燈',
+                      name: '天花：現代極簡微米筒燈',
                       category: 'lighting',
                       recLabel: '嵌入筒燈',
                       desc: '天花角落嵌置四枚精緻金屬圓殼微米投射筒燈，散發乾淨明亮純白鹵素光效。',
@@ -7066,7 +7135,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     },
                     {
                       key: 'ceiling_scandi',
-                      name: '💡 天花：北歐漏斗暖白吊燈',
+                      name: '天花：北歐漏斗暖白吊燈',
                       category: 'lighting',
                       recLabel: '吊燈照明',
                       desc: '懸吊一盞溫潤白砂漏斗錐形單頭吊燈，封裝淺梣木木質飾圈，注入極致舒活氛圍。',
@@ -7075,7 +7144,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     },
                     {
                       key: 'ceiling_industrial',
-                      name: '💡 天花：工業黑色軌道射燈',
+                      name: '天花：工業黑色軌道射燈',
                       category: 'lighting',
                       recLabel: '軌道射燈',
                       desc: '架設長條炭黑色金屬筒軌道，搭載三枚可手動調節角度的鋼材投射筒，呈現重工業質感。',
@@ -7084,7 +7153,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     },
                     {
                       key: 'ceiling_luxury',
-                      name: '💡 天花：極奢星環雙層吊燈',
+                      name: '天花：極奢星環雙層吊燈',
                       category: 'lighting',
                       recLabel: '奢想吊燈',
                       desc: '懸吊雙重非對稱交錯、透射萬千流金極光霓虹氣場的黃銅拉絲雙層環形星光吊燈。',
@@ -7096,7 +7165,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'plant',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🪴 羽裂龜背芋落地盆栽',
+                      name: '羽裂龜背芋落地盆栽',
                       category: 'accents',
                       recLabel: '植物綠植',
                       desc: '常綠翠綠羽裂大型龜背芋落地盆栽，無白斑斑葉、呈現均勻健康的光彩與綠意。',
@@ -7106,7 +7175,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'art',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🎨 幾何極簡黑金抽象藝術畫',
+                      name: '幾何極簡黑金抽象藝術畫',
                       category: 'accents',
                       recLabel: '牆壁裝飾',
                       desc: '深藍底色搭配黑金幾何分割、赤陶大圓、金色對角線帶，富含現代張力與輕奢撞色。',
@@ -7116,7 +7185,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'botanical_print',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🌿 莫蘭迪植物風格版畫',
+                      name: '莫蘭迪植物風格版畫',
                       category: 'accents',
                       recLabel: '牆壁裝飾',
                       desc: '淡雅白木框搭配奶白底色，以霧灰綠莖葉、腮紅花頭呈現莫蘭迪調性的植物學版畫。',
@@ -7126,7 +7195,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'abstract_oil',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🖼️ 抽象表現主義油畫',
+                      name: '抽象表現主義油畫',
                       category: 'accents',
                       recLabel: '牆壁裝飾',
                       desc: '深林綠底上恣意揮灑的朱紅筆觸、鎘黃爆發光感、鈷藍沉穩基調，具油彩肌理厚塗感。',
@@ -7136,7 +7205,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'japan_ink',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🗻 日式水墨山水掛軸',
+                      name: '日式水墨山水掛軸',
                       category: 'accents',
                       recLabel: '牆壁裝飾',
                       desc: '黑漆木桿懸掛宣紙捲軸，以水墨暈染繪出遠山疊嶂、松樹剪影、地平線與朱紅落款印章。',
@@ -7146,7 +7215,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'diffuser',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.BATHROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🏺 侘寂工藝香氛擴香',
+                      name: '侘寂工藝香氛擴香',
                       category: 'accents',
                       recLabel: '桌面香氛',
                       desc: '於桌面或櫃體擺置陶土素燒香氛瓶，插上蘆葦細桿散發優雅沉靜的木質調舒壓香氣。',
@@ -7156,7 +7225,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'vase',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO],
-                      name: '🏺 芙蓉曜變冰裂釉花瓶',
+                      name: '芙蓉曜變冰裂釉花瓶',
                       category: 'accents',
                       recLabel: '日式花藝',
                       desc: '精緻的淡雅芙蓉冰裂釉瓷器，插上婀娜纖細的櫻花木與盛開花朵，增添禪意氛圍。',
@@ -7166,17 +7235,17 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                     {
                       key: 'clock',
                       rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.KITCHEN, RoomType.STUDIO],
-                      name: '🕰️ 現代金屬拉絲極簡指針掛鐘',
+                      name: '現代金屬拉絲極簡指針掛鐘',
                       category: 'accents',
                       recLabel: '實用掛鐘',
                       desc: '金屬拉絲璀璨金邊框與極簡曜石黑指針，兼具實用計時與牆面高級立體浮雕感。',
                       active: clockAdded,
                       prompt: '在牆面掛設一座現代金屬拉絲極簡指針掛鐘'
                     },
-                    { key: 'wall_mirror', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.STUDIO], name: '🪞 圓形金屬框牆鏡', category: 'accents', recLabel: '牆面裝飾', desc: '在主牆面加入圓形鏡面與細金屬外框，補足牆面層次與反射感。', active: wallMirrorAdded, prompt: '在主牆面配置一面圓形金屬框牆鏡' },
-                    { key: 'turntable', rooms: [RoomType.LIVING_ROOM, RoomType.OFFICE], name: '🎵 職人手提黑膠唱片機', category: 'accents', recLabel: '黑膠文藝', desc: '懷舊皮質手提箱外觀內嵌全金屬黑膠唱片盤與精緻銅針，播放歲月留下的黑膠聲音。', active: turntableAdded, prompt: '在桌櫃或置物面佈設一台手提皮箱黑膠唱片機' },
-                    { key: 'sculpture', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO], name: '🧱 侘寂工藝石膏幾何雕塑', category: 'accents', recLabel: '藝術雕塑', desc: '由洞石、米黃大理石相互平衡契合的工藝石雕飾品，散發內斂優雅的侘寂沈思氣質。', active: sculptureAdded, prompt: '在空間中的桌面或展示台置放一尊侘寂工藝石膏雕塑' },
-                    { key: 'stacked_books', rooms: [RoomType.LIVING_ROOM, RoomType.OFFICE, RoomType.BEDROOM], name: '📚 巴黎藝術史疊書與香氛燭', category: 'accents', recLabel: '桌面藝文', desc: '經典精裝藝術與建築史畫冊整齊堆疊，其上靜置一只特調磨砂玻璃香草香氛蠟燭。', active: stackedBooksAdded, prompt: '在茶几或置物櫃面搭配一疊巴黎藝術史學疊書與頂部精美香氛蠟燭' }
+                    { key: 'wall_mirror', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.STUDIO], name: '圓形金屬框牆鏡', category: 'accents', recLabel: '牆面裝飾', desc: '在主牆面加入圓形鏡面與細金屬外框，補足牆面層次與反射感。', active: wallMirrorAdded, prompt: '在主牆面配置一面圓形金屬框牆鏡' },
+                    { key: 'turntable', rooms: [RoomType.LIVING_ROOM, RoomType.OFFICE], name: '職人手提黑膠唱片機', category: 'accents', recLabel: '黑膠文藝', desc: '懷舊皮質手提箱外觀內嵌全金屬黑膠唱片盤與精緻銅針，播放歲月留下的黑膠聲音。', active: turntableAdded, prompt: '在桌櫃或置物面佈設一台手提皮箱黑膠唱片機' },
+                    { key: 'sculpture', rooms: [RoomType.LIVING_ROOM, RoomType.BEDROOM, RoomType.DINING_ROOM, RoomType.OFFICE, RoomType.STUDIO], name: '侘寂工藝石膏幾何雕塑', category: 'accents', recLabel: '藝術雕塑', desc: '由洞石、米黃大理石相互平衡契合的工藝石雕飾品，散發內斂優雅的侘寂沈思氣質。', active: sculptureAdded, prompt: '在空間中的桌面或展示台置放一尊侘寂工藝石膏雕塑' },
+                    { key: 'stacked_books', rooms: [RoomType.LIVING_ROOM, RoomType.OFFICE, RoomType.BEDROOM], name: '巴黎藝術史疊書與香氛燭', category: 'accents', recLabel: '桌面藝文', desc: '經典精裝藝術與建築史畫冊整齊堆疊，其上靜置一只特調磨砂玻璃香草香氛蠟燭。', active: stackedBooksAdded, prompt: '在茶几或置物櫃面搭配一疊巴黎藝術史學疊書與頂部精美香氛蠟燭' }
                   ]
                     .filter(item => selectedPresetTab === 'all' || item.category === selectedPresetTab)
                     .filter(item => !(item as any).rooms || (item as any).rooms.includes(roomType))
@@ -7189,17 +7258,22 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
                         className={`w-full p-2.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col gap-1 hover:bg-neutral-900/60 leading-normal ${item.active ? 'bg-indigo-950/20 border-indigo-500/80 shadow-md' : 'bg-neutral-900/40 border-neutral-800'}`}
                       >
                         <div className="flex justify-between items-start gap-2">
-                          <span className="text-[13px] font-bold text-neutral-100 leading-snug">{item.name}</span>
-                          <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-md font-semibold leading-none border ${item.active ? 'bg-indigo-500/20 border-indigo-500/30 text-indigo-300' : 'bg-neutral-850 border-neutral-800 text-neutral-500'}`}>
+                          <span className="flex min-w-0 items-center gap-2 text-[13px] font-bold text-neutral-100 leading-snug">
+                            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${item.active ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200' : 'border-neutral-800 bg-neutral-950 text-neutral-400'}`}>
+                              {React.createElement(getFurnitureCategoryIcon(item.category), { size: 14, strokeWidth: 1.8 })}
+                            </span>
+                            <span>{item.name}</span>
+                          </span>
+                          <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded-md font-semibold leading-none border ${item.active ? 'bg-indigo-500/20 border-indigo-500/30 text-indigo-300' : 'bg-neutral-850 border-neutral-800 text-neutral-500'}`}>
                             {item.recLabel}
                           </span>
                         </div>
-                        <span className="text-[11px] text-neutral-500 select-none leading-relaxed">
+                        <span className="text-xs text-neutral-500 select-none leading-relaxed">
                           {item.desc}
                         </span>
                         <div className="flex justify-between items-center pt-1 mt-0.5 border-t border-neutral-800/40 select-none">
-                          <span className="text-[11px] text-neutral-600">{item.active ? '已加入配置' : '可加入配置'}</span>
-                          <div className="flex items-center gap-1 text-[11px] font-bold">
+                          <span className="text-xs text-neutral-600">{item.active ? '已加入配置' : '可加入配置'}</span>
+                          <div className="flex items-center gap-1 text-xs font-bold">
                             {item.active ? (
                               <span className="text-emerald-400 flex items-center gap-0.5">
                                 <CheckCircle2 size={10} /> 移除

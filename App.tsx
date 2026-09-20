@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2 } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
@@ -6,7 +6,7 @@ import AIDesignerSidebar from './components/AIDesignerSidebar';
 import { BrandLogo } from './components/BrandMark';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
 import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
-import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom } from './types';
+import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, FloorPlanFurnitureTransforms, FloorPlanFurnitureTransform } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
@@ -110,6 +110,20 @@ const REFINE_PRESETS_BY_ROOM: Record<string, { label: string; prompt: string }[]
   ],
 };
 
+const FLOOR_PLAN_FURNITURE_FOOTPRINTS: Partial<Record<EmptyRoomFurnishingKey, { xRatio: number; zRatio: number; widthCm: number; depthCm: number; label: string }>> = {
+  living_sofa: { xRatio: 0.66, zRatio: 0.72, widthCm: 220, depthCm: 95, label: '沙發' },
+  living_coffee_table: { xRatio: 0.62, zRatio: 0.55, widthCm: 90, depthCm: 90, label: '茶几' },
+  living_tv_console: { xRatio: 0.78, zRatio: 0.45, widthCm: 180, depthCm: 45, label: '電視櫃' },
+  bedroom_bed: { xRatio: 0.27, zRatio: 0.25, widthCm: 165, depthCm: 210, label: '床鋪' },
+  bedroom_stands: { xRatio: 0.27, zRatio: 0.25, widthCm: 235, depthCm: 50, label: '床頭櫃組' },
+  dining_set: { xRatio: 0.38, zRatio: 0.64, widthCm: 235, depthCm: 190, label: '餐桌椅' },
+  office_desk: { xRatio: 0.32, zRatio: 0.44, widthCm: 140, depthCm: 145, label: '書桌椅' },
+  wardrobe: { xRatio: 0.17, zRatio: 0.37, widthCm: 140, depthCm: 60, label: '衣櫃' },
+  bookcase: { xRatio: 0.82, zRatio: 0.28, widthCm: 155, depthCm: 42, label: '書櫃' },
+  floor_lamp: { xRatio: 0.86, zRatio: 0.76, widthCm: 55, depthCm: 55, label: '落地燈' },
+  plant: { xRatio: 0.84, zRatio: 0.82, widthCm: 65, depthCm: 65, label: '盆栽' },
+};
+
 const normalizeDimensionsToCm = (dimensions: { length: string; width: string; height: string }) => {
   const normalize = (value: string) => {
     const parsed = Number(value);
@@ -188,6 +202,7 @@ const updateLayoutAfterWallChange = (
     : layout.bounds;
   const wallIds = new Set(walls.map(wall => wall.id));
   const openings = layout.openings.filter(opening => !opening.hostWallId || wallIds.has(opening.hostWallId));
+  const openingIds = new Set(openings.map(opening => opening.id));
   const averageWallConfidence = walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length);
   return {
     ...layout,
@@ -197,7 +212,11 @@ const updateLayoutAfterWallChange = (
     bounds,
     rooms: [],
     issues: [
-      ...layout.issues.filter(issue => issue.targetType !== 'room'),
+      ...layout.issues.filter(issue =>
+        issue.targetType !== 'room'
+        && (issue.targetType !== 'wall' || !issue.targetId || wallIds.has(issue.targetId))
+        && (issue.targetType !== 'opening' || !issue.targetId || openingIds.has(issue.targetId)),
+      ),
       {
         id: `rooms-invalidated-${Date.now()}`,
         severity: 'info',
@@ -266,7 +285,7 @@ const App: React.FC = () => {
   const [apiKeyInput, setApiKeyInput] = useState(getStoredApiKey);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [sidebarMode, setSidebarMode] = useState<'manual' | 'ai'>('manual');
-  
+
   // Lighting time-of-day for render quality
   type LightingTime = 'morning' | 'afternoon' | 'evening';
   const LIGHTING_OPTIONS: { key: LightingTime; label: string; desc: string }[] = [
@@ -316,14 +335,18 @@ const App: React.FC = () => {
       }
     }
   }, [viewMode, history, sidebarMode]);
-  
+
+  useEffect(() => {
+    if (viewMode === '3d' && threeDSpaceSource) setIsSidebarCollapsed(true);
+  }, [threeDSpaceSource, viewMode]);
+
   const [editPrompt, setEditPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showLightbox, setShowLightbox] = useState(false);
 
   // Determine which image to show (Current or Previous for comparison)
-  const displayImage = isComparing && historyIndex > 0 
-    ? history[historyIndex - 1] 
+  const displayImage = isComparing && historyIndex > 0
+    ? history[historyIndex - 1]
     : (historyIndex >= 0 ? history[historyIndex] : null);
 
   const [config, setConfig] = useState<DesignConfig>({
@@ -341,9 +364,65 @@ const App: React.FC = () => {
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
   const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
   const [floorPlanFurnishings, setFloorPlanFurnishings] = useState<EmptyRoomFurnishingKey[]>([]);
+  const [floorPlanFurnitureTransforms, setFloorPlanFurnitureTransforms] = useState<FloorPlanFurnitureTransforms>({});
+  const [selectedFloorPlanFurnitureKey, setSelectedFloorPlanFurnitureKey] = useState<EmptyRoomFurnishingKey | null>(null);
   const [selectedFloorPlanRoomId, setSelectedFloorPlanRoomId] = useState<string | null>(null);
+  const floorPlanUndoRef = useRef<EmptySpaceLayout[]>([]);
+  const floorPlanRedoRef = useRef<EmptySpaceLayout[]>([]);
+  const previousFloorPlanLayoutRef = useRef<EmptySpaceLayout | null>(null);
+  const skipFloorPlanHistoryRef = useRef(false);
+  const [floorPlanHistoryRevision, setFloorPlanHistoryRevision] = useState(0);
   const floorPlanAnalysisRevisionRef = useRef(0);
   const [projectSaveStatus, setProjectSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+
+  useEffect(() => {
+    if (selectedFloorPlanFurnitureKey && !floorPlanFurnishings.includes(selectedFloorPlanFurnitureKey)) {
+      setSelectedFloorPlanFurnitureKey(null);
+    }
+  }, [floorPlanFurnishings, selectedFloorPlanFurnitureKey]);
+
+  useEffect(() => {
+    if (!floorPlanLayout) {
+      previousFloorPlanLayoutRef.current = null;
+      floorPlanUndoRef.current = [];
+      floorPlanRedoRef.current = [];
+      setFloorPlanHistoryRevision(value => value + 1);
+      return;
+    }
+    if (skipFloorPlanHistoryRef.current) {
+      skipFloorPlanHistoryRef.current = false;
+      previousFloorPlanLayoutRef.current = floorPlanLayout;
+      return;
+    }
+    const previous = previousFloorPlanLayoutRef.current;
+    if (previous && previous !== floorPlanLayout) {
+      floorPlanUndoRef.current = [...floorPlanUndoRef.current.slice(-39), previous];
+      floorPlanRedoRef.current = [];
+      setFloorPlanHistoryRevision(value => value + 1);
+    }
+    previousFloorPlanLayoutRef.current = floorPlanLayout;
+  }, [floorPlanLayout]);
+
+  const handleUndoFloorPlanLayout = () => {
+    if (!floorPlanLayout || floorPlanUndoRef.current.length === 0) return;
+    const previous = floorPlanUndoRef.current[floorPlanUndoRef.current.length - 1];
+    floorPlanUndoRef.current = floorPlanUndoRef.current.slice(0, -1);
+    floorPlanRedoRef.current = [...floorPlanRedoRef.current, floorPlanLayout];
+    skipFloorPlanHistoryRef.current = true;
+    setFloorPlanLayout(previous);
+    setFloorPlanHistoryRevision(value => value + 1);
+  };
+
+  const handleRedoFloorPlanLayout = () => {
+    if (!floorPlanLayout || floorPlanRedoRef.current.length === 0) return;
+    const next = floorPlanRedoRef.current[floorPlanRedoRef.current.length - 1];
+    floorPlanRedoRef.current = floorPlanRedoRef.current.slice(0, -1);
+    floorPlanUndoRef.current = [...floorPlanUndoRef.current, floorPlanLayout];
+    skipFloorPlanHistoryRef.current = true;
+    setFloorPlanLayout(next);
+    setFloorPlanHistoryRevision(value => value + 1);
+  };
 
   useEffect(() => {
     let active = true;
@@ -362,10 +441,12 @@ const App: React.FC = () => {
           setLightingTime(restored.lightingTime);
           setFloorPlanLayout(restored.floorPlanLayout);
           setFloorPlanFurnishings(restored.floorPlanFurnishings);
+          setFloorPlanFurnitureTransforms(restored.floorPlanFurnitureTransforms);
           setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
         }
         projectHydratedRef.current = true;
         setProjectSaveStatus('saved');
+        setLastSavedAt(new Date());
       } catch (storageError) {
         console.error('Project restore failed:', storageError);
         projectStorageAvailableRef.current = false;
@@ -389,19 +470,23 @@ const App: React.FC = () => {
         lightingTime,
         floorPlanLayout,
         floorPlanFurnishings,
+        floorPlanFurnitureTransforms,
         selectedFloorPlanRoomId,
       };
       saveQueueRef.current = saveQueueRef.current
         .catch(() => undefined)
         .then(() => saveProjectSnapshot(snapshot))
-        .then(() => setProjectSaveStatus('saved'))
+        .then(() => {
+          setProjectSaveStatus('saved');
+          setLastSavedAt(new Date());
+        })
         .catch(storageError => {
           console.error('Project save failed:', storageError);
           setProjectSaveStatus('error');
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, floorPlanFurnishings, selectedFloorPlanRoomId]);
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -412,6 +497,13 @@ const App: React.FC = () => {
     { label: '目標空間', done: hasTargetRoom },
   ];
   const readyCount = setupChecklist.filter(item => item.done).length;
+  const remainingSetupItems = setupChecklist.filter(item => !item.done).map(item => item.label);
+  const emptyStateTitle = remainingSetupItems.length > 0
+    ? `下一步：補上${remainingSetupItems[0]}`
+    : '下一步：產生第一版設計方案';
+  const emptyStateDescription = remainingSetupItems.length > 0
+    ? `目前已完成 ${readyCount}/3 項。補上${remainingSetupItems.join('、')}後，就能產生較貼近現況的第一版設計圖。`
+    : '空間資料、生活需求與目標空間都已備妥，請按左側「產生第一版方案」。';
   const briefFacts = [
     currentProjectBrief?.area,
     currentProjectBrief?.household,
@@ -419,6 +511,57 @@ const App: React.FC = () => {
     currentProjectBrief?.stylePreference,
     currentProjectBrief?.targetRoom,
   ].filter(Boolean);
+
+  const floorPlanPlacementWarnings = useMemo(() => {
+    if (!floorPlanLayout || !selectedFloorPlanRoomId) return [] as string[];
+    const room = floorPlanLayout.rooms.find(item => item.id === selectedFloorPlanRoomId);
+    if (!room?.polygon?.length) return [] as string[];
+    const bounds = {
+      minX: Math.min(...room.polygon.map(point => point.x)),
+      maxX: Math.max(...room.polygon.map(point => point.x)),
+      minY: Math.min(...room.polygon.map(point => point.y)),
+      maxY: Math.max(...room.polygon.map(point => point.y)),
+    };
+    const roomWidth = bounds.maxX - bounds.minX;
+    const roomDepth = bounds.maxY - bounds.minY;
+    const warnings: string[] = [];
+    const placedItems: Array<{ key: EmptyRoomFurnishingKey; label: string; centerX: number; centerY: number; width: number; depth: number }> = [];
+
+    floorPlanFurnishings.forEach(key => {
+      const spec = FLOOR_PLAN_FURNITURE_FOOTPRINTS[key];
+      if (!spec) return;
+      const transform = floorPlanFurnitureTransforms[key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+      const quarterTurn = Math.abs(Math.round(transform.rotationDeg / 90)) % 2 === 1;
+      const width = (quarterTurn ? spec.depthCm : spec.widthCm) * transform.scale;
+      const depth = (quarterTurn ? spec.widthCm : spec.depthCm) * transform.scale;
+      const centerX = bounds.minX + roomWidth * spec.xRatio + transform.offsetXcm;
+      const centerY = bounds.minY + roomDepth * spec.zRatio + transform.offsetZcm;
+      const outside = centerX - width / 2 < bounds.minX || centerX + width / 2 > bounds.maxX
+        || centerY - depth / 2 < bounds.minY || centerY + depth / 2 > bounds.maxY;
+      if (outside) warnings.push(`${spec.label}超出目前房間邊界`);
+      const minBoundaryClearance = Math.min(
+        centerX - width / 2 - bounds.minX,
+        bounds.maxX - (centerX + width / 2),
+        centerY - depth / 2 - bounds.minY,
+        bounds.maxY - (centerY + depth / 2),
+      );
+      if (!outside && minBoundaryClearance > 0 && minBoundaryClearance < 60) warnings.push(`${spec.label}距離牆面不到 60 cm，請確認主要走道`);
+      const nearOpening = floorPlanLayout.openings.some(opening =>
+        Math.abs(opening.x - centerX) <= width / 2 + (opening.type === 'door' && (opening.openingStyle ?? 'swing') === 'swing' ? Math.max(80, opening.widthCm) : 45)
+        && Math.abs(opening.y - centerY) <= depth / 2 + (opening.type === 'door' && (opening.openingStyle ?? 'swing') === 'swing' ? Math.max(80, opening.widthCm) : 45),
+      );
+      if (nearOpening) warnings.push(`${spec.label}靠近門窗候選，請確認門扇與通行空間`);
+      placedItems.push({ key, label: spec.label, centerX, centerY, width, depth });
+    });
+    placedItems.forEach((item, index) => {
+      placedItems.slice(index + 1).forEach(other => {
+        const overlapX = Math.abs(item.centerX - other.centerX) < (item.width + other.width) / 2;
+        const overlapY = Math.abs(item.centerY - other.centerY) < (item.depth + other.depth) / 2;
+        if (overlapX && overlapY) warnings.push(`${item.label}與${other.label}發生重疊`);
+      });
+    });
+    return [...new Set(warnings)].slice(0, 4);
+  }, [floorPlanFurnishings, floorPlanFurnitureTransforms, floorPlanLayout, selectedFloorPlanRoomId]);
 
   const nextStepGuide = {
     1: {
@@ -440,8 +583,8 @@ const App: React.FC = () => {
       result: '完成後會得到設計圖、版本紀錄，以及好不好住的初步檢查。',
     },
     4: {
-      title: '3D 空間配置',
-      now: '切到 3D 空間配置，從平面、正面和自由視角看家具大小、走道寬度與門窗位置。',
+      title: '空間配置',
+      now: '切到空間配置，從平面、正面和自由視角看家具大小、走道寬度與門窗位置。',
       ai: '3D 工具會保留設計方向，讓你用已知尺寸核對家具比例、走道與門窗位置。',
       result: '完成後會得到更接近可溝通、可估價的家具配置參考。',
     },
@@ -552,6 +695,7 @@ const App: React.FC = () => {
     setFloorPlanLayout(null);
     setShowFloorPlanFurnishingPanel(false);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
     setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
   };
@@ -566,6 +710,7 @@ const App: React.FC = () => {
     setFloorPlanLayout(null);
     setShowFloorPlanFurnishingPanel(false);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
     setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
     setWorkbenchTab('analysis');
@@ -619,6 +764,15 @@ const App: React.FC = () => {
     });
   };
 
+  const handleCalibrateFloorPlanByPixelDistance = (pixelDistance: number, actualLengthCm: number) => {
+    setFloorPlanLayout(prev => {
+      if (!prev || !Number.isFinite(pixelDistance) || pixelDistance <= 0 || !Number.isFinite(actualLengthCm) || actualLengthCm <= 0) return prev;
+      const estimatedLengthCm = pixelDistance * prev.scale.cmPerPixel;
+      if (estimatedLengthCm <= 0) return prev;
+      return rescaleEmptySpaceLayout(prev, actualLengthCm / estimatedLengthCm);
+    });
+  };
+
   const handleRemoveFloorPlanWall = (wallId: string) => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
@@ -627,6 +781,7 @@ const App: React.FC = () => {
     });
     setSelectedFloorPlanRoomId(null);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
     setShowFloorPlanFurnishingPanel(false);
   };
 
@@ -659,13 +814,18 @@ const App: React.FC = () => {
     });
     setSelectedFloorPlanRoomId(null);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
     setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleRemoveFloorPlanOpening = (openingId: string) => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
-      return { ...prev, openings: prev.openings.filter(op => op.id !== openingId) };
+      return {
+        ...prev,
+        openings: prev.openings.filter(op => op.id !== openingId),
+        issues: prev.issues.filter(issue => !(issue.targetType === 'opening' && issue.targetId === openingId)),
+      };
     });
   };
 
@@ -681,7 +841,18 @@ const App: React.FC = () => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
       const newId = `op-manual-${Date.now()}`;
-      return { ...prev, openings: [...prev.openings, { ...opening, id: newId }] };
+      const { drawingBoundsPx } = prev.sourceImage;
+      const centerX = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2 + opening.x / prev.scale.cmPerPixel;
+      const centerY = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2 + opening.y / prev.scale.cmPerPixel;
+      return {
+        ...prev,
+        openings: [...prev.openings, {
+          ...opening,
+          id: newId,
+          reviewStatus: 'confirmed',
+          pixel: { centerX, centerY, spanPx: opening.widthCm / prev.scale.cmPerPixel },
+        }],
+      };
     });
   };
 
@@ -689,11 +860,12 @@ const App: React.FC = () => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
       const newId = `w-manual-${Date.now()}`;
-      const walls = [...prev.walls, { ...wall, id: newId }];
+      const walls = [...prev.walls, { ...wall, id: newId, reviewStatus: 'confirmed' as const }];
       return updateLayoutAfterWallChange(prev, walls);
     });
     setSelectedFloorPlanRoomId(null);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
     setShowFloorPlanFurnishingPanel(false);
   };
 
@@ -706,26 +878,84 @@ const App: React.FC = () => {
     } : prev);
     setSelectedFloorPlanRoomId(id);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
   };
 
   const handleRemoveFloorPlanRoom = (roomId: string) => {
     setFloorPlanLayout(prev => prev ? { ...prev, rooms: prev.rooms.filter(room => room.id !== roomId) } : prev);
     setSelectedFloorPlanRoomId(prev => prev === roomId ? null : prev);
     setFloorPlanFurnishings([]);
+    setFloorPlanFurnitureTransforms({});
     setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleUpdateFloorPlanOpening = (
     openingId: string,
-    updates: { x: number; y: number; hostWallId?: string; rotation: number },
+    updates: Partial<Pick<import('./types').EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'sillHeightCm'>>,
   ) => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
       return {
         ...prev,
-        openings: prev.openings.map(op => op.id === openingId ? { ...op, ...updates } : op),
+        openings: prev.openings.map(op => {
+          if (op.id !== openingId) return op;
+          const { drawingBoundsPx } = prev.sourceImage;
+          const nextX = updates.x ?? op.x;
+          const nextY = updates.y ?? op.y;
+          const centerX = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2 + nextX / prev.scale.cmPerPixel;
+          const centerY = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2 + nextY / prev.scale.cmPerPixel;
+          return {
+            ...op,
+            ...updates,
+            pixel: {
+              centerX,
+              centerY,
+              spanPx: updates.widthCm ? updates.widthCm / prev.scale.cmPerPixel : (op.pixel?.spanPx ?? op.widthCm / prev.scale.cmPerPixel),
+            },
+          };
+        }),
       };
     });
+  };
+
+  const handleReviewFloorPlanWall = (wallId: string) => {
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      walls: prev.walls.map(wall => wall.id === wallId ? { ...wall, reviewStatus: 'confirmed' as const } : wall),
+      issues: prev.issues.filter(issue => !(issue.targetType === 'wall' && issue.targetId === wallId)),
+    } : prev);
+  };
+
+  const handleReviewFloorPlanOpening = (openingId: string) => {
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      openings: prev.openings.map(opening => opening.id === openingId ? { ...opening, reviewStatus: 'confirmed' as const } : opening),
+      issues: prev.issues.filter(issue => !(issue.targetType === 'opening' && issue.targetId === openingId)),
+    } : prev);
+  };
+
+  const handleConfirmAllFloorPlanWalls = () => {
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      walls: prev.walls.map(wall => ({ ...wall, reviewStatus: 'confirmed' as const })),
+      issues: prev.issues.filter(issue => issue.targetType !== 'wall'),
+    } : prev);
+  };
+
+  const handleConfirmAllFloorPlanOpenings = () => {
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      openings: prev.openings.map(opening => ({ ...opening, reviewStatus: 'confirmed' as const })),
+      issues: prev.issues.filter(issue => issue.targetType !== 'opening'),
+    } : prev);
+  };
+
+  const handleSetFloorPlanLocked = (locked: boolean) => {
+    setFloorPlanLayout(prev => prev ? {
+      ...prev,
+      locked,
+      lockedAt: locked ? Date.now() : undefined,
+    } : prev);
   };
 
   const handleAIDetectFloorPlanOpenings = async () => {
@@ -781,11 +1011,20 @@ const App: React.FC = () => {
   };
 
   const handleToggleFloorPlanFurnishing = (key: EmptyRoomFurnishingKey) => {
-    setFloorPlanFurnishings(prev =>
-      prev.includes(key)
-        ? prev.filter(item => item !== key)
-        : [...prev, key],
-    );
+    const removing = floorPlanFurnishings.includes(key);
+    setFloorPlanFurnishings(prev => removing ? prev.filter(item => item !== key) : [...prev, key]);
+    if (removing) {
+      setSelectedFloorPlanFurnitureKey(current => current === key ? null : current);
+      setFloorPlanFurnitureTransforms(transforms => {
+        const next = { ...transforms };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+
+  const handleFloorPlanFurnitureTransformChange = (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => {
+    setFloorPlanFurnitureTransforms(prev => ({ ...prev, [key]: transform }));
   };
 
   const prepareGenerationConfig = async (baseConfig: DesignConfig, prompt: string): Promise<DesignConfig> => {
@@ -913,12 +1152,12 @@ const App: React.FC = () => {
         aiSummary: currentProjectBrief?.summary,
         projectBrief: currentProjectBrief,
       });
-      
+
       // Record 3D refinement sync
       if (!appliedRefinements.includes(editPrompt)) {
         setAppliedRefinements(prev => [...prev, editPrompt]);
       }
-      
+
       setEditPrompt(""); // Clear prompt after success
     } catch (err) {
       handleError(err);
@@ -1024,7 +1263,7 @@ const App: React.FC = () => {
                     <path d="M3 8l9 5 9-5"/>
                   </svg>
                 ),
-                label: '3D 空間配置',
+                label: '空間配置',
               },
             ] as { icon: React.ReactNode; label: string }[]).map(f => (
               <div key={f.label} className="bg-neutral-800/60 border border-neutral-700/50 rounded-xl p-3">
@@ -1158,7 +1397,7 @@ const App: React.FC = () => {
 
   return (
     <div className="flex flex-col lg:flex-row h-screen w-screen bg-neutral-950 text-white overflow-hidden font-sans">
-      
+
       {/* API Key Settings Modal */}
       {showApiKeyModal && (
         <div
@@ -1252,11 +1491,11 @@ const App: React.FC = () => {
 
       {/* Lightbox Modal */}
       {showLightbox && displayImage && (
-        <div 
-          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200" 
+        <div
+          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200"
           onClick={() => setShowLightbox(false)}
         >
-          <button 
+          <button
             className="absolute top-6 right-6 text-neutral-400 hover:text-white p-2 rounded-full hover:bg-neutral-800 transition-colors"
             onClick={(e) => {
               e.stopPropagation();
@@ -1265,22 +1504,22 @@ const App: React.FC = () => {
           >
             <X size={32} />
           </button>
-          <img 
-            src={displayImage} 
-            alt="Full Scale Interior Design" 
-            className="max-w-full max-h-full object-contain shadow-2xl" 
-            onClick={(e) => e.stopPropagation()} 
+          <img
+            src={displayImage}
+            alt="Full Scale Interior Design"
+            className="max-w-full max-h-full object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
           />
         </div>
       )}
 
       {/* Designer Guide Tips Modal */}
       {showTipsPopover && (
-        <div 
+        <div
           className="fixed inset-0 z-[1000] bg-black/80 flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in duration-200"
           onClick={() => setShowTipsPopover(false)}
         >
-          <div 
+          <div
             className="max-w-md w-full max-h-[85vh] flex flex-col bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl animate-in zoom-in-95 duration-200 text-neutral-200 select-text"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1297,7 +1536,7 @@ const App: React.FC = () => {
                   </h3>
                 </div>
               </div>
-              <button 
+              <button
                 onClick={() => setShowTipsPopover(false)}
                 className="p-1 text-neutral-400 hover:text-white hover:bg-neutral-805 rounded-lg transition-all text-xs w-6 h-6 flex items-center justify-center cursor-pointer"
               >
@@ -1326,7 +1565,7 @@ const App: React.FC = () => {
 
             {/* Footer */}
             <div className="p-4 border-t border-neutral-800 flex justify-end bg-neutral-950/40 rounded-b-2xl flex-shrink-0">
-              <button 
+              <button
                 onClick={() => setShowTipsPopover(false)}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg text-xs font-bold shadow-lg shadow-indigo-600/20 cursor-pointer transition-all"
               >
@@ -1339,8 +1578,8 @@ const App: React.FC = () => {
 
       {/* Sidebar Controls */}
       <aside className={`flex-shrink-0 bg-neutral-900/95 flex flex-col overflow-y-auto z-10 transition-all duration-300 ${
-        isSidebarCollapsed 
-          ? 'w-full lg:w-0 h-0 lg:h-full opacity-0 pointer-events-none border-b-0 lg:border-r-0 overflow-hidden' 
+        isSidebarCollapsed
+          ? 'w-full lg:w-0 h-0 lg:h-full opacity-0 pointer-events-none border-b-0 lg:border-r-0 overflow-hidden'
           : 'w-full lg:w-[380px] xl:w-[400px] h-[40%] lg:h-full border-b lg:border-b-0 lg:border-r border-neutral-800 opacity-100'
       }`}>
 	        <div className="p-6 border-b border-neutral-800 sticky top-0 bg-neutral-900/95 backdrop-blur-md z-10">
@@ -1354,7 +1593,7 @@ const App: React.FC = () => {
 	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${sidebarMode === 'manual' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'}`}
 	            >
 	              <SlidersHorizontal size={12} />
-	              直接設定
+	              需求資料
 	            </button>
 	            <button
 	              onClick={() => setSidebarMode('ai')}
@@ -1368,7 +1607,7 @@ const App: React.FC = () => {
                 <path d="M12 6V3.5"/>
                 <circle cx="12" cy="2.5" r="1" fill="currentColor" stroke="none"/>
               </svg>
-	              AI 引導
+	              AI 協助
 	            </button>
 	          </div>
 	        </div>
@@ -1456,10 +1695,11 @@ const App: React.FC = () => {
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
               已有圖片可直接開始
             </h2>
-            <ImageUpload 
-              label="匯入設計圖" 
-              description="有舊圖或參考圖時使用"
-              file={null} // Keep null so it acts as a permanent upload button
+	            <ImageUpload
+	              label="匯入設計圖"
+	              description="有舊圖或參考圖時使用"
+                  compact
+	              file={null} // Keep null so it acts as a permanent upload button
               onFileChange={handleImportDesign}
             />
           </div>
@@ -1472,11 +1712,11 @@ const App: React.FC = () => {
 	              <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
 	              1. 上傳現況
 	            </h2>
-	            <ImageUpload 
-	              label="平面圖或格局圖" 
+	            <ImageUpload
+	              label="平面圖或格局圖"
 	              description="有尺寸最好，沒有也可以先上傳"
-	              file={config.floorPlan} 
-	              onFileChange={handleFloorPlanFileChange} 
+	              file={config.floorPlan}
+	              onFileChange={handleFloorPlanFileChange}
 	            />
 	            <ImageUpload
 	              label="現場照片"
@@ -1496,11 +1736,11 @@ const App: React.FC = () => {
 	              <span className="w-1.5 h-1.5 rounded-full bg-neutral-400"></span>
 	              2. 選擇想看的方案方向
 	            </h2>
-            
+
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
 	                <label className="text-xs font-medium text-neutral-400">想先看哪個空間</label>
-                <select 
+                <select
                   className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-2 focus:ring-white/20 focus:border-white/50 outline-none transition-all"
                   value={config.roomType}
                   onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
@@ -1511,7 +1751,7 @@ const App: React.FC = () => {
 
               <div className="space-y-1.5">
 	                <label className="text-xs font-medium text-neutral-400">喜歡的風格</label>
-                <select 
+                <select
                   className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-2 focus:ring-white/20 focus:border-white/50 outline-none transition-all"
                   value={config.style}
                   onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
@@ -1576,7 +1816,7 @@ const App: React.FC = () => {
           </div>
 
 	          {/* Action Section - Inline & Focused (No longer a full width footer) */}
-	          <div className="pt-6 border-t border-neutral-800/80 flex flex-col items-center justify-center">
+	          <div className="sticky bottom-0 z-20 -mx-2 mt-6 border-t border-neutral-800/80 bg-neutral-900/95 px-2 pb-2 pt-4 backdrop-blur-md flex flex-col items-center justify-center">
 	            {error && (
 	              <div className="w-full mb-4 p-3 bg-red-950/40 border border-red-900/50 rounded-lg text-xs text-red-100">
 	                {error}
@@ -1596,7 +1836,7 @@ const App: React.FC = () => {
               ) : (
                 <>
                   <Sparkles size={15} className="flex-shrink-0" />
-                  依直接設定產生方案
+                  產生第一版方案
                 </>
               )}
             </button>
@@ -1607,10 +1847,10 @@ const App: React.FC = () => {
       {/* Main Workspace / Preview */}
       <main className="flex-1 bg-neutral-950 relative overflow-hidden flex flex-col">
         {/* Background Grid Pattern */}
-        <div className="absolute inset-0 opacity-[0.03]" 
-             style={{ 
-               backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', 
-               backgroundSize: '40px 40px' 
+        <div className="absolute inset-0 opacity-[0.03]"
+             style={{
+               backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
+               backgroundSize: '40px 40px'
              }}>
         </div>
 
@@ -1618,34 +1858,34 @@ const App: React.FC = () => {
         <div className="h-16 flex-shrink-0 border-b border-neutral-850 flex items-center justify-between px-6 bg-neutral-900/60 backdrop-blur-md z-15 relative gap-4">
             <div className="flex items-center gap-3 min-w-0">
                  <span className="text-sm font-semibold tracking-wider text-neutral-300 hidden md:inline flex-shrink-0">方案預覽</span>
-                 
+
                  {/* Collapse/Expand Sidebar Trigger Button */}
                  <button
                    onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                   className="p-1 px-2.5 rounded-lg border border-neutral-800 hover:border-neutral-700 bg-neutral-900 hover:bg-neutral-850 text-neutral-300 hover:text-white flex items-center gap-1.5 transition-all text-[11px] font-medium cursor-pointer"
+                   className="p-1.5 px-2.5 rounded-lg border border-neutral-800 hover:border-neutral-700 bg-neutral-900 hover:bg-neutral-850 text-neutral-300 hover:text-white flex items-center gap-1.5 transition-all text-xs font-medium cursor-pointer"
                    title={isSidebarCollapsed ? "展開左側面板" : "收合左側面板"}
                  >
                    <ChevronRight size={13} className={`transform transition-transform duration-300 ${isSidebarCollapsed ? '' : 'rotate-180'}`} />
                    <span>{isSidebarCollapsed ? "顯示左側資料" : "收合左側資料"}</span>
                  </button>
-                 
+
                  <div className="h-4 w-[1px] bg-neutral-800 hidden md:block"></div>
-                 
+
                  {/* 2D vs 3D Mode Tab Selector */}
                  <div className="flex items-center bg-neutral-950 p-1 rounded-full border border-neutral-800/80 shadow-inner scale-95 origin-left flex-shrink-0">
-                   <button 
+                   <button
                      onClick={() => setViewMode('2d')}
-                     className={`px-2.5 py-1 text-[11px] rounded-full font-bold select-none flex items-center gap-1.5 transition-all duration-300 ${viewMode === '2d' ? 'bg-white text-black shadow-md' : 'text-neutral-400 hover:text-white'}`}
+                     className={`px-2.5 py-1.5 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all duration-300 ${viewMode === '2d' ? 'bg-white text-black shadow-md' : 'text-neutral-400 hover:text-white'}`}
                    >
                      <Eye size={12} />
-                     看風格圖
+                     風格提案
                    </button>
-                   <button 
+                   <button
                      onClick={() => setViewMode('3d')}
-                     className={`px-2.5 py-1 text-[11px] rounded-full font-bold select-none flex items-center gap-1.5 transition-all duration-300 ${viewMode === '3d' ? 'bg-white text-black shadow-md' : 'text-neutral-400 hover:text-white'}`}
+                     className={`px-2.5 py-1.5 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all duration-300 ${viewMode === '3d' ? 'bg-white text-black shadow-md' : 'text-neutral-400 hover:text-white'}`}
                    >
                      <Box size={12} />
-                     3D 空間配置
+                     空間配置
                    </button>
                  </div>
 
@@ -1661,7 +1901,7 @@ const App: React.FC = () => {
                  {displayImage && (
                     <div className="flex items-center gap-2 min-w-0 xs:flex">
                         <span className="px-2 py-0.5 rounded-full bg-green-500/10 text-green-400 text-[10px] border border-green-500/20 flex items-center gap-1 flex-shrink-0">
-                            <CheckCircle2 size={10} /> 
+                            <CheckCircle2 size={10} />
                             <span className="hidden sm:inline">空間渲染完成</span>
                             <span className="sm:hidden">已完成</span>
                         </span>
@@ -1676,7 +1916,7 @@ const App: React.FC = () => {
 
             <div className="flex items-center gap-2 flex-shrink-0">
                 <span
-                    className={`hidden sm:inline-flex items-center gap-1.5 text-[9px] ${
+                    className={`hidden sm:inline-flex items-center gap-1.5 text-xs ${
                       projectSaveStatus === 'error' ? 'text-amber-400' : 'text-neutral-500'
                     }`}
                     title={projectSaveStatus === 'error' ? '瀏覽器無法使用本機專案儲存' : '需求、附件、格局與方案會保存在此瀏覽器'}
@@ -1694,7 +1934,9 @@ const App: React.FC = () => {
                         ? '儲存中'
                         : projectSaveStatus === 'error'
                           ? '無法自動儲存'
-                          : '已自動儲存'}
+                          : lastSavedAt
+                            ? `已儲存 ${lastSavedAt.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`
+                            : '已自動儲存'}
                 </span>
                 <Button
                     variant="outline"
@@ -1706,8 +1948,8 @@ const App: React.FC = () => {
                     API Key
                 </Button>
                 {displayImage && (
-	                    <Button 
-	                        variant="ghost" 
+	                    <Button
+	                        variant="ghost"
 	                        onClick={clearDesignHistory}
 	                        title="清除本次結果"
                         className="!py-1 !px-2.5"
@@ -1724,7 +1966,7 @@ const App: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
               <span className="text-[10px] font-bold tracking-[0.12em] text-neutral-400 uppercase flex items-center gap-1">
-                裝修規劃進度
+                居家規劃
               </span>
             </div>
 
@@ -1735,7 +1977,7 @@ const App: React.FC = () => {
                 className="flex items-center gap-1 bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-800/50 hover:border-indigo-700/80 px-2.5 py-1 rounded-full text-[10px] text-indigo-300 font-bold cursor-pointer transition-all leading-none shadow-md active:scale-95 select-none"
               >
                 <Lightbulb size={10} className="text-indigo-400" />
-                <span>下一步提醒</span>
+                <span>目前：{nextStepGuide.title}</span>
               </button>
             </div>
           </div>
@@ -1745,33 +1987,33 @@ const App: React.FC = () => {
             {([
               {
                 step: 1 as const,
-                title: "上傳現況",
+                title: "空間資料",
                 subtitle: "平面圖與照片",
                 active: activeWorkflowStep === 1,
                 done: !!config.floorPlan || config.realScenes.length > 0
               },
               {
                 step: 2 as const,
-                title: "整理需求",
+                title: "生活需求",
                 subtitle: "生活需求與預算",
                 active: activeWorkflowStep === 2,
-                done: activeWorkflowStep > 2 && (!!config.floorPlan || config.realScenes.length > 0)
+                done: hasBrief
               },
               {
                 step: 3 as const,
-                title: "看設計圖",
+                title: "設計方案",
                 subtitle: "風格與氛圍",
                 active: activeWorkflowStep === 3,
                 done: !!displayImage
               },
               {
                 step: 4 as const,
-                title: "3D 空間配置",
+                title: "配置確認",
                 subtitle: "家具大小與走道",
                 active: activeWorkflowStep === 4,
                 done: Boolean(
                   threeDSpaceSource === 'floor_plan'
-                    ? floorPlanLayout && (floorPlanLayout.rooms.length > 0 || showFloorPlanFurnishingPanel)
+                    ? floorPlanLayout && floorPlanLayout.scale.confidence === 'calibrated' && floorPlanLayout.rooms.length > 0 && floorPlanFurnishings.length > 0
                     : threeDSpaceSource === 'manual' && roomDimensions.width && roomDimensions.length && roomDimensions.height
                 )
               }
@@ -1782,17 +2024,21 @@ const App: React.FC = () => {
                     setActiveWorkflowStep(s.step);
                     if (s.step === 1 || s.step === 3) {
                       setViewMode('2d');
-                      if (s.step === 1) setSidebarMode('manual');
+                      if (s.step === 1) {
+                        setSidebarMode('manual');
+                        setIsSidebarCollapsed(false);
+                      }
                     } else if (s.step === 2) {
                       setViewMode('2d');
                       setSidebarMode('ai');
+                      setIsSidebarCollapsed(false);
                     } else if (s.step === 4) {
                       setViewMode('3d');
                     }
                   }}
                   className={`flex items-center gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-left transition-all duration-300 flex-shrink-0 cursor-pointer ${
-                    s.active 
-                      ? 'bg-neutral-850 border-neutral-600 text-white font-semibold shadow-md shadow-neutral-950/20' 
+                    s.active
+                      ? 'bg-neutral-850 border-neutral-600 text-white font-semibold shadow-md shadow-neutral-950/20'
                       : 'bg-neutral-900/30 border-transparent text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800/30'
                   }`}
                 >
@@ -1802,8 +2048,8 @@ const App: React.FC = () => {
                     <span className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-[9px] sm:text-[10px] rounded-full flex items-center justify-center select-none flex-shrink-0 ${s.active ? 'bg-indigo-500 text-white font-bold' : 'bg-neutral-855 text-neutral-500 border border-neutral-800'}`}>{s.step}</span>
                   )}
                   <div className="flex flex-col min-w-0">
-                    <span className="text-[10px] sm:text-[11px] leading-tight font-bold tracking-wide">{s.title}</span>
-                    <span className={`text-[8px] sm:text-[9px] text-neutral-500 font-medium leading-normal whitespace-nowrap ${isSidebarCollapsed ? 'hidden sm:block' : 'hidden xl:block'}`}>{s.subtitle}</span>
+                    <span className="text-xs leading-tight font-bold tracking-wide">{s.title}</span>
+                    <span className={`text-[10px] text-neutral-500 font-medium leading-normal whitespace-nowrap ${isSidebarCollapsed ? 'hidden sm:block' : 'hidden xl:block'}`}>{s.subtitle}</span>
                   </div>
                 </button>
                 {i < arr.length - 1 && (
@@ -1822,7 +2068,7 @@ const App: React.FC = () => {
                   <div className="h-full w-full flex items-center justify-center">
                     <div className="w-full max-w-xl rounded-2xl border border-neutral-800 bg-neutral-950/80 p-4 shadow-2xl shadow-black/30">
                       <div className="mb-4 text-center">
-                        <p className="text-sm font-bold text-white">建立 3D 空間配置</p>
+                        <p className="text-sm font-bold text-white">建立空間配置</p>
                         <p className="mt-1 text-xs text-neutral-500">選擇空間來源後再進入配置工具</p>
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1832,9 +2078,9 @@ const App: React.FC = () => {
                         >
                           <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
                             <Box size={16} strokeWidth={1.9} />
-                            <span className="text-sm font-bold">自由建立</span>
+                            <span className="text-sm font-bold">輸入尺寸建立房間</span>
                           </span>
-                          <span className="text-xs leading-relaxed text-neutral-500">直接進入目前的 3D 配置工具</span>
+                          <span className="text-xs leading-relaxed text-neutral-500">用長、寬、高快速建立規則房間</span>
                         </button>
                         <button
                           onClick={() => setThreeDSpaceSource('floor_plan')}
@@ -1842,9 +2088,9 @@ const App: React.FC = () => {
                         >
                           <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
                             <ScanLine size={16} strokeWidth={1.9} />
-                            <span className="text-sm font-bold">平面圖空屋</span>
+                            <span className="text-sm font-bold">從平面圖建立</span>
                           </span>
-                          <span className="text-xs leading-relaxed text-neutral-500">先建立牆、門窗與空屋格局</span>
+                          <span className="text-xs leading-relaxed text-neutral-500">校正牆、門窗與房間邊界後配置家具</span>
                         </button>
                       </div>
                     </div>
@@ -1911,6 +2157,7 @@ const App: React.FC = () => {
                               isAnalyzing={isAnalyzingFloorPlan}
                               isAIDetectingDoors={isAIDetectingDoors}
                               onCalibrateScale={handleCalibrateFloorPlanScale}
+                              onCalibrateByPixelDistance={handleCalibrateFloorPlanByPixelDistance}
                               onRemoveWall={handleRemoveFloorPlanWall}
                               onRemoveOpening={handleRemoveFloorPlanOpening}
                               onClearDetectedOpenings={handleClearDetectedFloorPlanOpenings}
@@ -1924,6 +2171,15 @@ const App: React.FC = () => {
                               onUpdateOpening={handleUpdateFloorPlanOpening}
                               onReanalyze={handleAnalyzeFloorPlanLayout}
                               onConfirmLayout={handleConfirmFloorPlanLayout}
+                              onSetLocked={handleSetFloorPlanLocked}
+                              onReviewWall={handleReviewFloorPlanWall}
+                              onReviewOpening={handleReviewFloorPlanOpening}
+                              onConfirmAllWalls={handleConfirmAllFloorPlanWalls}
+                              onConfirmAllOpenings={handleConfirmAllFloorPlanOpenings}
+                              onUndo={handleUndoFloorPlanLayout}
+                              onRedo={handleRedoFloorPlanLayout}
+                              canUndo={floorPlanHistoryRevision >= 0 && floorPlanUndoRef.current.length > 0}
+                              canRedo={floorPlanHistoryRevision >= 0 && floorPlanRedoRef.current.length > 0}
                             />
                           )
                         ) : (
@@ -1939,8 +2195,15 @@ const App: React.FC = () => {
                               <FloorPlanEmptyViewer
                                 layout={floorPlanLayout}
                                 furnishings={floorPlanFurnishings}
+                                furnitureTransforms={floorPlanFurnitureTransforms}
                                 style={config.style}
                                 targetRoomId={selectedFloorPlanRoomId}
+                                selectedFurnishing={selectedFloorPlanFurnitureKey}
+                                onSelectFurnishing={key => {
+                                  setSelectedFloorPlanFurnitureKey(key);
+                                  setShowFloorPlanFurnishingPanel(true);
+                                }}
+                                onFurnitureTransformChange={handleFloorPlanFurnitureTransformChange}
                               />
                             </Suspense>
                             {!showFloorPlanFurnishingPanel && floorPlanLayout.rooms.length === 0 && (
@@ -1969,12 +2232,23 @@ const App: React.FC = () => {
                                 openingCount={floorPlanLayout.openings.length}
                                 rooms={floorPlanLayout.rooms}
                                 selectedRoomId={selectedFloorPlanRoomId}
+                                furnitureTransforms={floorPlanFurnitureTransforms}
+                                placementWarnings={floorPlanPlacementWarnings}
+                                selectedFurnitureKey={selectedFloorPlanFurnitureKey}
+                                onFurnitureSelect={setSelectedFloorPlanFurnitureKey}
                                 onRoomChange={roomId => {
                                   setSelectedFloorPlanRoomId(roomId);
                                   setFloorPlanFurnishings([]);
+                                  setFloorPlanFurnitureTransforms({});
+                                  setSelectedFloorPlanFurnitureKey(null);
                                 }}
                                 onToggle={handleToggleFloorPlanFurnishing}
-                                onClear={() => setFloorPlanFurnishings([])}
+                                onTransformChange={handleFloorPlanFurnitureTransformChange}
+                                onClear={() => {
+                                  setFloorPlanFurnishings([]);
+                                  setFloorPlanFurnitureTransforms({});
+                                  setSelectedFloorPlanFurnitureKey(null);
+                                }}
                               />
                             )}
                           </div>
@@ -2079,7 +2353,7 @@ const App: React.FC = () => {
              </div>
           ) : displayImage ? (
              <div className="relative w-full h-full flex flex-col items-center justify-start animate-in fade-in zoom-in duration-500 min-h-0">
-                
+
                 {/* Refine bar — label removed, undo/redo inline with input */}
                 <div className="mb-2 w-full max-w-2xl animate-in slide-in-from-top-4 fade-in duration-700 flex flex-col gap-1.5 z-20 flex-shrink-0 px-2">
 
@@ -2228,17 +2502,17 @@ const App: React.FC = () => {
                                 </div>
                             </div>
                         )}
-                        
+
                         {/* Overlay Actions */}
                         <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button 
+                            <button
                                 onClick={() => setShowLightbox(true)}
                                 className="p-2 bg-black/60 hover:bg-black/80 text-white rounded-lg backdrop-blur-md transition-colors"
                                 title="Maximize (Full Screen)"
                             >
                                 <Maximize2 size={18} />
                             </button>
-                            <button 
+                            <button
                                 onClick={downloadImage}
                                 className="p-2 bg-white hover:bg-neutral-200 text-black rounded-lg shadow-lg transition-colors"
                                 title="Download Image"
@@ -2248,6 +2522,32 @@ const App: React.FC = () => {
                         </div>
 	                    </div>
 	                </div>
+
+                <div className="flex w-full max-w-5xl flex-shrink-0 flex-wrap items-center justify-center gap-2 px-1 md:px-1.5">
+                  <button
+                    type="button"
+                    onClick={() => document.querySelector<HTMLTextAreaElement>('textarea[placeholder^="想調整哪裡"]')?.focus()}
+                    className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200"
+                  >
+                    調整這個方案
+                  </button>
+                  {history.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCompareVersionIndex(compareVersionIndex === null ? Math.max(0, historyIndex - 1) : null)}
+                      className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-bold text-neutral-200 transition-colors hover:border-neutral-500 hover:text-white"
+                    >
+                      {compareVersionIndex === null ? '比較其他版本' : '結束版本比較'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('3d')}
+                    className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-bold text-indigo-200 transition-colors hover:border-indigo-400 hover:bg-indigo-500/20"
+                  >
+                    進入空間配置
+                  </button>
+                </div>
 
                 {currentVersion && (
                   <div className="w-full max-w-5xl px-1 md:px-1.5 pb-1 flex-shrink-0">
@@ -2378,17 +2678,17 @@ const App: React.FC = () => {
                         <div className="relative w-32 h-32 mx-auto flex items-center justify-center">
                             {/* Orbit wave 1 (Tech blueprint gradient ring) */}
                             <div className="absolute inset-0 rounded-full border border-dashed border-indigo-500/40 animate-[spin_15s_linear_infinite]" />
-                            
+
                             {/* Orbit wave 2 (Golden glowing pointer ring) */}
                             <div className="absolute -inset-1 rounded-full border-2 border-transparent border-t-amber-400/60 border-r-indigo-500/50 animate-[spin_4s_linear_infinite]" />
-                            
+
                             {/* Orbit wave 3 (Reverse dotted ring) */}
                             <div className="absolute inset-3 rounded-full border border-dotted border-purple-400/50 animate-[spin_10s_linear_infinite_reverse]" />
-                            
+
                             {/* Quantum background glow */}
                             <div className="absolute inset-6 rounded-full bg-indigo-600/20 blur-xl animate-pulse" />
                             <div className="absolute inset-2 rounded-full bg-purple-600/10 blur-2xl animate-pulse" />
-                            
+
                             {/* Holosculpt Glass Crystal sphere */}
                             <div className="absolute inset-6 rounded-full bg-neutral-950/80 border border-neutral-800/90 flex flex-col items-center justify-center shadow-[0_0_40px_rgba(99,102,241,0.25)] overflow-hidden group">
                                 {/* Aesthetic central paired design icons */}
@@ -2421,9 +2721,9 @@ const App: React.FC = () => {
                         <div className="w-20 h-20 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center mb-6 shadow-xl rotate-3">
                             <Armchair size={36} className="text-neutral-500" strokeWidth={1.5} />
                         </div>
-	                        <h3 className="text-xl font-medium text-neutral-300 mb-2">先完成左側 3 件事</h3>
+	                        <h3 className="text-xl font-medium text-neutral-200 mb-2">{emptyStateTitle}</h3>
 	                        <p className="text-sm leading-relaxed mb-6 text-neutral-400">
-	                            上傳現況、整理需求、選擇想看的空間後，就能產生第一版設計圖。
+	                            {emptyStateDescription}
 	                        </p>
                     </>
                  )}

@@ -976,6 +976,12 @@ ${JSON.stringify(wallHints)}
         rotation: isVertical ? Math.PI / 2 : 0,
         hostWallId: typeof d.host_wall_id === 'string' ? d.host_wall_id : undefined,
         confidence: d.confidence ?? 0.8,
+        reviewStatus: 'pending',
+        pixel: {
+          centerX: (xMinPx + xMaxPx) / 2,
+          centerY: (yMinPx + yMaxPx) / 2,
+          spanPx,
+        },
       };
     });
 };

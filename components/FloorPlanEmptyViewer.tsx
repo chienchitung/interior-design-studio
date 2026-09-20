@@ -1,13 +1,17 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { DesignStyle, EmptyRoomFurnishingKey, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall } from '../types';
+import { DesignStyle, EmptyRoomFurnishingKey, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
 
 interface FloorPlanEmptyViewerProps {
   layout: EmptySpaceLayout;
   furnishings?: EmptyRoomFurnishingKey[];
   style?: DesignStyle;
   targetRoomId?: string | null;
+  furnitureTransforms?: FloorPlanFurnitureTransforms;
+  selectedFurnishing?: EmptyRoomFurnishingKey | null;
+  onSelectFurnishing?: (key: EmptyRoomFurnishingKey) => void;
+  onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => void;
 }
 
 const WALL_HEIGHT_M = 2.6;
@@ -119,8 +123,9 @@ const addFurnitureToScene = (
   furnishings: EmptyRoomFurnishingKey[],
   style: DesignStyle,
   targetRoomId?: string | null,
+  transform?: FloorPlanFurnitureTransform,
 ) => {
-  if (furnishings.length === 0) return;
+  if (furnishings.length === 0) return null;
 
   const group = new THREE.Group();
   group.name = 'floor-plan-furnishings';
@@ -302,6 +307,21 @@ const addFurnitureToScene = (
       group.add(reed);
     });
   }
+
+  const bounds = new THREE.Box3().setFromObject(group);
+  if (!bounds.isEmpty()) {
+    const center = bounds.getCenter(new THREE.Vector3());
+    group.children.forEach(child => child.position.sub(center));
+    group.position.set(
+      center.x + (transform?.offsetXcm ?? 0) / 100,
+      center.y,
+      center.z + (transform?.offsetZcm ?? 0) / 100,
+    );
+    group.rotation.y = THREE.MathUtils.degToRad(transform?.rotationDeg ?? 0);
+    const itemScale = Math.max(0.6, Math.min(1.4, transform?.scale ?? 1));
+    group.scale.setScalar(itemScale);
+  }
+  return group;
 };
 
 export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
@@ -309,27 +329,139 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   furnishings = [],
   style = DesignStyle.MODERN,
   targetRoomId = null,
+  furnitureTransforms = {},
+  selectedFurnishing = null,
+  onSelectFurnishing,
+  onFurnitureTransformChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const furnitureGroupsRef = useRef<THREE.Group[]>([]);
+  const cameraRigRef = useRef<{ camera: THREE.PerspectiveCamera; controls: OrbitControls; maxDim: number } | null>(null);
+  const [cameraView, setCameraView] = useState<'perspective' | 'top' | 'front'>('perspective');
+  const cameraViewRef = useRef(cameraView);
+  const onSelectFurnishingRef = useRef(onSelectFurnishing);
+  const onFurnitureTransformChangeRef = useRef(onFurnitureTransformChange);
+  const furnitureTransformsRef = useRef(furnitureTransforms);
+  const selectionHelperRef = useRef<THREE.BoxHelper | null>(null);
+
+  useEffect(() => {
+    onSelectFurnishingRef.current = onSelectFurnishing;
+  }, [onSelectFurnishing]);
+
+  useEffect(() => {
+    onFurnitureTransformChangeRef.current = onFurnitureTransformChange;
+    furnitureTransformsRef.current = furnitureTransforms;
+  }, [furnitureTransforms, onFurnitureTransformChange]);
+
+  const applyCameraView = useCallback((view: 'perspective' | 'top' | 'front') => {
+    cameraViewRef.current = view;
+    setCameraView(view);
+    const rig = cameraRigRef.current;
+    if (!rig) return;
+    const { camera, controls, maxDim } = rig;
+    camera.up.set(0, 1, 0);
+    if (view === 'top') {
+      camera.up.set(0, 0, -1);
+      camera.position.set(0, Math.max(6, maxDim * 1.35), 0.01);
+      controls.target.set(0, 0, 0);
+    } else if (view === 'front') {
+      camera.position.set(0, Math.max(2.4, maxDim * 0.38), Math.max(5, maxDim * 1.15));
+      controls.target.set(0, WALL_HEIGHT_M * 0.42, 0);
+    } else {
+      camera.position.set(maxDim * 0.48, Math.max(5.2, maxDim * 0.9), maxDim * 0.68);
+      controls.target.set(0, WALL_HEIGHT_M * 0.18, 0);
+    }
+    camera.lookAt(controls.target);
+    controls.update();
+  }, []);
 
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
     const scene = new THREE.Scene();
+    sceneRef.current = scene;
     scene.background = new THREE.Color(0x050505);
 
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     mount.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI / 2.15;
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerStart: { x: number; y: number } | null = null;
+    let dragState: { key: EmptyRoomFurnishingKey; group: THREE.Group; startPoint: THREE.Vector3; startPosition: THREE.Vector3 } | null = null;
+    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const setPointer = (event: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+    };
+    const findFurnitureGroup = (event: PointerEvent) => {
+      setPointer(event);
+      const hit = raycaster.intersectObjects(furnitureGroupsRef.current, true)[0];
+      let object: THREE.Object3D | null = hit?.object ?? null;
+      while (object && !object.userData.furnishingKey) object = object.parent;
+      return object instanceof THREE.Group ? object : null;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      pointerStart = { x: event.clientX, y: event.clientY };
+      const group = findFurnitureGroup(event);
+      if (!group?.userData.furnishingKey) return;
+      const key = group.userData.furnishingKey as EmptyRoomFurnishingKey;
+      onSelectFurnishingRef.current?.(key);
+      if (cameraViewRef.current !== 'top' || !onFurnitureTransformChangeRef.current) return;
+      const startPoint = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return;
+      dragState = { key, group, startPoint, startPosition: group.position.clone() };
+      controls.enabled = false;
+      renderer.domElement.style.cursor = 'grabbing';
+      renderer.domElement.setPointerCapture(event.pointerId);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!dragState) return;
+      setPointer(event);
+      const currentPoint = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(floorPlane, currentPoint)) return;
+      dragState.group.position.set(
+        dragState.startPosition.x + currentPoint.x - dragState.startPoint.x,
+        dragState.startPosition.y,
+        dragState.startPosition.z + currentPoint.z - dragState.startPoint.z,
+      );
+      selectionHelperRef.current?.setFromObject(dragState.group);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (dragState) {
+        const deltaXcm = (dragState.group.position.x - dragState.startPosition.x) * 100;
+        const deltaZcm = (dragState.group.position.z - dragState.startPosition.z) * 100;
+        const previous = furnitureTransformsRef.current[dragState.key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+        if (Math.hypot(deltaXcm, deltaZcm) > 1) onFurnitureTransformChangeRef.current?.(dragState.key, {
+          ...previous,
+          offsetXcm: Math.round((previous.offsetXcm + deltaXcm) / 5) * 5,
+          offsetZcm: Math.round((previous.offsetZcm + deltaZcm) / 5) * 5,
+        });
+        dragState = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = '';
+        if (renderer.domElement.hasPointerCapture(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
+        return;
+      }
+      if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) return;
+      const group = findFurnitureGroup(event);
+      if (group?.userData.furnishingKey) onSelectFurnishingRef.current?.(group.userData.furnishingKey as EmptyRoomFurnishingKey);
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.55);
     scene.add(ambient);
@@ -504,11 +636,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       scene.add(threshold);
     };
 
-    const addWindowMarker = (placement: OpeningPlacement) => {
+    const addWindowMarker = (placement: OpeningPlacement, opening: EmptySpaceOpening) => {
       const frameDepth = placement.thicknessM + 0.045;
       const frameW = 0.045;
       const frameH = 1.0;
-      const centerY = 1.25;
+      const centerY = Math.max(0.5, Math.min(2.05, (opening.sillHeightCm ?? 75) / 100 + frameH / 2));
       const glassMat = new THREE.MeshStandardMaterial({
         color: 0x9dd7e8,
         roughness: 0.18,
@@ -549,7 +681,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const addOpeningFallbackMarker = (op: EmptySpaceOpening) => {
       const wallPlacement = findOpeningPlacement(op);
       if (wallPlacement) {
-        if (op.type === 'window') addWindowMarker(wallPlacement);
+        if (op.type === 'window') addWindowMarker(wallPlacement, op);
         else addOpeningThreshold(wallPlacement);
         return;
       }
@@ -570,7 +702,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         length: openingLen,
         thicknessM: 0.1,
       };
-      if (op.type === 'window') addWindowMarker(placement);
+      if (op.type === 'window') addWindowMarker(placement, op);
       else addOpeningThreshold(placement);
     };
 
@@ -637,12 +769,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       .filter(op => !renderedOpeningIds.has(op.id))
       .forEach(addOpeningFallbackMarker);
 
-    addFurnitureToScene(scene, layout, furnishings, style, targetRoomId);
-
     const maxDim = Math.max(widthM, depthM);
-    camera.position.set(maxDim * 0.48, Math.max(5.2, maxDim * 0.9), maxDim * 0.68);
-    controls.target.set(0, WALL_HEIGHT_M * 0.18, 0);
-    controls.update();
+    cameraRigRef.current = { camera, controls, maxDim };
+    applyCameraView(cameraViewRef.current);
 
     const resize = () => {
       const rect = mount.getBoundingClientRect();
@@ -669,6 +798,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
       controls.dispose();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      if (cameraRigRef.current?.camera === camera) cameraRigRef.current = null;
+      if (sceneRef.current === scene) sceneRef.current = null;
       renderer.dispose();
       scene.traverse(object => {
         if (object instanceof THREE.Mesh) {
@@ -679,11 +813,80 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
       mount.removeChild(renderer.domElement);
     };
-  }, [furnishings, layout, style, targetRoomId]);
+  }, [applyCameraView, layout]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+
+    const disposeGroup = (group: THREE.Group) => {
+      scene.remove(group);
+      group.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => material.dispose());
+      });
+    };
+
+    furnitureGroupsRef.current.forEach(disposeGroup);
+    furnitureGroupsRef.current = furnishings.flatMap(key => {
+      const group = addFurnitureToScene(scene, layout, [key], style, targetRoomId, furnitureTransforms[key]);
+      if (group) group.userData.furnishingKey = key;
+      return group ? [group] : [];
+    });
+
+    return () => {
+      furnitureGroupsRef.current.forEach(disposeGroup);
+      furnitureGroupsRef.current = [];
+    };
+  }, [furnishings, furnitureTransforms, layout, style, targetRoomId]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (selectionHelperRef.current) {
+      scene.remove(selectionHelperRef.current);
+      selectionHelperRef.current.geometry.dispose();
+      (selectionHelperRef.current.material as THREE.Material).dispose();
+      selectionHelperRef.current = null;
+    }
+    if (!selectedFurnishing) return;
+    const group = furnitureGroupsRef.current.find(item => item.userData.furnishingKey === selectedFurnishing);
+    if (!group) return;
+    const helper = new THREE.BoxHelper(group, 0x818cf8);
+    scene.add(helper);
+    selectionHelperRef.current = helper;
+    return () => {
+      scene.remove(helper);
+      helper.geometry.dispose();
+      (helper.material as THREE.Material).dispose();
+      if (selectionHelperRef.current === helper) selectionHelperRef.current = null;
+    };
+  }, [furnitureTransforms, furnishings, selectedFurnishing]);
 
   return (
     <div className="relative h-full w-full overflow-hidden rounded-xl border border-neutral-800 bg-black">
       <div ref={mountRef} className="h-full w-full" />
+      {cameraView === 'top' && furnishings.length > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full border border-indigo-500/30 bg-neutral-950/85 px-3 py-1.5 text-xs font-bold text-indigo-100 shadow-lg backdrop-blur-md">
+          點選家具後可直接拖曳位置
+        </div>
+      )}
+      <div className="absolute bottom-4 left-4 z-10 flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md">
+        {([
+          { key: 'perspective' as const, label: '3D 透視' },
+          { key: 'top' as const, label: '俯視配置' },
+          { key: 'front' as const, label: '正面高度' },
+        ]).map(view => (
+          <button
+            type="button"
+            key={view.key}
+            onClick={() => applyCameraView(view.key)}
+            className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${cameraView === view.key ? 'bg-white text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
+          >{view.label}</button>
+        ))}
+      </div>
       <div className="pointer-events-none absolute left-4 top-4 rounded-lg border border-neutral-800 bg-neutral-950/80 px-3 py-2 text-xs text-neutral-300 shadow-xl shadow-black/30 backdrop-blur-md">
         <p className="font-bold text-white">空屋格局預覽</p>
         <p className="mt-1 text-[11px] text-neutral-500">

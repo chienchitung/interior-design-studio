@@ -3,6 +3,7 @@ import {
   DesignStyle,
   DesignVersionRecord,
   EmptyRoomFurnishingKey,
+  FloorPlanFurnitureTransforms,
   EmptySpaceLayout,
   ProjectBrief,
   RoomType,
@@ -42,6 +43,7 @@ export type ProjectSnapshot = {
   lightingTime: 'morning' | 'afternoon' | 'evening';
   floorPlanLayout: EmptySpaceLayout | null;
   floorPlanFurnishings: EmptyRoomFurnishingKey[];
+  floorPlanFurnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
 };
 
@@ -54,6 +56,7 @@ export type ProjectSnapshotInput = {
   lightingTime: 'morning' | 'afternoon' | 'evening';
   floorPlanLayout: EmptySpaceLayout | null;
   floorPlanFurnishings: EmptyRoomFurnishingKey[];
+  floorPlanFurnitureTransforms: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
 };
 
@@ -135,6 +138,7 @@ export const saveProjectSnapshot = async (input: ProjectSnapshotInput): Promise<
     lightingTime: input.lightingTime,
     floorPlanLayout: input.floorPlanLayout,
     floorPlanFurnishings: input.floorPlanFurnishings,
+    floorPlanFurnitureTransforms: input.floorPlanFurnitureTransforms,
     selectedFloorPlanRoomId: input.selectedFloorPlanRoomId,
   };
   await runStoreRequest('readwrite', store => store.put(snapshot, ACTIVE_PROJECT_KEY));
@@ -168,6 +172,7 @@ export const loadProjectSnapshot = async (): Promise<RestoredProject | null> => 
     lightingTime: snapshot.lightingTime,
     floorPlanLayout: snapshot.floorPlanLayout,
     floorPlanFurnishings: snapshot.floorPlanFurnishings,
+    floorPlanFurnitureTransforms: snapshot.floorPlanFurnitureTransforms ?? {},
     selectedFloorPlanRoomId: snapshot.selectedFloorPlanRoomId ?? null,
   };
 };

@@ -109,6 +109,7 @@ export interface EmptySpaceWall {
   thicknessCm: number;
   controlPoints?: { x: number; y: number }[];  // cm-space intermediate points for bent/curved walls
   confidence?: number;
+  reviewStatus?: 'pending' | 'confirmed';
   pixel?: {
     x1: number;
     y1: number;
@@ -128,6 +129,15 @@ export interface EmptySpaceOpening {
   rotation: number;
   hostWallId?: string;
   confidence?: number;
+  reviewStatus?: 'pending' | 'confirmed';
+  openingStyle?: 'swing' | 'sliding' | 'open';
+  swingDirection?: 'left' | 'right' | 'unknown';
+  sillHeightCm?: number;
+  pixel?: {
+    centerX: number;
+    centerY: number;
+    spanPx: number;
+  };
 }
 
 export interface EmptySpaceRoom {
@@ -151,6 +161,8 @@ export interface EmptySpaceLayout {
   source: 'floor_plan';
   imageName: string;
   generatedAt: number;
+  locked?: boolean;
+  lockedAt?: number;
   scale: {
     cmPerPixel: number;
     confidence: 'estimated' | 'calibrated';
@@ -204,3 +216,12 @@ export type EmptyRoomFurnishingKey =
   | 'mirror'
   | 'vase'
   | 'diffuser';
+
+export interface FloorPlanFurnitureTransform {
+  offsetXcm: number;
+  offsetZcm: number;
+  rotationDeg: number;
+  scale: number;
+}
+
+export type FloorPlanFurnitureTransforms = Partial<Record<EmptyRoomFurnishingKey, FloorPlanFurnitureTransform>>;

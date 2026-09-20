@@ -157,8 +157,8 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="text-[10px] font-medium text-neutral-300 truncate">{label}</p>
-                  <p className="text-[9px] text-emerald-400">
+                  <p className="text-xs font-medium text-neutral-300 truncate">{label}</p>
+                  <p className="text-[11px] text-emerald-400">
                     {multiple ? `${files?.length ?? 0} 張` : '已上傳'}
                   </p>
                 </div>
@@ -169,8 +169,8 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
                   <Upload size={13} className="text-neutral-500" />
                 </div>
                 <div>
-                  <p className="text-[10px] font-medium text-neutral-400">{label}</p>
-                  <p className="text-[9px] text-neutral-600">{description || '點擊上傳'}</p>
+                  <p className="text-xs font-medium text-neutral-400">{label}</p>
+                  <p className="text-[11px] text-neutral-600">{description || '點擊上傳'}</p>
                 </div>
               </>
             )}
@@ -191,7 +191,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
             </button>
           )}
         </div>
-        {validationError && <p role="alert" className="mt-1 text-[9px] text-amber-400">{validationError}</p>}
+        {validationError && <p role="alert" className="mt-1 text-xs text-amber-400">{validationError}</p>}
       </div>
     );
   }

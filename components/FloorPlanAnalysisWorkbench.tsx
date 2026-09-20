@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine } from 'lucide-react';
+import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine, CheckCircle2, SlidersHorizontal, LockKeyhole, UnlockKeyhole, ListFilter, BadgeCheck, Undo2, Redo2, Maximize2 } from 'lucide-react';
 import { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceRoom, EmptySpaceWall, RoomType, ROOM_TYPE_LABELS } from '../types';
 
 type FilterMode = null | 'walls' | 'openings';
@@ -20,6 +20,8 @@ type OpeningDrag = {
 } | null;
 type WallDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
 type RoomDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
+type GuideStep = 'scale' | 'room' | 'walls' | 'openings' | 'review';
+type PendingReviewItem = { type: 'wall' | 'opening'; id: string; label: string };
 
 interface FloorPlanAnalysisWorkbenchProps {
   floorPlan: File;
@@ -27,6 +29,7 @@ interface FloorPlanAnalysisWorkbenchProps {
   isAnalyzing: boolean;
   isAIDetectingDoors?: boolean;
   onCalibrateScale: (wallId: string, actualLengthCm: number) => void;
+  onCalibrateByPixelDistance?: (pixelDistance: number, actualLengthCm: number) => void;
   onRemoveWall: (wallId: string) => void;
   onRemoveOpening?: (openingId: string) => void;
   onClearDetectedOpenings?: () => void;
@@ -37,12 +40,55 @@ interface FloorPlanAnalysisWorkbenchProps {
   defaultRoomType?: RoomType;
   onAIDetectOpenings?: () => Promise<void>;
   onUpdateWall?: (wallId: string, pixel: PixelState) => void;
-  onUpdateOpening?: (openingId: string, updates: { x: number; y: number; hostWallId?: string; rotation: number }) => void;
+  onUpdateOpening?: (openingId: string, updates: Partial<Pick<EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'sillHeightCm'>>) => void;
   onReanalyze: () => void;
   onConfirmLayout?: () => void;
+  onSetLocked?: (locked: boolean) => void;
+  onReviewWall?: (wallId: string) => void;
+  onReviewOpening?: (openingId: string) => void;
+  onConfirmAllWalls?: () => void;
+  onConfirmAllOpenings?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 const getWallLengthCm = (wall: EmptySpaceWall) => Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1);
+
+const clusterCoordinates = (values: number[], tolerance = 28) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const clusters: number[][] = [];
+  sorted.forEach(value => {
+    const cluster = clusters[clusters.length - 1];
+    if (!cluster || Math.abs(value - cluster.reduce((sum, item) => sum + item, 0) / cluster.length) > tolerance) clusters.push([value]);
+    else cluster.push(value);
+  });
+  return clusters.map(cluster => cluster.reduce((sum, value) => sum + value, 0) / cluster.length);
+};
+
+const getBoundaryCoverage = (walls: EmptySpaceWall[], orientation: 'horizontal' | 'vertical', coordinate: number, start: number, end: number) => {
+  const intervals = walls.flatMap(wall => {
+    const horizontal = Math.abs(wall.x2 - wall.x1) >= Math.abs(wall.y2 - wall.y1);
+    if ((orientation === 'horizontal') !== horizontal) return [];
+    const wallCoordinate = horizontal ? (wall.y1 + wall.y2) / 2 : (wall.x1 + wall.x2) / 2;
+    if (Math.abs(wallCoordinate - coordinate) > 35) return [];
+    const wallStart = horizontal ? Math.min(wall.x1, wall.x2) : Math.min(wall.y1, wall.y2);
+    const wallEnd = horizontal ? Math.max(wall.x1, wall.x2) : Math.max(wall.y1, wall.y2);
+    const clippedStart = Math.max(start, wallStart);
+    const clippedEnd = Math.min(end, wallEnd);
+    return clippedEnd > clippedStart ? [[clippedStart, clippedEnd] as [number, number]] : [];
+  }).sort((a, b) => a[0] - b[0]);
+  if (intervals.length === 0) return 0;
+  let covered = 0;
+  let [currentStart, currentEnd] = intervals[0];
+  intervals.slice(1).forEach(([nextStart, nextEnd]) => {
+    if (nextStart <= currentEnd + 20) currentEnd = Math.max(currentEnd, nextEnd);
+    else { covered += currentEnd - currentStart; currentStart = nextStart; currentEnd = nextEnd; }
+  });
+  covered += currentEnd - currentStart;
+  return covered / Math.max(1, end - start);
+};
 
 export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProps> = ({
   floorPlan,
@@ -50,6 +96,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   isAnalyzing,
   isAIDetectingDoors,
   onCalibrateScale,
+  onCalibrateByPixelDistance,
   onRemoveWall,
   onRemoveOpening,
   onClearDetectedOpenings,
@@ -63,6 +110,15 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   onUpdateOpening,
   onReanalyze,
   onConfirmLayout,
+  onSetLocked,
+  onReviewWall,
+  onReviewOpening,
+  onConfirmAllWalls,
+  onConfirmAllOpenings,
+  onUndo,
+  onRedo,
+  canUndo = false,
+  canRedo = false,
 }) => {
   const [imageUrl, setImageUrl] = useState('');
   const [selectedWallId, setSelectedWallId] = useState(layout.walls[0]?.id ?? '');
@@ -91,6 +147,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const [pendingPx, setPendingPx] = useState<{ x: number; y: number } | null>(null);
   const [pendingWidth, setPendingWidth] = useState('90');
   const [pendingOrientation, setPendingOrientation] = useState<'H' | 'V'>('H');
+  const [pendingOpeningType, setPendingOpeningType] = useState<'door' | 'window'>('door');
 
   // Draw-a-new-wall mode: mousedown-drag-mouseup on the canvas, auto-snapped to the
   // dominant axis so a manually added wall stays orthogonal like the rest of the plan.
@@ -98,10 +155,21 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const wallDrawRef = useRef<WallDrawState>(null);
   const [wallDrawPreview, setWallDrawPreview] = useState<WallDrawState>(null);
   const [roomDrawMode, setRoomDrawMode] = useState(false);
+  const [roomDrawShape, setRoomDrawShape] = useState<'rectangle' | 'polygon'>('rectangle');
   const roomDrawRef = useRef<RoomDrawState>(null);
   const [roomDrawPreview, setRoomDrawPreview] = useState<RoomDrawState>(null);
+  const [roomPolygonPoints, setRoomPolygonPoints] = useState<Array<{ x: number; y: number }>>([]);
   const [roomDraftType, setRoomDraftType] = useState<RoomType>(defaultRoomType);
   const [roomDraftName, setRoomDraftName] = useState(ROOM_TYPE_LABELS[defaultRoomType].split(' ')[0]);
+  const [selectedRoomSuggestionIndex, setSelectedRoomSuggestionIndex] = useState<number | null>(null);
+  const [guideStep, setGuideStep] = useState<GuideStep>(() =>
+    layout.scale.confidence !== 'calibrated' ? 'scale' : layout.rooms.length === 0 ? 'room' : 'walls'
+  );
+  const [showAdvancedTools, setShowAdvancedTools] = useState(false);
+  const [showPendingOnly, setShowPendingOnly] = useState(false);
+  const [calibrationPointMode, setCalibrationPointMode] = useState(false);
+  const [calibrationPoints, setCalibrationPoints] = useState<Array<{ x: number; y: number }>>([]);
+  const [autoFocusSelection, setAutoFocusSelection] = useState(false);
 
   useEffect(() => {
     const url = URL.createObjectURL(floorPlan);
@@ -116,17 +184,30 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   }, [layout.walls, selectedWallId]);
 
   useEffect(() => {
+    if (guideStep === 'scale' && layout.scale.confidence === 'calibrated') setGuideStep('room');
+    if (guideStep === 'room' && layout.rooms.length > 0) setGuideStep('walls');
+  }, [guideStep, layout.rooms.length, layout.scale.confidence]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingField = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT';
+      if (!isEditingField && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) onRedo?.();
+        else onUndo?.();
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (pendingPx) { setPendingPx(null); return; }
       if (addMode) { setAddMode(false); return; }
       if (addWallMode) { setAddWallMode(false); return; }
-      if (roomDrawMode) { setRoomDrawMode(false); return; }
+      if (roomDrawMode) { setRoomDrawMode(false); setRoomPolygonPoints([]); return; }
       if (filterMode) setFilterMode(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addMode, addWallMode, roomDrawMode, pendingPx, filterMode]);
+  }, [addMode, addWallMode, roomDrawMode, pendingPx, filterMode, onRedo, onUndo]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -147,15 +228,180 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const selectedWallLength = selectedWall ? getWallLengthCm(selectedWall) : 0;
   const actualLength = Number(knownLengthCm);
   const canCalibrate = Boolean(selectedWall && Number.isFinite(actualLength) && actualLength > 0);
+  const calibrationPixelDistance = calibrationPoints.length === 2
+    ? Math.hypot(calibrationPoints[1].x - calibrationPoints[0].x, calibrationPoints[1].y - calibrationPoints[0].y)
+    : 0;
+  const canCalibratePoints = Boolean(onCalibrateByPixelDistance && calibrationPixelDistance > 2 && Number.isFinite(actualLength) && actualLength > 0);
   const drawingWidth = Math.max(1, layout.sourceImage.widthPx);
   const drawingHeight = Math.max(1, layout.sourceImage.heightPx);
+  const roomSuggestions = useMemo(() => {
+    const axisWalls = layout.walls.filter(wall => {
+      const dx = Math.abs(wall.x2 - wall.x1);
+      const dy = Math.abs(wall.y2 - wall.y1);
+      return Math.max(dx, dy) >= 120 && Math.min(dx, dy) <= Math.max(dx, dy) * 0.18;
+    });
+    const xCoordinates = clusterCoordinates(axisWalls.flatMap(wall => [wall.x1, wall.x2]));
+    const yCoordinates = clusterCoordinates(axisWalls.flatMap(wall => [wall.y1, wall.y2]));
+    const suggestions: Array<{ polygon: Array<{ x: number; y: number }>; areaSqM: number }> = [];
+    for (let xi = 0; xi < xCoordinates.length - 1; xi += 1) {
+      for (let xj = xi + 1; xj < Math.min(xCoordinates.length, xi + 6); xj += 1) {
+        for (let yi = 0; yi < yCoordinates.length - 1; yi += 1) {
+          for (let yj = yi + 1; yj < Math.min(yCoordinates.length, yi + 6); yj += 1) {
+        const minX = xCoordinates[xi], maxX = xCoordinates[xj];
+        const minY = yCoordinates[yi], maxY = yCoordinates[yj];
+        const width = maxX - minX, height = maxY - minY;
+        const areaSqM = width * height / 10000;
+        if (width < 150 || height < 150 || areaSqM < 3 || areaSqM > 80) continue;
+        const coverage = [
+          getBoundaryCoverage(axisWalls, 'horizontal', minY, minX, maxX),
+          getBoundaryCoverage(axisWalls, 'horizontal', maxY, minX, maxX),
+          getBoundaryCoverage(axisWalls, 'vertical', minX, minY, maxY),
+          getBoundaryCoverage(axisWalls, 'vertical', maxX, minY, maxY),
+        ];
+        if (coverage.every(value => value >= 0.48)) suggestions.push({
+          polygon: [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }],
+          areaSqM,
+        });
+          }
+        }
+      }
+    }
+    const uniqueSuggestions = [...new Map(suggestions.map(suggestion => {
+      const signature = suggestion.polygon.map(point => `${Math.round(point.x / 10)}:${Math.round(point.y / 10)}`).join('|');
+      return [signature, suggestion] as const;
+    })).values()];
+    return uniqueSuggestions.sort((a, b) => a.areaSqM - b.areaSqM).slice(0, 6);
+  }, [layout.walls]);
+  const isLocked = Boolean(layout.locked);
+  const getWallReviewStatus = (wall: EmptySpaceWall) => wall.reviewStatus ?? (wall.confidence === 1 ? 'confirmed' : 'pending');
+  const getOpeningReviewStatus = (opening: EmptySpaceOpening) => opening.reviewStatus ?? (opening.confidence === 1 ? 'confirmed' : 'pending');
+  const pendingWallCount = layout.walls.filter(wall => getWallReviewStatus(wall) === 'pending').length;
+  const pendingOpeningCount = layout.openings.filter(opening => getOpeningReviewStatus(opening) === 'pending').length;
+  const totalPendingCount = pendingWallCount + pendingOpeningCount;
+  const pendingReviewItems = useMemo<PendingReviewItem[]>(() => [
+    ...layout.walls
+      .filter(wall => getWallReviewStatus(wall) === 'pending')
+      .map((wall, index) => ({ type: 'wall' as const, id: wall.id, label: `牆線 ${index + 1}` })),
+    ...layout.openings
+      .filter(opening => getOpeningReviewStatus(opening) === 'pending')
+      .map((opening, index) => ({ type: 'opening' as const, id: opening.id, label: `${opening.type === 'door' ? '門口' : '窗戶'} ${index + 1}` })),
+  ], [layout.openings, layout.walls]);
+  const activePendingIndex = pendingReviewItems.findIndex(item =>
+    (item.type === 'wall' && item.id === selectedWallId)
+    || (item.type === 'opening' && item.id === selectedOpeningId),
+  );
+  const activePendingItem = activePendingIndex >= 0 ? pendingReviewItems[activePendingIndex] : null;
+
+  const selectPendingItem = (item: PendingReviewItem) => {
+    setAutoFocusSelection(true);
+    setShowPendingOnly(true);
+    setFilterMode(item.type === 'wall' ? 'walls' : 'openings');
+    setGuideStep(item.type === 'wall' ? 'walls' : 'openings');
+    if (item.type === 'wall') {
+      setSelectedWallId(item.id);
+      setSelectedOpeningId('');
+    } else {
+      setSelectedOpeningId(item.id);
+      setSelectedWallId('');
+    }
+  };
+
+  const startSequentialReview = () => {
+    const target = activePendingItem ?? pendingReviewItems[0];
+    if (target) selectPendingItem(target);
+  };
+
+  const movePendingSelection = (offset: number) => {
+    if (pendingReviewItems.length === 0) return;
+    const current = activePendingIndex >= 0 ? activePendingIndex : 0;
+    const targetIndex = Math.max(0, Math.min(pendingReviewItems.length - 1, current + offset));
+    selectPendingItem(pendingReviewItems[targetIndex]);
+  };
+
+  const advanceAfterReview = (type: PendingReviewItem['type'], id: string) => {
+    const current = pendingReviewItems.findIndex(item => item.type === type && item.id === id);
+    const remaining = pendingReviewItems.filter(item => !(item.type === type && item.id === id));
+    const next = remaining[Math.min(Math.max(0, current), Math.max(0, remaining.length - 1))];
+    if (next) selectPendingItem(next);
+    else {
+      setSelectedWallId('');
+      setSelectedOpeningId('');
+      setFilterMode(null);
+      setShowPendingOnly(false);
+      setGuideStep('review');
+    }
+  };
+
+  const handleIssueSelection = (issue: EmptySpaceLayout['issues'][number]) => {
+    if (issue.targetType === 'wall' && issue.targetId) {
+      setGuideStep('walls');
+      setSelectedWallId(issue.targetId);
+      setSelectedOpeningId('');
+      return;
+    }
+    if (issue.targetType === 'opening' && issue.targetId) {
+      setGuideStep('openings');
+      setSelectedOpeningId(issue.targetId);
+      setSelectedWallId('');
+      return;
+    }
+    if (issue.targetType === 'scale') setGuideStep('scale');
+    if (issue.targetType === 'room') setGuideStep('room');
+  };
+
+  const visibleIssues = layout.issues.filter(issue => {
+    if (guideStep === 'scale') return issue.targetType === 'scale' || issue.targetType === 'model';
+    if (guideStep === 'room') return issue.targetType === 'room';
+    if (guideStep === 'walls') return issue.targetType === 'wall' || issue.targetType === 'model';
+    if (guideStep === 'openings') return issue.targetType === 'opening';
+    return false;
+  });
+  const completionBlockers = [
+    layout.scale.confidence !== 'calibrated' ? '比例尚未校正' : null,
+    layout.rooms.length === 0 ? '尚未確認房間範圍' : null,
+    totalPendingCount > 0 ? `還有 ${totalPendingCount} 項牆線或門窗待確認` : null,
+    layout.issues.some(issue => issue.severity === 'error') ? '仍有解析錯誤需要處理' : null,
+  ].filter((item): item is string => Boolean(item));
+  const canLockLayout = completionBlockers.length === 0;
+
+  const focusedViewBox = useMemo(() => {
+    if (!autoFocusSelection) return `0 0 ${drawingWidth} ${drawingHeight}`;
+    let minX = 0, minY = 0, maxX = drawingWidth, maxY = drawingHeight;
+    if (selectedWall?.pixel) {
+      const points = [
+        { x: selectedWall.pixel.x1, y: selectedWall.pixel.y1 },
+        { x: selectedWall.pixel.x2, y: selectedWall.pixel.y2 },
+        ...(selectedWall.pixel.controlPoints ?? []),
+      ];
+      minX = Math.min(...points.map(point => point.x));
+      minY = Math.min(...points.map(point => point.y));
+      maxX = Math.max(...points.map(point => point.x));
+      maxY = Math.max(...points.map(point => point.y));
+    } else if (selectedOpening) {
+      const { drawingBoundsPx } = layout.sourceImage;
+      const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2 + selectedOpening.x / layout.scale.cmPerPixel;
+      const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2 + selectedOpening.y / layout.scale.cmPerPixel;
+      const half = Math.max(50, selectedOpening.widthCm / layout.scale.cmPerPixel);
+      minX = cx - half; minY = cy - half; maxX = cx + half; maxY = cy + half;
+    } else {
+      return `0 0 ${drawingWidth} ${drawingHeight}`;
+    }
+    const contentWidth = Math.max(80, maxX - minX);
+    const contentHeight = Math.max(80, maxY - minY);
+    const pad = Math.max(45, Math.max(contentWidth, contentHeight) * 0.55);
+    const x = Math.max(0, minX - pad);
+    const y = Math.max(0, minY - pad);
+    const width = Math.min(drawingWidth - x, contentWidth + pad * 2);
+    const height = Math.min(drawingHeight - y, contentHeight + pad * 2);
+    return `${x} ${y} ${Math.max(1, width)} ${Math.max(1, height)}`;
+  }, [autoFocusSelection, drawingHeight, drawingWidth, layout.scale.cmPerPixel, layout.sourceImage, selectedOpening, selectedWall]);
 
   const openingPixels = useMemo(() => {
     const { drawingBoundsPx } = layout.sourceImage;
     const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
     const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
     const cpp = layout.scale.cmPerPixel;
-    return layout.openings.map(op => {
+    return layout.openings.filter(op => !showPendingOnly || getOpeningReviewStatus(op) === 'pending').map(op => {
       const px = cx + op.x / cpp;
       const py = cy + op.y / cpp;
       const hw = (op.widthCm / 2) / cpp;
@@ -168,22 +414,27 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         hitW: Math.max(16, hw * 2 + 8),
       };
     });
-  }, [layout.openings, layout.sourceImage, layout.scale.cmPerPixel]);
+  }, [layout.openings, layout.sourceImage, layout.scale.cmPerPixel, showPendingOnly]);
 
   // Wall visual: one colour (cyan) for all walls; yellow when selected; dim when in opening mode
   const getWallStyle = (wall: EmptySpaceWall) => {
     const selected = wall.id === selectedWallId;
+    const pending = getWallReviewStatus(wall) === 'pending';
     const baseSw = Math.max(3, Math.min(12, wall.pixel?.thicknessPx ?? 4));
     if (selected) return { stroke: '#facc15', opacity: 0.97, sw: baseSw + 1 };
     if (filterMode === 'openings') return { stroke: '#22d3ee', opacity: 0.18, sw: baseSw };
+    if (pending) return { stroke: '#fb923c', opacity: 0.9, sw: baseSw };
     return { stroke: '#22d3ee', opacity: filterMode === 'walls' ? 0.92 : 0.65, sw: baseSw };
   };
 
   // Opening visual: green when normal; orange when selected; dim in wall mode
   const getOpeningStyle = (opId: string) => {
     const selected = opId === selectedOpeningId;
+    const opening = layout.openings.find(item => item.id === opId);
+    const pending = opening ? getOpeningReviewStatus(opening) === 'pending' : false;
     if (selected) return { color: '#f97316', opacity: 1.0, dashed: false };
     if (filterMode === 'walls') return { color: '#4ade80', opacity: 0.18, dashed: true };
+    if (pending) return { color: '#fb923c', opacity: 0.95, dashed: true };
     return { color: '#4ade80', opacity: filterMode === 'openings' ? 1.0 : 0.82, dashed: true };
   };
 
@@ -310,6 +561,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   // it exactly where they want. We only use proximity to a wall, after the drop, to refresh
   // hostWallId/rotation so the 3D cutout still integrates into the correct wall.
   const startOpeningDrag = (e: React.MouseEvent, opening: { id: string; cx: number; cy: number }) => {
+    if (isLocked) return;
     e.stopPropagation(); e.preventDefault();
     const drag: OpeningDrag = { openingId: opening.id, startClientX: e.clientX, startClientY: e.clientY, origCx: opening.cx, origCy: opening.cy };
     openingDragRef.current = drag;
@@ -389,7 +641,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   // Grabbing the wall body itself (not just its endpoints) moves the whole wall in parallel.
   // Falls back to plain select if there's no pixel data / no update handler to drag with.
   const handleWallMouseDown = (e: React.MouseEvent, wall: EmptySpaceWall) => {
-    if (addMode || addWallMode || roomDrawMode) return;
+    if (isLocked || addMode || addWallMode || roomDrawMode) return;
     e.stopPropagation();
     if (!wall.pixel || !onUpdateWall) {
       setSelectedWallId(wall.id);
@@ -402,7 +654,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   // Draw a brand-new wall from scratch: mousedown sets the start point, drag defines the end
   // point (auto-snapped to horizontal/vertical), mouseup commits it via onAddWall.
   const handleWallDrawMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (roomDrawMode) {
+    if (isLocked || calibrationPointMode) return;
+    if (roomDrawMode && roomDrawShape === 'rectangle') {
       const svg = e.currentTarget;
       const ctm = svg.getScreenCTM();
       if (!ctm) return;
@@ -455,6 +708,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       document.addEventListener('mouseup', onUp);
       return;
     }
+    if (roomDrawMode) return;
     if (!addWallMode) return;
     const svg = e.currentTarget;
     const ctm = svg.getScreenCTM();
@@ -619,6 +873,27 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   }, [pendingPx, pendingOrientation, layout.walls]);
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (isLocked) return;
+    if (calibrationPointMode) {
+      const svg = e.currentTarget;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return;
+      const point = svg.createSVGPoint();
+      point.x = e.clientX; point.y = e.clientY;
+      const svgPoint = point.matrixTransform(ctm.inverse());
+      setCalibrationPoints(previous => previous.length >= 2 ? [{ x: svgPoint.x, y: svgPoint.y }] : [...previous, { x: svgPoint.x, y: svgPoint.y }]);
+      return;
+    }
+    if (roomDrawMode && roomDrawShape === 'polygon') {
+      const svg = e.currentTarget;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return;
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      const svgPt = pt.matrixTransform(ctm.inverse());
+      setRoomPolygonPoints(prev => [...prev, { x: svgPt.x, y: svgPt.y }]);
+      return;
+    }
     if (!addMode || roomDrawMode || dragState) return;
     const svg = e.currentTarget;
     const ctm = svg.getScreenCTM();
@@ -632,6 +907,42 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     setSelectedOpeningId('');
   };
 
+  const commitPolygonRoom = () => {
+    if (!onAddRoom || roomPolygonPoints.length < 3) return;
+    const { drawingBoundsPx } = layout.sourceImage;
+    const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+    const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+    const cpp = layout.scale.cmPerPixel;
+    const polygon = roomPolygonPoints.map(point => ({ x: (point.x - cx) * cpp, y: (point.y - cy) * cpp }));
+    const areaCm2 = Math.abs(polygon.reduce((sum, point, index) => {
+      const next = polygon[(index + 1) % polygon.length];
+      return sum + point.x * next.y - next.x * point.y;
+    }, 0)) / 2;
+    if (areaCm2 < 10000) return;
+    onAddRoom({
+      name: roomDraftName.trim() || ROOM_TYPE_LABELS[roomDraftType].split(' ')[0],
+      type: roomDraftType,
+      polygon,
+      areaSqM: areaCm2 / 10000,
+    });
+    setRoomPolygonPoints([]);
+    setRoomDrawMode(false);
+  };
+
+  const addSuggestedOuterRoom = () => {
+    if (!onAddRoom) return;
+    const { minX, minY, maxX, maxY } = layout.bounds;
+    const widthCm = Math.max(0, maxX - minX);
+    const heightCm = Math.max(0, maxY - minY);
+    if (widthCm < 100 || heightCm < 100) return;
+    onAddRoom({
+      name: roomDraftName.trim() || `${ROOM_TYPE_LABELS[roomDraftType].split(' ')[0]}範圍`,
+      type: roomDraftType,
+      polygon: [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }],
+      areaSqM: widthCm * heightCm / 10000,
+    });
+  };
+
   const handleConfirmAddOpening = () => {
     if (!pendingPx || !onAddOpening) return;
     const { drawingBoundsPx } = layout.sourceImage;
@@ -640,16 +951,20 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const cpp = layout.scale.cmPerPixel;
     const openingOrientation = pendingSnap?.orientation ?? pendingOrientation;
     onAddOpening({
-      type: 'door',
+      type: pendingOpeningType,
       x: pendingSnap?.x ?? (pendingPx.x - cx) * cpp,
       y: pendingSnap?.y ?? (pendingPx.y - cy) * cpp,
       widthCm: Math.max(50, Math.min(200, Number(pendingWidth) || 90)),
       rotation: openingOrientation === 'V' ? Math.PI / 2 : 0,
       hostWallId: pendingSnap?.wall.id,
       confidence: 1,
+      openingStyle: pendingOpeningType === 'door' ? 'swing' : undefined,
+      swingDirection: pendingOpeningType === 'door' ? 'unknown' : undefined,
+      sillHeightCm: pendingOpeningType === 'window' ? 90 : undefined,
     });
     setPendingPx(null);
     setPendingWidth('90');
+    setPendingOpeningType('door');
     setAddMode(false);
   };
 
@@ -657,6 +972,15 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     if (!selectedWall || !canCalibrate) return;
     onCalibrateScale(selectedWall.id, actualLength);
     setKnownLengthCm('');
+    inputRef.current?.blur();
+  };
+
+  const handlePointCalibration = () => {
+    if (!canCalibratePoints || !onCalibrateByPixelDistance) return;
+    onCalibrateByPixelDistance(calibrationPixelDistance, actualLength);
+    setKnownLengthCm('');
+    setCalibrationPoints([]);
+    setCalibrationPointMode(false);
     inputRef.current?.blur();
   };
 
@@ -668,7 +992,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
         {/* Badge bar */}
         <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
-          <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold shadow-sm shadow-black/60 backdrop-blur-sm ${
+          <span className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm ${
             layout.scale.confidence === 'calibrated'
               ? 'border-emerald-500/50 bg-emerald-900/80 text-emerald-200'
               : 'border-amber-500/50 bg-amber-900/80 text-amber-200'
@@ -679,7 +1003,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           <button
             onClick={() => toggleFilter('walls')}
             title="點擊高亮所有牆線"
-            className={`rounded-full border px-2.5 py-1 text-[10px] font-bold shadow-sm shadow-black/60 backdrop-blur-sm transition-colors ${
+            className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm transition-colors ${
               filterMode === 'walls'
                 ? 'border-cyan-400/70 bg-cyan-800/90 text-cyan-100 ring-1 ring-cyan-400/40'
                 : 'border-cyan-500/50 bg-neutral-900/90 text-cyan-300 hover:bg-neutral-800/90'
@@ -692,7 +1016,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <button
               onClick={() => toggleFilter('openings')}
               title="點擊高亮所有開口"
-              className={`rounded-full border px-2.5 py-1 text-[10px] font-bold shadow-sm shadow-black/60 backdrop-blur-sm transition-colors ${
+              className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm transition-colors ${
                 filterMode === 'openings'
                   ? 'border-emerald-400/70 bg-emerald-800/90 text-emerald-100 ring-1 ring-emerald-400/40'
                   : 'border-emerald-500/50 bg-emerald-900/80 text-emerald-200 hover:bg-emerald-800/80'
@@ -703,10 +1027,19 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           )}
 
           {isAIDetectingDoors && (
-            <span className="flex items-center gap-1 rounded-full border border-indigo-500/50 bg-indigo-900/80 px-2.5 py-1 text-[10px] font-bold text-indigo-200 shadow-sm shadow-black/60 backdrop-blur-sm">
+            <span className="flex items-center gap-1 rounded-full border border-indigo-500/50 bg-indigo-900/80 px-2.5 py-1 text-xs font-bold text-indigo-200 shadow-sm shadow-black/60 backdrop-blur-sm">
               <RefreshCw size={9} className="animate-spin" />
               AI 偵測中
             </span>
+          )}
+          {autoFocusSelection && (
+            <button
+              type="button"
+              onClick={() => setAutoFocusSelection(false)}
+              className="flex items-center gap-1 rounded-full border border-neutral-600 bg-neutral-900/90 px-2.5 py-1 text-xs font-bold text-neutral-200 shadow-sm shadow-black/60 backdrop-blur-sm hover:border-white"
+            >
+              <Maximize2 size={10} />回到全圖
+            </button>
           )}
         </div>
 
@@ -723,8 +1056,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             )}
             <svg
               ref={svgRef}
-              className={`absolute inset-0 h-full w-full ${addMode || addWallMode || roomDrawMode ? 'cursor-crosshair' : ''}`}
-              viewBox={`0 0 ${drawingWidth} ${drawingHeight}`}
+              className={`absolute inset-0 h-full w-full ${isLocked ? 'pointer-events-none' : ''} ${addMode || addWallMode || roomDrawMode || calibrationPointMode ? 'cursor-crosshair' : ''}`}
+              viewBox={focusedViewBox}
               preserveAspectRatio="xMidYMid meet"
               onClick={handleSvgClick}
               onMouseDown={handleWallDrawMouseDown}
@@ -744,8 +1077,16 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   </g>
                 );
               })}
+              {selectedRoomSuggestionIndex !== null && roomSuggestions[selectedRoomSuggestionIndex] && (() => {
+                const { drawingBoundsPx } = layout.sourceImage;
+                const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
+                const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
+                const cpp = layout.scale.cmPerPixel;
+                const points = roomSuggestions[selectedRoomSuggestionIndex].polygon.map(point => `${cx + point.x / cpp},${cy + point.y / cpp}`).join(' ');
+                return <polygon points={points} fill="rgba(16,185,129,0.22)" stroke="#34d399" strokeWidth={Math.max(2, 3 / svgScale)} strokeDasharray={`${8 / svgScale} ${4 / svgScale}`} pointerEvents="none" />;
+              })()}
               {/* Walls */}
-              {layout.walls.map(wall => {
+              {layout.walls.filter(wall => !showPendingOnly || getWallReviewStatus(wall) === 'pending').map(wall => {
                 if (!wall.pixel) return null;
                 const px = getWallPx(wall);
                 const { stroke, opacity, sw } = getWallStyle(wall);
@@ -879,12 +1220,38 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   pointerEvents="none"
                 />
               )}
+              {roomPolygonPoints.length > 0 && (
+                <g pointerEvents="none">
+                  <polyline
+                    points={roomPolygonPoints.map(point => `${point.x},${point.y}`).join(' ')}
+                    fill={roomPolygonPoints.length >= 3 ? 'rgba(168,85,247,0.16)' : 'none'}
+                    stroke="#c084fc"
+                    strokeWidth={Math.max(1.5, 2.5 / svgScale)}
+                    strokeDasharray={`${8 / svgScale} ${4 / svgScale}`}
+                  />
+                  {roomPolygonPoints.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={Math.max(3, 5 / svgScale)} fill="#c084fc" stroke="#111827" strokeWidth={1} />)}
+                </g>
+              )}
+              {calibrationPoints.length > 0 && (
+                <g pointerEvents="none">
+                  {calibrationPoints.length === 2 && (
+                    <line x1={calibrationPoints[0].x} y1={calibrationPoints[0].y} x2={calibrationPoints[1].x} y2={calibrationPoints[1].y} stroke="#facc15" strokeWidth={Math.max(2, 3 / svgScale)} strokeDasharray={`${7 / svgScale} ${4 / svgScale}`} />
+                  )}
+                  {calibrationPoints.map((point, index) => (
+                    <g key={index}>
+                      <circle cx={point.x} cy={point.y} r={Math.max(5, 8 / svgScale)} fill="#facc15" stroke="#111827" strokeWidth={Math.max(1, 2 / svgScale)} />
+                      <text x={point.x + 10 / svgScale} y={point.y - 10 / svgScale} fill="#facc15" fontSize={Math.max(12, 14 / svgScale)} fontWeight="800">{index + 1}</text>
+                    </g>
+                  ))}
+                </g>
+              )}
             </svg>
 
             {/* Legend */}
-            <div className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-lg border border-neutral-700/60 bg-neutral-900/90 px-2.5 py-2 text-[9px] leading-5 backdrop-blur-sm shadow-sm shadow-black/40">
+            <div className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-lg border border-neutral-700/60 bg-neutral-900/90 px-2.5 py-2 text-xs leading-5 backdrop-blur-sm shadow-sm shadow-black/40">
               <div className="mb-0.5 font-bold text-neutral-400">圖例</div>
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-cyan-400" />牆線</div>
+              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-orange-400" />待確認</div>
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-yellow-400" />已選取端點</div>
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-2 w-2 rounded-full bg-violet-500" />彎折點</div>
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-px w-4 border-t-2 border-dashed border-emerald-400" />開口</div>
@@ -899,34 +1266,129 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-neutral-800 px-3 py-2.5">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-white">解析工作台</p>
-            <p className="truncate text-[11px] text-neutral-500">{layout.imageName}</p>
+            <p className="truncate text-xs text-neutral-500">{layout.imageName}</p>
           </div>
-          <button
-            onClick={onReanalyze}
-            disabled={isAnalyzing}
-            className="rounded-lg border border-neutral-800 p-2 text-neutral-400 transition-colors hover:border-neutral-700 hover:text-white disabled:opacity-50"
-            title="重新解析"
-          >
-            <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {(onUndo || onRedo) && (
+              <div className="flex items-center rounded-lg border border-neutral-800 bg-neutral-900/70 p-0.5">
+                <button type="button" onClick={onUndo} disabled={!canUndo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="復原上一步"><Undo2 size={13} /></button>
+                <button type="button" onClick={onRedo} disabled={!canRedo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="重做"><Redo2 size={13} /></button>
+              </div>
+            )}
+            {onSetLocked && (
+              <button
+                type="button"
+                onClick={() => onSetLocked(!isLocked)}
+                className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${isLocked ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-neutral-800 text-neutral-400 hover:border-neutral-700 hover:text-white'}`}
+                title={isLocked ? '解除鎖定後才能編輯格局' : '鎖定格局避免誤觸'}
+              >
+                {isLocked ? <UnlockKeyhole size={13} /> : <LockKeyhole size={13} />}
+                {isLocked ? '解鎖' : '鎖定'}
+              </button>
+            )}
+            <button
+              onClick={onReanalyze}
+              disabled={isAnalyzing || isLocked}
+              className="rounded-lg border border-neutral-800 p-2 text-neutral-400 transition-colors hover:border-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              title={isLocked ? '請先解除鎖定' : '重新解析'}
+            >
+              <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable content */}
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
 
-          {layout.issues.length > 0 && (
+          <div className={`rounded-xl border p-3 ${isLocked ? 'border-emerald-500/30 bg-emerald-500/8' : totalPendingCount > 0 ? 'border-amber-500/25 bg-amber-500/8' : 'border-neutral-800 bg-neutral-900/60'}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {isLocked ? <LockKeyhole size={14} className="text-emerald-300" /> : <BadgeCheck size={14} className={totalPendingCount > 0 ? 'text-amber-300' : 'text-emerald-300'} />}
+                <div>
+                  <p className={`text-xs font-bold ${isLocked ? 'text-emerald-100' : 'text-neutral-200'}`}>{isLocked ? '格局已鎖定' : totalPendingCount > 0 ? `還有 ${totalPendingCount} 項待確認` : '牆線與門窗皆已確認'}</p>
+                  <p className="mt-0.5 text-xs text-neutral-500">牆線 {pendingWallCount} · 門窗 {pendingOpeningCount}</p>
+                </div>
+              </div>
+              {!isLocked && totalPendingCount > 0 && <span className="text-xs font-bold text-amber-200">{activePendingItem ? `${activePendingIndex + 1}/${pendingReviewItems.length}` : '尚未開始'}</span>}
+            </div>
+            {!isLocked && totalPendingCount > 0 && (
+              <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+                <button
+                  type="button"
+                  onClick={startSequentialReview}
+                  className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2 text-xs font-extrabold text-black hover:bg-amber-300"
+                >
+                  <BadgeCheck size={12} />{activePendingItem ? `繼續確認：${activePendingItem.label}` : '開始逐項確認'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPendingOnly(value => !value)}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-2 text-xs font-bold ${showPendingOnly ? 'border-amber-400 bg-amber-400/15 text-amber-100' : 'border-neutral-700 text-neutral-400 hover:text-white'}`}
+                  title={showPendingOnly ? '顯示全部標記' : '隱藏已確認標記'}
+                >
+                  <ListFilter size={11} />{showPendingOnly ? '全部' : '篩選'}
+                </button>
+              </div>
+            )}
+            {!isLocked && activePendingItem && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-neutral-950/55 px-2 py-1.5">
+                <button type="button" onClick={() => movePendingSelection(-1)} disabled={activePendingIndex <= 0} className="text-xs text-neutral-400 hover:text-white disabled:opacity-30">上一項</button>
+                <span className="truncate text-xs font-bold text-amber-100">目前：{activePendingItem.label}</span>
+                <button type="button" onClick={() => movePendingSelection(1)} disabled={activePendingIndex >= pendingReviewItems.length - 1} className="text-xs text-neutral-400 hover:text-white disabled:opacity-30">下一項</button>
+              </div>
+            )}
+          </div>
+
+          <div className={`space-y-2 ${isLocked ? 'pointer-events-none opacity-60' : ''}`} aria-disabled={isLocked}>
+
+          <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3">
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-indigo-100">依序完成格局確認</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-neutral-500">一次只處理一件事，也可以點選已完成步驟回頭修改。</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdvancedTools(value => !value)}
+                className={`flex flex-shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${showAdvancedTools ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100' : 'border-neutral-700 text-neutral-500 hover:text-white'}`}
+              >
+                <SlidersHorizontal size={11} />進階
+              </button>
+            </div>
+            <div className="flex gap-1 overflow-x-auto pb-1 scrollbar-none" aria-label="格局確認步驟">
+              {([
+                { key: 'scale' as const, label: '1 比例', done: layout.scale.confidence === 'calibrated' },
+                { key: 'room' as const, label: '2 房間', done: layout.rooms.length > 0 },
+                { key: 'walls' as const, label: '3 牆線', done: layout.walls.length > 0 },
+                { key: 'openings' as const, label: '4 門窗', done: layout.openings.length > 0 },
+                { key: 'review' as const, label: '5 確認', done: layout.scale.confidence === 'calibrated' && layout.rooms.length > 0 },
+              ]).map(step => (
+                <button
+                  type="button"
+                  key={step.key}
+                  onClick={() => setGuideStep(step.key)}
+                  className={`flex flex-shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${guideStep === step.key ? 'bg-white text-black' : 'bg-neutral-950 text-neutral-500 hover:text-white'}`}
+                >
+                  {step.done && <CheckCircle2 size={11} className={guideStep === step.key ? 'text-emerald-600' : 'text-emerald-400'} />}
+                  {step.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visibleIssues.length > 0 && (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 p-3">
-              <p className="mb-2 text-xs font-bold text-amber-200">解析後待確認</p>
+              <p className="mb-2 text-xs font-bold text-amber-200">這個步驟需要注意</p>
               <div className="space-y-2">
-                {layout.issues.filter(issue => issue.severity !== 'info' || issue.targetType === 'wall').slice(0, 5).map(issue => (
+                {visibleIssues.slice(0, 5).map(issue => (
                   <button
                     key={issue.id}
                     type="button"
-                    onClick={() => issue.targetId && setSelectedWallId(issue.targetId)}
+                    onClick={() => handleIssueSelection(issue)}
                     className="block w-full rounded-md border border-neutral-800/80 bg-neutral-950/65 px-2.5 py-2 text-left"
                   >
-                    <span className="block text-[10px] font-bold text-neutral-200">{issue.title}</span>
-                    <span className="mt-0.5 block text-[10px] leading-relaxed text-neutral-500">{issue.detail}</span>
+                    <span className="block text-xs font-bold text-neutral-200">{issue.title}</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-neutral-500">{issue.detail}</span>
                   </button>
                 ))}
               </div>
@@ -934,38 +1396,62 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           )}
 
           {/* Scale calibration */}
-          <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3">
+          <div className={`${guideStep === 'scale' ? '' : 'hidden'} rounded-lg border border-neutral-800 bg-neutral-900/60 p-3`}>
             <div className="mb-2 flex items-center gap-2 text-xs font-bold text-neutral-200">
               <Ruler size={14} className="text-cyan-300" />比例校正
             </div>
-            <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-500">
-              <span>目前選取</span>
-              <span className="font-mono text-neutral-300">{selectedWall?.id ?? '—'}</span>
-            </div>
-            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-neutral-500">
-              <span>估算長度</span>
-              <span className="font-mono text-neutral-300">{selectedWallLength ? `${Math.round(selectedWallLength)} cm` : '—'}</span>
-            </div>
+            {onCalibrateByPixelDistance && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCalibrationPointMode(value => !value);
+                  setCalibrationPoints([]);
+                  setAddMode(false);
+                  setAddWallMode(false);
+                  setRoomDrawMode(false);
+                }}
+                className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold ${calibrationPointMode ? 'border-yellow-400 bg-yellow-400/15 text-yellow-100' : 'border-cyan-500/30 bg-neutral-950 text-cyan-200 hover:border-cyan-400'}`}
+              >
+                <MousePointer2 size={12} />{calibrationPointMode ? '取消兩點校正' : '在圖上點兩點校正'}
+              </button>
+            )}
+            {calibrationPointMode ? (
+              <div className="space-y-1 text-xs text-neutral-500">
+                <p>依序點選尺寸線的兩端，再輸入實際距離。</p>
+                <p className="font-mono text-yellow-200">已選 {calibrationPoints.length}/2 點{calibrationPixelDistance > 0 ? ` · 圖上 ${Math.round(calibrationPixelDistance)} px` : ''}</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 text-xs text-neutral-500">
+                  <span>目前選取</span>
+                  <span className="font-mono text-neutral-300">{selectedWall?.id ?? '—'}</span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-neutral-500">
+                  <span>估算長度</span>
+                  <span className="font-mono text-neutral-300">{selectedWallLength ? `${Math.round(selectedWallLength)} cm` : '—'}</span>
+                </div>
+              </>
+            )}
             <div className="mt-3 flex gap-2">
               <input
                 ref={inputRef}
                 type="number" min="1" step="any"
                 value={knownLengthCm}
                 onChange={e => setKnownLengthCm(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleCalibrate()}
+                onKeyDown={e => e.key === 'Enter' && (calibrationPointMode ? handlePointCalibration() : handleCalibrate())}
                 placeholder="實際 cm"
                 className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs text-white outline-none transition-colors placeholder:text-neutral-600 focus:border-cyan-500/70 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
               <button
-                onClick={handleCalibrate}
-                disabled={!canCalibrate}
+                onClick={calibrationPointMode ? handlePointCalibration : handleCalibrate}
+                disabled={calibrationPointMode ? !canCalibratePoints : !canCalibrate}
                 className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200 disabled:bg-neutral-800 disabled:text-neutral-500"
               >套用</button>
             </div>
           </div>
 
-          {/* Wall operations */}
-          <div className="rounded-lg border border-violet-500/25 bg-violet-500/8 p-3">
+          {/* Room boundary */}
+          <div className={`${guideStep === 'room' ? '' : 'hidden'} rounded-lg border border-violet-500/25 bg-violet-500/8 p-3`}>
             <div className="mb-2 flex items-center gap-2 text-xs font-bold text-violet-200">
               <ScanLine size={14} />目標房間範圍
             </div>
@@ -974,7 +1460,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 value={roomDraftName}
                 onChange={event => setRoomDraftName(event.target.value)}
                 aria-label="房間名稱"
-                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-[11px] text-white outline-none focus:border-violet-500"
+                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-violet-500"
               />
               <select
                 value={roomDraftType}
@@ -983,11 +1469,55 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   setRoomDraftType(type);
                   setRoomDraftName(ROOM_TYPE_LABELS[type].split(' ')[0]);
                 }}
-                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-[11px] text-white outline-none focus:border-violet-500"
+                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-violet-500"
               >
                 {Object.values(RoomType).map(type => <option key={type} value={type}>{ROOM_TYPE_LABELS[type]}</option>)}
               </select>
             </div>
+            <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
+              {([
+                { key: 'rectangle' as const, label: '矩形房間' },
+                { key: 'polygon' as const, label: '不規則房間' },
+              ]).map(option => (
+                <button
+                  type="button"
+                  key={option.key}
+                  onClick={() => {
+                    setRoomDrawShape(option.key);
+                    setRoomDrawMode(false);
+                    setRoomPolygonPoints([]);
+                  }}
+                  className={`rounded-md px-2 py-1.5 text-xs font-bold ${roomDrawShape === option.key ? 'bg-violet-500/25 text-violet-100' : 'text-neutral-500 hover:text-white'}`}
+                >{option.label}</button>
+              ))}
+            </div>
+            {layout.rooms.length === 0 && roomSuggestions.length > 0 && onAddRoom && (
+              <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 p-2">
+                <p className="text-xs font-bold text-emerald-200">偵測到 {roomSuggestions.length} 個封閉房間候選</p>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {roomSuggestions.map((suggestion, index) => (
+                    <button
+                      type="button"
+                      key={`${index}-${suggestion.polygon.map(point => `${Math.round(point.x)}:${Math.round(point.y)}`).join('|')}`}
+                      onClick={() => setSelectedRoomSuggestionIndex(index)}
+                      className={`rounded-md border px-2 py-1.5 text-left text-xs ${selectedRoomSuggestionIndex === index ? 'border-emerald-300 bg-emerald-500/20 text-white' : 'border-emerald-500/25 bg-neutral-950 text-emerald-100 hover:border-emerald-400'}`}
+                    >候選 {index + 1} · {suggestion.areaSqM.toFixed(1)} m²</button>
+                  ))}
+                </div>
+                {selectedRoomSuggestionIndex !== null && roomSuggestions[selectedRoomSuggestionIndex] && (
+                  <button type="button" onClick={() => {
+                    const suggestion = roomSuggestions[selectedRoomSuggestionIndex];
+                    onAddRoom({ name: `${roomDraftName.trim() || ROOM_TYPE_LABELS[roomDraftType].split(' ')[0]} ${selectedRoomSuggestionIndex + 1}`, type: roomDraftType, polygon: suggestion.polygon, areaSqM: suggestion.areaSqM });
+                    setSelectedRoomSuggestionIndex(null);
+                  }} className="mt-2 w-full rounded-md bg-emerald-500 px-2 py-2 text-xs font-extrabold text-black hover:bg-emerald-400">採用圖上綠色房間範圍</button>
+                )}
+              </div>
+            )}
+            {layout.rooms.length === 0 && onAddRoom && (
+              <button type="button" onClick={addSuggestedOuterRoom} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2 py-2 text-xs font-bold text-violet-100 hover:border-violet-400">
+                <ScanLine size={12} />先用牆線外框建立房間草稿
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -995,17 +1525,27 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 setAddMode(false);
                 setAddWallMode(false);
                 setPendingPx(null);
+                setRoomPolygonPoints([]);
               }}
-              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold transition-colors ${roomDrawMode ? 'border-violet-400 bg-violet-500/20 text-violet-100' : 'border-violet-500/30 bg-neutral-950 text-violet-300 hover:border-violet-400'}`}
+              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${roomDrawMode ? 'border-violet-400 bg-violet-500/20 text-violet-100' : 'border-violet-500/30 bg-neutral-950 text-violet-300 hover:border-violet-400'}`}
             >
               {roomDrawMode ? <X size={12} /> : <ScanLine size={12} />}
-              {roomDrawMode ? '取消框選' : '在圖上拖曳框選房間'}
+              {roomDrawMode ? '取消繪製' : roomDrawShape === 'rectangle' ? '拖曳框選房間' : '逐點描繪房間'}
             </button>
-            {roomDrawMode && <p className="mt-2 text-center text-[10px] text-violet-300/70">從房間左上拖到右下；完成後可繼續建立其他房間。</p>}
+            {roomDrawMode && (
+              <p className="mt-2 text-center text-xs text-violet-300/70">
+                {roomDrawShape === 'rectangle' ? '從房間一角拖到對角。' : `依牆角逐點點選，目前 ${roomPolygonPoints.length} 點。`}
+              </p>
+            )}
+            {roomDrawMode && roomDrawShape === 'polygon' && roomPolygonPoints.length >= 3 && (
+              <button type="button" onClick={commitPolygonRoom} className="mt-2 w-full rounded-lg bg-violet-500 px-2 py-2 text-xs font-bold text-white hover:bg-violet-400">
+                完成房間邊界
+              </button>
+            )}
             {layout.rooms.length > 0 && (
               <div className="mt-2 space-y-1">
                 {layout.rooms.map(room => (
-                  <div key={room.id} className="flex items-center justify-between rounded-md bg-neutral-950/70 px-2 py-1.5 text-[10px] text-neutral-300">
+                  <div key={room.id} className="flex items-center justify-between rounded-md bg-neutral-950/70 px-2 py-1.5 text-xs text-neutral-300">
                     <span>{room.name} · {room.areaSqM ? `${layout.scale.confidence === 'calibrated' ? '' : '約 '}${room.areaSqM.toFixed(1)} m²${layout.scale.confidence === 'calibrated' ? '' : '（估算）'}` : '面積待確認'}</span>
                     {onRemoveRoom && <button onClick={() => onRemoveRoom(room.id)} className="text-neutral-600 hover:text-red-300" title="刪除房間範圍"><Trash2 size={11} /></button>}
                   </div>
@@ -1015,13 +1555,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           </div>
 
           {/* Wall operations */}
-          <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3">
+          <div className={`${guideStep === 'walls' ? '' : 'hidden'} rounded-lg border border-neutral-800 bg-neutral-900/60 p-3`}>
             <p className="mb-2 text-xs font-bold text-neutral-200">牆線操作</p>
 
-            {onAddWall && (
+            {onAddWall && showAdvancedTools && (
               <button
                 onClick={() => addWallMode ? setAddWallMode(false) : (setAddWallMode(true), setAddMode(false), setPendingPx(null))}
-                className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold transition-colors ${
+                className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
                   addWallMode
                     ? 'border-cyan-400/40 bg-cyan-500/12 text-cyan-300 hover:border-cyan-400/60'
                     : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
@@ -1032,23 +1572,44 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               </button>
             )}
             {addWallMode && (
-              <p className="mb-2 text-center text-[10px] leading-relaxed text-cyan-400/70">
+              <p className="mb-2 text-center text-xs leading-relaxed text-cyan-400/70">
                 按住拖曳畫出新牆線（自動吸附水平/垂直）<br />
                 <span className="text-cyan-400/50">Esc 可退出</span>
               </p>
             )}
 
             {selectedWall && onUpdateWall && !addWallMode && (
-              <p className="mb-2 text-center text-[10px] leading-relaxed text-neutral-500">
+              <p className="mb-2 text-center text-xs leading-relaxed text-neutral-500">
                 拖曳牆身可整條移動，拖曳黃點調整端點，拖曳紫點調整彎折
               </p>
             )}
+            {selectedWall && getWallReviewStatus(selectedWall) === 'pending' && onReviewWall && (
+              <button
+                type="button"
+                onClick={() => {
+                  onReviewWall(selectedWall.id);
+                  advanceAfterReview('wall', selectedWall.id);
+                }}
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 text-xs font-bold text-emerald-200 hover:border-emerald-400"
+              >
+                <BadgeCheck size={12} />正確，確認並看下一項
+              </button>
+            )}
+            {pendingWallCount > 0 && onConfirmAllWalls && (
+              <button
+                type="button"
+                onClick={onConfirmAllWalls}
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-xs font-bold text-neutral-300 hover:border-emerald-500/50 hover:text-emerald-200"
+              >
+                <CheckCircle2 size={12} />全部牆線都正確
+              </button>
+            )}
             {/* Bend point controls */}
-            {selectedWall && onUpdateWall && (
+            {selectedWall && onUpdateWall && showAdvancedTools && (
               <div className="mb-2 flex gap-1.5">
                 <button
                   onClick={handleAddControlPoint}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/10 px-2 py-1.5 text-[11px] font-bold text-violet-300 transition-colors hover:border-violet-400/40 hover:bg-violet-500/15"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/10 px-2 py-1.5 text-xs font-bold text-violet-300 transition-colors hover:border-violet-400/40 hover:bg-violet-500/15"
                   title="在中間加入彎折點"
                 >
                   <GitBranch size={11} />加入彎折
@@ -1056,7 +1617,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 {(selectedWall.pixel?.controlPoints?.length ?? 0) > 0 && (
                   <button
                     onClick={handleRemoveControlPoints}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-[11px] text-neutral-400 transition-colors hover:border-neutral-600 hover:text-white"
+                    className="flex items-center justify-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-400 transition-colors hover:border-neutral-600 hover:text-white"
                     title="移除所有彎折點，恢復直線"
                   >
                     <X size={11} />拉直
@@ -1064,23 +1625,37 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 )}
               </div>
             )}
+            {showAdvancedTools && (
+              <button
+                onClick={() => {
+                  if (!selectedWall) return;
+                  const wallId = selectedWall.id;
+                  onRemoveWall(wallId);
+                  advanceAfterReview('wall', wallId);
+                }}
+                disabled={!selectedWall}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
+              >
+                <Trash2 size={13} />刪除選取牆線
+              </button>
+            )}
             <button
-              onClick={() => selectedWall && onRemoveWall(selectedWall.id)}
-              disabled={!selectedWall}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
+              type="button"
+              onClick={() => setGuideStep('openings')}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-black hover:bg-neutral-200"
             >
-              <Trash2 size={13} />刪除選取牆線
+              牆線看起來正確，下一步 <ArrowRight size={12} />
             </button>
           </div>
 
           {/* Opening management */}
-          <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3">
+          <div className={`${guideStep === 'openings' ? '' : 'hidden'} rounded-lg border border-neutral-800 bg-neutral-900/60 p-3`}>
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-200">
                 <DoorOpen size={13} className="text-emerald-400" />開口管理
               </div>
               {isAIDetectingDoors && (
-                <span className="flex items-center gap-1 text-[10px] text-indigo-400">
+                <span className="flex items-center gap-1 text-xs text-indigo-400">
                   <RefreshCw size={10} className="animate-spin" />AI 偵測中
                 </span>
               )}
@@ -1091,7 +1666,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 type="button"
                 onClick={() => void onAIDetectOpenings()}
                 disabled={isAIDetectingDoors}
-                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2 py-2 text-[11px] font-bold text-indigo-200 transition-colors hover:border-indigo-400/50 disabled:opacity-50"
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2 py-2 text-xs font-bold text-indigo-200 transition-colors hover:border-indigo-400/50 disabled:opacity-50"
               >
                 <ScanLine size={12} />{isAIDetectingDoors ? 'AI 偵測中…' : 'AI 輔助找門窗候選'}
               </button>
@@ -1101,7 +1676,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <button
                 type="button"
                 onClick={onClearDetectedOpenings}
-                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-[11px] text-neutral-400 transition-colors hover:border-red-500/40 hover:text-red-200"
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-xs text-neutral-400 transition-colors hover:border-red-500/40 hover:text-red-200"
               >
                 <Trash2 size={12} />清除自動偵測候選
               </button>
@@ -1110,7 +1685,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             {/* Manual mark toggle */}
             <button
               onClick={() => addMode ? (setAddMode(false), setPendingPx(null)) : (setAddMode(true), setAddWallMode(false))}
-              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold transition-colors ${
+              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
                 addMode
                   ? 'border-amber-400/40 bg-amber-500/12 text-amber-300 hover:border-amber-400/60'
                   : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
@@ -1121,7 +1696,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             </button>
 
             {addMode && !pendingPx && (
-              <p className="mt-2 text-center text-[10px] leading-relaxed text-neutral-500">
+              <p className="mt-2 text-center text-xs leading-relaxed text-neutral-500">
                 點選平面圖上的門口位置<br />
                 <span className="text-amber-400/60">Esc 可退出</span>
               </p>
@@ -1130,20 +1705,25 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             {addMode && pendingPx && (
               <div className="mt-2.5 space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5">
                 <div className="flex items-center justify-between">
-                  <p className="text-[10px] font-bold text-amber-300/90">設定開口資訊</p>
+                  <p className="text-xs font-bold text-amber-300/90">設定開口資訊</p>
                   <button onClick={() => setPendingPx(null)} className="text-neutral-500 hover:text-white"><X size={11} /></button>
+                </div>
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
+                  {([{ value: 'door' as const, label: '門口' }, { value: 'window' as const, label: '窗戶' }]).map(option => (
+                    <button key={option.value} type="button" onClick={() => { setPendingOpeningType(option.value); setPendingWidth(option.value === 'door' ? '90' : '120'); }} className={`rounded px-2 py-1 text-xs font-bold ${pendingOpeningType === option.value ? 'bg-amber-400 text-black' : 'text-neutral-500 hover:text-white'}`}>{option.label}</button>
+                  ))}
                 </div>
                 <div className="flex gap-1.5">
                   <button onClick={() => setPendingOrientation('H')}
-                    className={`flex-1 rounded py-1 text-[10px] font-bold transition-colors ${pendingOrientation === 'H' ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-500 hover:text-white'}`}>
+                    className={`flex-1 rounded py-1 text-xs font-bold transition-colors ${pendingOrientation === 'H' ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-500 hover:text-white'}`}>
                     水平牆
                   </button>
                   <button onClick={() => setPendingOrientation('V')}
-                    className={`flex-1 rounded py-1 text-[10px] font-bold transition-colors ${pendingOrientation === 'V' ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-500 hover:text-white'}`}>
+                    className={`flex-1 rounded py-1 text-xs font-bold transition-colors ${pendingOrientation === 'V' ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-500 hover:text-white'}`}>
                     垂直牆
                   </button>
                 </div>
-                <p className={`text-[10px] leading-relaxed ${pendingSnap ? 'text-neutral-500' : 'text-orange-400'}`}>
+                <p className={`text-xs leading-relaxed ${pendingSnap ? 'text-neutral-500' : 'text-orange-400'}`}>
                   {pendingSnap
                     ? `將貼齊牆線 ${pendingSnap.wall.id}（圖上橘色標記＝實際落點，若非預期請改點旁邊或切換水平/垂直）`
                     : '附近沒有可貼齊的牆線，將以原始點座標放置（不會嵌入牆體）'}
@@ -1155,13 +1735,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     onChange={e => setPendingWidth(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleConfirmAddOpening()}
                     placeholder="寬度"
-                    className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-white outline-none focus:border-amber-400/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-400/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
-                  <span className="text-[10px] text-neutral-500">cm</span>
+                  <span className="text-xs text-neutral-500">cm</span>
                   <button
                     onClick={handleConfirmAddOpening}
                     disabled={!onAddOpening}
-                    className="flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-black hover:bg-emerald-400 disabled:opacity-40"
+                    className="flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 disabled:opacity-40"
                   >
                     <Plus size={11} />加入
                   </button>
@@ -1173,21 +1753,104 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             {layout.openings.length > 0 && (
               <div className="mt-2">
                 {selectedOpening ? (
-                  <button
-                    onClick={() => { onRemoveOpening?.(selectedOpening.id); setSelectedOpeningId(''); }}
-                    disabled={!onRemoveOpening}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
-                  >
-                    <Trash2 size={13} />刪除選取開口
-                  </button>
+                  <div className="space-y-2">
+                    {onUpdateOpening && (
+                      <div className="grid grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2">
+                        <label className="text-xs text-neutral-500">類型
+                          <select value={selectedOpening.type} onChange={event => onUpdateOpening(selectedOpening.id, { type: event.target.value as 'door' | 'window', sillHeightCm: event.target.value === 'window' ? (selectedOpening.sillHeightCm ?? 90) : undefined })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white">
+                            <option value="door">門口</option><option value="window">窗戶</option>
+                          </select>
+                        </label>
+                        <label className="text-xs text-neutral-500">寬度（cm）
+                          <input type="number" min="20" max="500" value={Math.round(selectedOpening.widthCm)} onChange={event => onUpdateOpening(selectedOpening.id, { widthCm: Math.max(20, Number(event.target.value) || 20) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
+                        </label>
+                        {selectedOpening.type === 'door' ? (
+                          <>
+                            <label className="text-xs text-neutral-500">形式
+                              <select value={selectedOpening.openingStyle ?? 'swing'} onChange={event => onUpdateOpening(selectedOpening.id, { openingStyle: event.target.value as 'swing' | 'sliding' | 'open' })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"><option value="swing">平開門</option><option value="sliding">拉門</option><option value="open">開放入口</option></select>
+                            </label>
+                            <label className="text-xs text-neutral-500">開啟方向
+                              <select value={selectedOpening.swingDirection ?? 'unknown'} onChange={event => onUpdateOpening(selectedOpening.id, { swingDirection: event.target.value as 'left' | 'right' | 'unknown' })} disabled={(selectedOpening.openingStyle ?? 'swing') !== 'swing'} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white disabled:opacity-40"><option value="unknown">待確認</option><option value="left">左開</option><option value="right">右開</option></select>
+                            </label>
+                          </>
+                        ) : (
+                          <label className="col-span-2 text-xs text-neutral-500">窗台高度（cm）
+                            <input type="number" min="0" max="250" value={selectedOpening.sillHeightCm ?? 90} onChange={event => onUpdateOpening(selectedOpening.id, { sillHeightCm: Math.max(0, Number(event.target.value) || 0) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
+                          </label>
+                        )}
+                      </div>
+                    )}
+                    {getOpeningReviewStatus(selectedOpening) === 'pending' && onReviewOpening && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onReviewOpening(selectedOpening.id);
+                          advanceAfterReview('opening', selectedOpening.id);
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 text-xs font-bold text-emerald-200 hover:border-emerald-400"
+                      >
+                        <BadgeCheck size={12} />正確，確認並看下一項
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        const openingId = selectedOpening.id;
+                        onRemoveOpening?.(openingId);
+                        advanceAfterReview('opening', openingId);
+                      }}
+                      disabled={!onRemoveOpening}
+                      className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
+                    >
+                      <Trash2 size={13} />刪除選取開口
+                    </button>
+                  </div>
                 ) : (
-                  <p className="text-center text-[10px] leading-relaxed text-neutral-500">
+                  <p className="text-center text-xs leading-relaxed text-neutral-500">
                     點選圖上<span className="text-emerald-400">綠色標記</span>可選取開口<br />
                     {onUpdateOpening && <>直接拖曳標記可自由調整位置</>}
                   </p>
                 )}
               </div>
             )}
+            {pendingOpeningCount > 0 && onConfirmAllOpenings && (
+              <button
+                type="button"
+                onClick={onConfirmAllOpenings}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-xs font-bold text-neutral-300 hover:border-emerald-500/50 hover:text-emerald-200"
+              >
+                <CheckCircle2 size={12} />全部門窗都正確
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGuideStep('review')}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-black hover:bg-neutral-200"
+            >
+              門窗已確認，最後檢查 <ArrowRight size={12} />
+            </button>
+          </div>
+
+          {guideStep === 'review' && (
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3">
+              <p className="text-sm font-bold text-emerald-100">格局確認摘要</p>
+              <div className="mt-3 space-y-2 text-xs">
+                {[
+                  ['比例', layout.scale.confidence === 'calibrated' ? '已校正' : '仍為估算'],
+                  ['房間範圍', layout.rooms.length > 0 ? `${layout.rooms.length} 個` : '尚未框選'],
+                  ['牆線', `${layout.walls.length} 段`],
+                  ['門窗開口', `${layout.openings.length} 處`],
+                  ['待確認', totalPendingCount === 0 ? '全部完成' : `${totalPendingCount} 項`],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between rounded-lg bg-neutral-950/70 px-2.5 py-2">
+                    <span className="text-neutral-500">{label}</span>
+                    <span className="font-bold text-neutral-200">{value}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-neutral-500">請再看一次圖上的房間邊界與門窗位置；確認後即可進入家具配置。</p>
+            </div>
+          )}
+
           </div>
 
         </div>{/* end scrollable body */}
@@ -1195,9 +1858,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         {/* Confirm footer */}
         {onConfirmLayout && (
           <div className="flex-shrink-0 border-t border-neutral-800 p-3">
-            {layout.scale.confidence !== 'calibrated' && (
-              <div className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/8 px-2.5 py-2 text-[10px] leading-relaxed text-amber-300/80">
-                <p>先選取一段已知長度的牆並輸入實際公分，才能得到可比較家具比例的 3D。</p>
+            {!canLockLayout && (
+              <div className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/8 px-2.5 py-2 text-xs leading-relaxed text-amber-300/80">
+                <p className="font-bold text-amber-200">正式配置前還需要：</p>
+                <ul className="mt-1 space-y-0.5">
+                  {completionBlockers.map(blocker => <li key={blocker}>• {blocker}</li>)}
+                </ul>
                 <button
                   type="button"
                   onClick={onConfirmLayout}
@@ -1208,11 +1874,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               </div>
             )}
             <button
-              onClick={onConfirmLayout}
-              disabled={layout.scale.confidence !== 'calibrated'}
+              onClick={() => {
+                onSetLocked?.(true);
+                onConfirmLayout();
+              }}
+              disabled={!canLockLayout}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:hover:bg-neutral-800"
             >
-              {layout.scale.confidence === 'calibrated' ? '確認格局，開始配置家具' : '校正比例後開始精準配置'}
+              {canLockLayout ? (isLocked ? '格局已鎖定，開始配置家具' : '確認並鎖定格局，開始配置家具') : '完成上列項目後開始精準配置'}
               <ArrowRight size={13} />
             </button>
           </div>

@@ -744,12 +744,40 @@ export const rescaleEmptySpaceLayout = (
       y: scalePoint(point.y),
     })),
   }));
+  const nextCmPerPixel = layout.scale.cmPerPixel * factor;
+  const openingScaleIssues: EmptySpaceIssue[] = [];
+  const openings = layout.openings.map(opening => {
+    const measuredWidth = opening.pixel?.spanPx
+      ? opening.pixel.spanPx * nextCmPerPixel
+      : scalePoint(opening.widthCm);
+    const minWidth = opening.type === 'door' ? 55 : 35;
+    const maxWidth = opening.type === 'door' ? 160 : 360;
+    const plausible = measuredWidth >= minWidth && measuredWidth <= maxWidth;
+    if (!plausible) {
+      openingScaleIssues.push({
+        id: `opening-scale-${opening.id}`,
+        severity: 'warning',
+        targetType: 'opening',
+        targetId: opening.id,
+        title: `${opening.type === 'door' ? '門口' : '窗戶'}寬度需要確認`,
+        detail: `比例校正後約 ${Math.round(measuredWidth)} cm，超出常見範圍，請確認位置或重新標記。`,
+      });
+    }
+    return {
+      ...opening,
+      x: scalePoint(opening.x),
+      y: scalePoint(opening.y),
+      widthCm: Math.max(20, measuredWidth),
+      reviewStatus: plausible ? opening.reviewStatus : 'pending' as const,
+      confidence: plausible ? opening.confidence : Math.min(opening.confidence ?? 0.7, 0.45),
+    };
+  });
 
   return {
     ...layout,
     generatedAt: Date.now(),
     scale: {
-      cmPerPixel: layout.scale.cmPerPixel * factor,
+      cmPerPixel: nextCmPerPixel,
       confidence: 'calibrated',
     },
     bounds: {
@@ -759,18 +787,16 @@ export const rescaleEmptySpaceLayout = (
       maxY: scalePoint(layout.bounds.maxY),
     },
     walls,
-    openings: layout.openings.map(opening => ({
-      ...opening,
-      x: scalePoint(opening.x),
-      y: scalePoint(opening.y),
-      widthCm: scalePoint(opening.widthCm),
-    })),
+    openings,
     rooms: layout.rooms.map(room => ({
       ...room,
       polygon: room.polygon.map(point => ({ x: scalePoint(point.x), y: scalePoint(point.y) })),
       areaSqM: room.areaSqM ? room.areaSqM * factor * factor : room.areaSqM,
     })),
-    issues: layout.issues.filter(issue => issue.targetType !== 'scale'),
+    issues: [
+      ...layout.issues.filter(issue => issue.targetType !== 'scale' && !issue.id.startsWith('opening-scale-')),
+      ...openingScaleIssues,
+    ],
     diagnostics: {
       ...layout.diagnostics,
       averageWallConfidence: walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length),
@@ -895,6 +921,12 @@ const detectOpeningsInBands = (
             widthCm: Math.max(52, gapPx * cmPerPixel),
             rotation: axis === 'horizontal' ? 0 : Math.PI / 2,
             confidence: 0.7,
+            reviewStatus: 'pending',
+            pixel: {
+              centerX: axis === 'horizontal' ? gapCenter : bandCenter,
+              centerY: axis === 'horizontal' ? bandCenter : gapCenter,
+              spanPx: gapPx,
+            },
           });
         }
         gapStart = -1;
@@ -1033,6 +1065,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     .map(wall => ({
       ...wall,
       confidence: getWallConfidence(wall, bounds),
+      reviewStatus: 'pending' as const,
       pixel: {
         x1: centerX + wall.x1 / cmPerPixel,
         y1: centerY + wall.y1 / cmPerPixel,

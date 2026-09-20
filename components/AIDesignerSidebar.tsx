@@ -68,6 +68,13 @@ const INITIAL_MESSAGE: ChatMessage = {
   content: '你好，我是你的 AI 室內設計師。可以直接告訴我你的設計想法，也可以上傳平面圖、報價單或補充資料，我會陪你一起梳理生活需求、預算與風格方向。',
 };
 
+const QUICK_START_PROMPTS = [
+  '幫我整理目前還缺哪些需求',
+  '我們是兩人一貓，請從生活習慣開始問我',
+  '我想控制預算，先幫我分必要與可選項目',
+  '請檢查平面圖，告訴我哪個空間適合先規劃',
+];
+
 const AI_SESSION_STORAGE_KEY = 'roomwise.ai-designer-session.v1';
 type PersistedAISession = {
   messages?: ChatMessage[];
@@ -1223,7 +1230,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
         ) : (
           <div className="flex items-center gap-2 px-2.5 py-2 bg-neutral-900/60 rounded-lg border border-neutral-800 border-dashed">
             <AlertCircle size={11} className="text-neutral-600 flex-shrink-0" />
-            <p className="text-[10px] text-neutral-600">請先在「直接設定」上傳平面圖或現場照片</p>
+            <p className="text-[10px] text-neutral-600">請先在「需求資料」上傳平面圖或現場照片</p>
           </div>
         )}
       </div>
@@ -1263,6 +1270,29 @@ const AIDesignerSidebar: React.FC<Props> = ({
           >
             更換
           </button>
+        </div>
+      )}
+
+      {!renderPrompt && !isLoading && !analyzingRooms && (
+        <div className="flex-shrink-0 border-b border-neutral-800/60 py-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-neutral-300">不知道怎麼開始？選一個問題</p>
+            <span className="text-xs text-neutral-600">
+              {projectBrief?.summary ? '需求已整理' : floorPlan || realScenes.length > 0 ? '已有空間資料' : '尚未加入空間資料'}
+            </span>
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            {QUICK_START_PROMPTS.map(prompt => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => void send(prompt)}
+                className="flex-shrink-0 rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-indigo-500/60 hover:bg-indigo-500/10 hover:text-white"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
