@@ -206,6 +206,7 @@ export interface EmptySpaceLayout {
 }
 
 export type FurnitureKind =
+  | import("./services/kitchen").KitchenKind
   | 'living_sofa'
   | 'living_coffee_table'
   | 'living_tv_console'
@@ -236,6 +237,7 @@ export interface FloorPlanFurnitureTransform {
   originCm?: Point2D;
   dimensions?: Partial<FurnitureSize>;
   sizeLocked?: boolean;
+  elevationCm?: number;
   planCenterPx?: Point2D;
   offsetXcm: number;
   offsetZcm: number;

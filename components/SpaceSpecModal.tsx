@@ -19,6 +19,8 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
+  const showElevation = report.furnitureRows.some(row => row.elevationCm !== undefined);
+
   const handleCopyMarkdown = async () => {
     try {
       await navigator.clipboard.writeText(formatSpaceSummaryMarkdown(report, projectName));
@@ -155,6 +157,7 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
                       <th className="px-3 py-2 font-semibold">空間</th>
                       <th className="px-3 py-2 font-semibold">項目名稱</th>
                       <th className="px-3 py-2 text-right font-semibold">寬 × 深 × 高 (cm)</th>
+                      {showElevation && <th className="px-3 py-2 text-right font-semibold">離地 (cm)</th>}
                       <th className="px-3 py-2 text-right font-semibold">來源</th>
                     </tr>
                   </thead>
@@ -166,6 +169,7 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
                         <td className="px-3 py-2 text-right tabular-nums text-indigo-200">
                           {row.widthCm} × {row.depthCm} × {row.heightCm}
                         </td>
+                        {showElevation && <td className="px-3 py-2 text-right tabular-nums text-indigo-200">{row.elevationCm ?? '—'}</td>}
                         <td className="px-3 py-2 text-right">
                           <span
                             className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${

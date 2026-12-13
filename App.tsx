@@ -1,3 +1,5 @@
+import { KitchenOptions } from './components/KitchenOptions';
+import type {KitchenShape} from './services/kitchen';
 import { duplicateFurniture, type SizePreview } from './services/furnitureSize';
 import type { FurnitureSizes } from './types';
 import {
@@ -353,12 +355,28 @@ const App: React.FC = () => {
 
   // Optional room dimensions injected into the render prompt
   const [roomDimensions, setRoomDimensions] = useState({ length: '', width: '', height: '' });
+  const [kitchenShape,setKitchenShape]=useState<KitchenShape>('corner');
+  const [includeIsland,setIncludeIsland]=useState(false);
   const [singleRoomDraft, setSingleRoomDraft] = useState({
     roomType: RoomType.LIVING_ROOM,
     widthCm: '420',
     lengthCm: '380',
     heightCm: '280',
   });
+
+  const singleSpec = React.useMemo(()=>({
+    roomType:singleRoomDraft.roomType,
+    widthCm:Number(singleRoomDraft.widthCm),
+    lengthCm:Number(singleRoomDraft.lengthCm),
+    heightCm:Number(singleRoomDraft.heightCm),
+    kitchenShape, island:includeIsland,
+  }),[singleRoomDraft,kitchenShape,includeIsland]);
+  const validRoom=singleSpec.widthCm>=200 && singleSpec.widthCm<=1200 &&
+    singleSpec.lengthCm>=200 && singleSpec.lengthCm<=1200 && singleSpec.heightCm>=200 && singleSpec.heightCm<=450;
+  const kitchenPreview=React.useMemo(()=>{
+    if(!validRoom||singleSpec.roomType!==RoomType.KITCHEN)return;
+    return createSingleRoomLayout(singleSpec).kitchenPlan;
+  },[singleSpec,validRoom]);
 
   // Synchronize activeWorkflowStep with viewMode and display state
   useEffect(() => {
@@ -700,8 +718,9 @@ const App: React.FC = () => {
     setFloorPlanLayoutError(null);
   };
 
-  const handleAnalyzeFloorPlanLayout = async (preview = false) => {
-    if (!config.floorPlan || isAnalyzingFloorPlan) return;
+  const handleAnalyzeFloorPlanLayout = async (preview = false, uploadedFile?: File) => {
+    const floorPlanFile = uploadedFile ?? config.floorPlan;
+    if (!floorPlanFile || (isAnalyzingFloorPlan && !uploadedFile)) return;
 
     const analysisRevision = ++floorPlanAnalysisRevisionRef.current;
 
@@ -710,7 +729,6 @@ const App: React.FC = () => {
     setFloorPlanLayoutError(null);
     setWorkbenchTab('analysis');
 
-    const floorPlanFile = config.floorPlan;
     let layout: EmptySpaceLayout | null = null;
     let warnMsg: string | null = null;
     let usedAI = false;
@@ -799,15 +817,8 @@ const App: React.FC = () => {
   };
 
   const handleCreateSingleRoom = async () => {
-    const widthCm = Number(singleRoomDraft.widthCm) || 420;
-    const lengthCm = Number(singleRoomDraft.lengthCm) || 380;
-    const heightCm = Number(singleRoomDraft.heightCm) || 280;
-    const built = createSingleRoomLayout({
-      roomType: singleRoomDraft.roomType,
-      widthCm,
-      lengthCm,
-      heightCm,
-    });
+    if(!validRoom)return;
+    const built = createSingleRoomLayout(singleSpec);
     const floorPlanFile = await createSampleApartmentFloorPlanFile(built.layout);
     setConfig(prev => ({
       ...prev,
@@ -1946,7 +1957,7 @@ const App: React.FC = () => {
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 {!threeDSpaceSource ? (
                   <div className="h-full w-full flex items-center justify-center p-4">
-                    <div className="w-full max-w-3xl rounded-2xl border border-neutral-800 bg-neutral-950/90 p-6 shadow-2xl shadow-black/40">
+                    <div className="max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-950/90 p-6 shadow-2xl shadow-black/40">
                       <div className="mb-6 text-center">
                         <p className="text-lg font-bold text-white">建立 3D 空間模型</p>
                         <p className="mt-1 text-xs sm:text-sm text-neutral-400">兩種方式皆共用同一套 3D 引擎：支援滑順漫遊、AI 寫實化、靠牆磁吸與匯入寫實 GLB</p>
@@ -2018,8 +2029,8 @@ const App: React.FC = () => {
                                     <input
                                       type="number"
                                       min="200"
-                                      max="1200"
-                                      step="10"
+                                      max={field.key==='heightCm'?450:1200}
+                                      step="1"
                                       value={singleRoomDraft[field.key]}
                                       onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, [field.key]: e.target.value }))}
                                       className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs tabular-nums text-white outline-none focus:border-neutral-500"
@@ -2027,12 +2038,15 @@ const App: React.FC = () => {
                                   </label>
                                 ))}
                               </div>
+                              {!validRoom&&<p role="alert" className="text-xs text-amber-300">寬、長請輸入 200 至 1200 公分，高度 200 至 450 公分。</p>}
+                              {singleRoomDraft.roomType===RoomType.KITCHEN&&<KitchenOptions shape={kitchenShape} setShape={setKitchenShape} island={includeIsland} setIsland={setIncludeIsland} plan={kitchenPreview}/>}
                             </div>
                           </div>
                           <button
                             type="button"
+                            disabled={!validRoom}
                             onClick={() => void handleCreateSingleRoom()}
-                            className="mt-4 w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-bold text-white transition-colors hover:bg-indigo-500"
+                            className="mt-4 w-full rounded-xl bg-indigo-600 disabled:opacity-40 py-2.5 text-xs font-bold text-white transition-colors hover:bg-indigo-500"
                           >
                             建立單房 3D 模型
                           </button>
@@ -2264,6 +2278,13 @@ const App: React.FC = () => {
                             </ThreeViewerErrorBoundary>
                             {showFloorPlanFurnishingPanel && (
                               <FloorPlanFurnishingPanel
+                                layout={floorPlanLayout}
+                                heightCm={Number(roomDimensions.height)||260}
+                                sharedObjects={!!roomFurniture.whole?.items.length || !!customGlbs.length}
+                                onKitchen={furniture=>{
+                                  if(!activeRoom || currentFurniture.items.length)return;
+                                  setRoomFurniture(prev=>({...prev,[activeRoom.id]:furniture}));
+                                }}
                                 measurements={measurements}
                                 onPreview={setSizePreview}
                                 onDuplicate={key=>{
@@ -2321,7 +2342,10 @@ const App: React.FC = () => {
                           label="平面圖或格局圖"
                           description="上傳後自動建立 3D"
                           file={config.floorPlan}
-                          onFileChange={handleFloorPlanFileChange}
+                          onFileChange={file => {
+                            handleFloorPlanFileChange(file);
+                            if (file) void handleAnalyzeFloorPlanLayout(true, file);
+                          }}
                         />
                         {floorPlanLayoutError && (
                           <p className="mt-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-200">
@@ -2346,10 +2370,9 @@ const App: React.FC = () => {
                           </div>
                         )}
 
-                        {!isAnalyzingFloorPlan && (
+                        {!isAnalyzingFloorPlan && config.floorPlan && (
                           <button
                             onClick={() => handleAnalyzeFloorPlanLayout(true)}
-                            disabled={!config.floorPlan}
                             className="mt-3 w-full rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
                           >
                             本機解析並建立 3D 草稿

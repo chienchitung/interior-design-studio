@@ -9,7 +9,7 @@ import type {
   RoomFurniture,
 } from '../types';
 
-export type SizePreview = { key: EmptyRoomFurnishingKey; size: FurnitureSize };
+export type SizePreview = { key: EmptyRoomFurnishingKey; size: FurnitureSize; elevationCm?: number };
 export function kindOf(key: EmptyRoomFurnishingKey) {
   return key.split('#')[0] as FurnitureKind;
 }

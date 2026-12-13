@@ -1,3 +1,6 @@
+import { KitchenOptions } from './KitchenOptions';
+import {modules,planKitchen,type KitchenShape,type KitchenKind} from '../services/kitchen';
+import type {EmptySpaceLayout,RoomFurniture} from '../types';
 import { kindOf, type SizePreview } from '../services/furnitureSize';
 import { FurnitureSizeEditor } from './FurnitureSizeEditor';
 import type { FurnitureSizes } from '../types';
@@ -6,7 +9,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Armchair, Bath, BedDouble, BookOpen, CheckCircle2, ChevronDown, Circle, Coffee, Droplets, Flower2, ImageIcon, LampDesk, LampFloor, Leaf, Lightbulb, Monitor, Move, PackagePlus, PanelsTopLeft, RectangleHorizontal, RotateCcw, Shirt, Sofa, Tv, Utensils, Wind } from 'lucide-react';
 import { DesignStyle, DESIGN_STYLE_LABELS, EmptyRoomFurnishingKey, EmptySpaceRoom, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
 
-type FurnishingCategory = 'all' | 'core_furniture' | 'storage' | 'textiles' | 'lighting' | 'accents';
+type FurnishingCategory = 'kitchen' | 'all' | 'core_furniture' | 'storage' | 'textiles' | 'lighting' | 'accents';
 
 type FloorPlanFurnishingItem = {
   key: EmptyRoomFurnishingKey;
@@ -18,6 +21,10 @@ type FloorPlanFurnishingItem = {
 };
 
 interface FloorPlanFurnishingPanelProps {
+  layout:EmptySpaceLayout;
+  heightCm:number;
+  sharedObjects:boolean;
+  onKitchen:(furniture:RoomFurniture[string])=>void;
   measurements: FurnitureSizes;
   onPreview:(draft:SizePreview|null)=>void;
   onDuplicate:(key:EmptyRoomFurnishingKey)=>void;
@@ -40,6 +47,7 @@ interface FloorPlanFurnishingPanelProps {
 const CATEGORY_TABS: { id: FurnishingCategory; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'core_furniture', label: '主要家具' },
+  { id: 'kitchen', label: '廚具' },
   { id: 'storage', label: '收納家具' },
   { id: 'textiles', label: '織品/材質' },
   { id: 'lighting', label: '燈飾' },
@@ -47,6 +55,11 @@ const CATEGORY_TABS: { id: FurnishingCategory; label: string }[] = [
 ];
 
 export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
+  ...(Object.keys(modules) as KitchenKind[]).map((key):FloorPlanFurnishingItem=>{
+    const {name,base,lift}=modules[key];
+    return {key,name,icon:key==='kitchen_sink'?Droplets:Utensils,category:'kitchen',
+      recLabel:lift?'壁掛':'落地',desc:`寬 ${base.width} × 深 ${base.depth} × 高 ${base.height} cm${lift?'，離地 '+lift+' cm':''}`};
+  }),
   {
     key: 'living_sofa',
     name: '客廳核心沙發組',
@@ -218,7 +231,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
 ];
 
 export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> = ({
-  selected,
+  selected, layout,heightCm,sharedObjects,onKitchen,
   style,
   wallCount,
   openingCount,
@@ -234,7 +247,13 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   onClear,
 }) => {
   const scrollRef=React.useRef<HTMLDivElement>(null);
-  const [selectedTab, setSelectedTab] = useState<FurnishingCategory>('core_furniture');
+  const kitchenRoom=rooms.find(r=>r.id===selectedRoomId)?.type==='Kitchen';
+  const [selectedTab, setSelectedTab] = useState<FurnishingCategory>(kitchenRoom?'kitchen':'core_furniture');
+  const [shape,setShape]=useState<KitchenShape>('corner');
+  const [island,setIsland]=useState(false);
+  const plan=useMemo(()=>selectedTab==='kitchen'&&selectedRoomId&&!selected.length&&!sharedObjects
+    ?planKitchen(layout,selectedRoomId,heightCm,shape,island):null,
+    [selectedTab,layout,selectedRoomId,heightCm,shape,island,selected.length,sharedObjects]);
   const [editingKey, setEditingKey] = useState<EmptyRoomFurnishingKey | null>(selected[0] ?? null);
   const [isTransformOpen, setIsTransformOpen] = useState(false);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
@@ -326,6 +345,10 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
             </div>
           )}
 
+          {selectedTab==='kitchen' && !selected.length && (plan ? <>
+            <KitchenOptions shape={shape} setShape={setShape} island={island} setIsland={setIsland} plan={plan}/>
+            {plan.shape&&<button type="button" onClick={()=>onKitchen(plan.furniture)} className="w-full rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-500">套用廚具配置</button>}
+          </> : <p className="text-xs text-neutral-300">{sharedObjects?'整屋已有家具或匯入模型，請逐件加入廚具。':'選擇空白房間即可試排廚具。'}</p>)}
           <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-2">
             <span className="flex items-center gap-2 text-xs font-bold text-indigo-100">
               <PackagePlus size={14} />已加入 {selected.length} 件

@@ -1,3 +1,4 @@
+import {modules,isKitchen} from './kitchen.ts';
 import type {
   EmptyRoomFurnishingKey,
   EmptySpaceLayout,
@@ -40,6 +41,7 @@ export interface FurnitureBomRow {
   widthCm: number;
   depthCm: number;
   heightCm: number;
+  elevationCm?: number;
   source: 'parametric' | 'custom_glb';
 }
 
@@ -152,17 +154,18 @@ export function buildSpaceSummaryReport(
     for (const key of bundle.items) {
       const kind = kindOf(key);
       const dim = sizesByRoom.get(scope)?.[key] ?? furnitureSize(
-        FALLBACK_BASE_SIZES[kind] ?? { width: 100, depth: 60, height: 80 },
+        isKitchen(kind) ? modules[kind].base : FALLBACK_BASE_SIZES[kind] ?? { width: 100, depth: 60, height: 80 },
         bundle.transforms[key],
       );
       const suffix = key.includes('#') ? ` #${key.split('#')[1]}` : '';
       furnitureRows.push({
         roomName,
         key,
-        label: (DEFAULT_LABELS[kind] ?? kind) + suffix,
+        label: (isKitchen(kind) ? modules[kind].name : DEFAULT_LABELS[kind] ?? kind) + suffix,
         widthCm: cm(dim.width),
         depthCm: cm(dim.depth),
         heightCm: cm(dim.height),
+        elevationCm: isKitchen(kind) ? cm(bundle.transforms[key]?.elevationCm ?? modules[kind].lift) : undefined,
         source: 'parametric',
       });
     }
@@ -215,10 +218,10 @@ export function formatSpaceSummaryMarkdown(report: SpaceSummaryReport, projectNa
   if (report.furnitureRows.length === 0) {
     lines.push('（尚未配置家具）');
   } else {
-    lines.push('| 所屬空間 | 項目名稱 | 寬 (cm) | 深 (cm) | 高 (cm) | 類型 |', '| --- | --- | ---: | ---: | ---: | --- |');
+    lines.push('| 所屬空間 | 項目名稱 | 寬 (cm) | 深 (cm) | 高 (cm) | 離地 (cm) | 類型 |', '| --- | --- | ---: | ---: | ---: | ---: | --- |');
     for (const row of report.furnitureRows) {
       lines.push(
-        `| ${row.roomName} | ${row.label} | ${row.widthCm} | ${row.depthCm} | ${row.heightCm} | ${row.source === 'custom_glb' ? '匯入 GLB' : '系統參數化'} |`,
+        `| ${row.roomName} | ${row.label} | ${row.widthCm} | ${row.depthCm} | ${row.heightCm} | ${row.elevationCm ?? '—'} | ${row.source === 'custom_glb' ? '匯入 GLB' : '系統參數化'} |`,
       );
     }
   }
@@ -228,7 +231,7 @@ export function formatSpaceSummaryMarkdown(report: SpaceSummaryReport, projectNa
 
 export function formatSpaceSummaryCsv(report: SpaceSummaryReport): string {
   const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-  const header = ['所屬空間', '項目名稱', '寬(cm)', '深(cm)', '高(cm)', '模型類型'].map(escape).join(',');
+  const header = ['所屬空間', '項目名稱', '寬(cm)', '深(cm)', '高(cm)', '模型類型', '離地(cm)'].map(escape).join(',');
   const body = report.furnitureRows.map((row) =>
     [
       row.roomName,
@@ -237,6 +240,7 @@ export function formatSpaceSummaryCsv(report: SpaceSummaryReport): string {
       row.depthCm,
       row.heightCm,
       row.source === 'custom_glb' ? '匯入 GLB' : '系統參數化',
+      row.elevationCm ?? '',
     ]
       .map(escape)
       .join(','),

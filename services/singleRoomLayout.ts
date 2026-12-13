@@ -1,3 +1,4 @@
+import {planKitchen, type KitchenShape,type KitchenPlan} from './kitchen.ts';
 import type {
   EmptyRoomFurnishingKey,
   EmptySpaceLayout,
@@ -11,6 +12,8 @@ export interface SingleRoomSpec {
   widthCm: number;
   lengthCm: number;
   heightCm?: number;
+  kitchenShape?: KitchenShape;
+  island?: boolean;
 }
 
 const SINGLE_ROOM_NAMES: Record<string, string> = {
@@ -34,6 +37,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export function createSingleRoomLayout(spec: SingleRoomSpec): {
   layout: EmptySpaceLayout;
   roomFurniture: RoomFurniture;
+  kitchenPlan?: KitchenPlan;
   heightCm: number;
 } {
   const widthCm = Math.round(clamp(Number.isFinite(spec.widthCm) ? spec.widthCm : 420, 200, 1200));
@@ -105,7 +109,7 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
   const doorWidthCm = Math.min(90, Math.round(widthCm * 0.32));
   const doorCenterX = Math.round(-halfW + wallT + doorWidthCm / 2 + 24);
 
-  const windowSillCm = spec.roomType === 'Living Room' ? 50 : spec.roomType === 'Bathroom' ? 135 : 85;
+  const windowSillCm = spec.roomType === 'Living Room' ? 50 : spec.roomType === 'Bathroom' ? 135 : spec.roomType === 'Kitchen' ? 115 : 85;
   const openings = [
     makeOpening('sr-window', 'window', 0, -halfL, windowWidthCm, 0, 'sr-top', windowSillCm),
     makeOpening('sr-door', 'door', doorCenterX, halfL, doorWidthCm, 0, 'sr-bottom'),
@@ -258,13 +262,10 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
         plant: t(innerHalfW - 38, innerHalfL - 38, 0, 0.8),
       };
       break;
-    case 'Kitchen':
-      items = ['dining_set', 'plant'];
-      transforms = {
-        dining_set: t(15, -10, 0, 0.9),
-        plant: t(innerHalfW - 42, -innerHalfL + 42, 0, 1),
-      };
-      break;
+    case 'Kitchen': {
+      const plan=planKitchen(layout,roomId,heightCm,spec.kitchenShape,spec.island);
+      return { layout, roomFurniture:{[roomId]:plan.furniture}, heightCm, kitchenPlan:plan };
+    }
     default:
       items = ['mirror', 'plant'];
       transforms = {

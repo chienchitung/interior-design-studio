@@ -1,3 +1,4 @@
+import { isKitchen, modules } from '../services/kitchen';
 import React, { useState } from 'react';
 import { Lock, Unlock, Copy, Trash2, RotateCcw } from 'lucide-react';
 import { furnitureSize, kindOf, doorCount, type SizePreview } from '../services/furnitureSize';
@@ -14,7 +15,7 @@ function Dimension({
   onPreview,
   onCommit,
 }: {
-  axis: Axis;
+  axis: Axis | 'elevation';
   value: number;
   locked: boolean;
   edited: boolean;
@@ -24,16 +25,16 @@ function Dimension({
   const [draft, setDraft] = useState<string | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const label = labels[axis];
-  const min = 1,
-    max = 1000;
+  const label = axis === 'elevation' ? '離地' : labels[axis];
+  const min = axis === 'elevation' ? 0 : 1,
+    max = axis === 'elevation' ? 450 : 1000;
   const rounded = Math.round(value * 10) / 10;
   const finish = (n: number) => {
     setDraft(null);
     setDrag(null);
     onPreview(null);
     if (!Number.isFinite(n) || n < min || n > max) {
-      setError('請輸入 1 到 1000 公分');
+      setError(`請輸入 ${min} 到 ${max} 公分`);
       return;
     }
     setError('');
@@ -44,7 +45,7 @@ function Dimension({
     <div>
       <div className="flex items-center gap-2">
         <span
-          title={edited ? '手動調整' : undefined}
+          title={edited ? '已指定尺寸' : undefined}
           className={edited ? 'shrink-0 text-teal-300' : 'shrink-0 text-neutral-300'}
         >
           {label}
@@ -53,7 +54,10 @@ function Dimension({
           aria-label={label + '滑桿'}
           type="range"
           min={min}
-          max={Math.max(Math.ceil(rounded), axis === 'width' ? 360 : axis === 'height' ? 300 : 250)}
+          max={Math.max(
+            Math.ceil(rounded),
+            axis === 'width' ? 360 : axis === 'height' ? 300 : axis === 'elevation' ? 450 : 250,
+          )}
           step="1"
           disabled={locked}
           value={drag ?? Math.round(rounded)}
@@ -92,7 +96,7 @@ function Dimension({
             setError('');
           }}
           onBlur={() => {
-            if (draft !== null) finish(Number(draft));
+            if (draft !== null) finish(draft.trim() ? Number(draft) : NaN);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur();
@@ -126,7 +130,13 @@ interface Props {
 export function FurnitureSizeEditor({ id, base, transform, update, preview, duplicate, remove }: Props) {
   const size = furnitureSize(base, transform);
   const locked = !!transform.sizeLocked;
-  const source = transform.planCenterPx ? '圖面估算，含預設值' : '模型預設';
+  const kind = kindOf(id);
+  const lift = isKitchen(kind) ? modules[kind].lift : 0;
+  const source = transform.planCenterPx
+    ? '圖面估算，含預設值'
+    : isKitchen(kind) && transform.dimensions
+      ? '配置尺寸，請現場核對'
+      : '模型預設';
   return (
     <div className="space-y-2 text-xs">
       <div className="flex items-center justify-between text-neutral-400">
@@ -158,14 +168,24 @@ export function FurnitureSizeEditor({ id, base, transform, update, preview, dupl
             onCommit={(v) => update({ dimensions: { ...transform.dimensions, [axis]: v } })}
           />
         ))}
+      {lift > 0 && (
+        <Dimension
+          axis="elevation"
+          edited={transform.elevationCm !== undefined}
+          value={transform.elevationCm ?? lift}
+          locked={locked}
+          onPreview={(v) => preview(v === null ? null : { key: id, size, elevationCm: v })}
+          onCommit={(v) => update({ elevationCm: v })}
+        />
+      )}
       {kindOf(id) === 'wardrobe' && (
         <p className="text-indigo-200">依櫃寬配置 {doorCount(size.width)} 扇櫃門</p>
       )}
       <div className="flex items-center justify-between border-t border-neutral-800 pt-2 text-neutral-300">
         <button
           className="flex items-center gap-1 disabled:opacity-40"
-          disabled={locked || !transform.dimensions}
-          onClick={() => update({ dimensions: undefined })}
+          disabled={locked || (!transform.dimensions && transform.elevationCm === undefined)}
+          onClick={() => update({ dimensions: undefined, elevationCm: undefined })}
         >
           <RotateCcw size={12} />
           還原尺寸

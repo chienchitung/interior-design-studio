@@ -1,3 +1,5 @@
+import { isKitchen, modules } from '../services/kitchen';
+import { buildKitchenModel } from './KitchenModel';
 import { doorCount, furnitureSize, kindOf, wardrobeBase, type SizePreview } from '../services/furnitureSize';
 import type { FurnitureSizes, FurnitureSize } from '../types';
 import { modelPoint } from '../services/planRecognition';
@@ -171,6 +173,15 @@ const addFurnitureToScene = (
   const zAt = (ratio: number) => minZ + depthM * ratio;
 
   const has = (key: EmptyRoomFurnishingKey) => furnishings.includes(key);
+
+  const kitchen = furnishings.find(isKitchen);
+  const lift = kitchen ? (transform?.elevationCm ?? modules[kitchen].lift) : 0;
+  if(kitchen) {
+    buildKitchenModel(group,kitchen,furnitureSize(modules[kitchen].base,transform),{
+      wood:woodMat,stone:ceramicMat,steel:metalMat,dark:darkMat,glass:screenMat,
+    });
+    group.children.forEach(child=>{child.position.x+=xAt(.5);child.position.z+=zAt(.5)});
+  }
 
   if (has('area_rug')) {
     const rug = new THREE.Mesh(
@@ -562,7 +573,7 @@ const addFurnitureToScene = (
       ? modelPoint(layout, transform.planCenterPx)
       : { x: center.x*100, y: center.z*100 };
     const span=bounds.getSize(new THREE.Vector3()).multiplyScalar(100);
-    const base=has('wardrobe') ? wardrobeBase : {width:span.x,depth:span.z,height:span.y};
+    const base=kitchen ? modules[kitchen].base : has('wardrobe') ? wardrobeBase : {width:span.x,depth:span.z,height:span.y};
     const size=furnitureSize(base,transform);
     group.userData={base,size};
     const swap = (transform?.rotationDeg ?? 0) % 180 !== 0;
@@ -573,7 +584,7 @@ const addFurnitureToScene = (
       : at);
     group.position.set(
       (anchor.x + (transform?.offsetXcm ?? 0))/100,
-      grounded ? 0 : center.y,
+      grounded ? lift/100 : center.y,
       (anchor.y + (transform?.offsetZcm ?? 0))/100,
     );
     group.rotation.y = THREE.MathUtils.degToRad(transform?.rotationDeg ?? 0);
@@ -1438,7 +1449,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const { min, max } = new THREE.Box3().setFromObject(child);
         return [{ minX: min.x*100, maxX: max.x*100, minY: min.z*100, maxY: max.z*100 }];
       });
-      return [{ label, parts }];
+      return [{ label, parts, minH:box.min.y*100, maxH:box.max.y*100, fitted:isKitchen(key) }];
     });
     setModelSizes(nextSizes);
     onMeasurements?.(measured);
@@ -1457,11 +1468,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     if(!group)return;
     const size: FurnitureSize=group.userData.size;
     const next=sizePreview.size;
+    const previousY=group.position.y;
+    if(sizePreview.elevationCm!==undefined)group.position.y=sizePreview.elevationCm/100;
     group.scale.fromArray(group.userData.savedScale).multiply(new THREE.Vector3(
       next.width/size.width, size.height ? next.height/size.height : 1, next.depth/size.depth));
     selectionHelperRef.current?.update();
     invalidate.current();
     return ()=>{
+      group.position.y=previousY;
       group.scale.fromArray(group.userData.savedScale);
       selectionHelperRef.current?.update();
       invalidate.current();
@@ -1668,7 +1682,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       items.push('牆線已變更，請核對房間邊界');
     }
     if (isolated.length > 0) {
-      items.push(`${isolated.length === 1 ? isolated[0].name : `${isolated.length} 個區域`}未連通入口，請核對門窗`);
+      items.push(`${isolated.length === 1 ? isolated[0].name : `${isolated.length} 個區域`} 未連通入口，請核對門窗`);
     }
     if (model.warnings.length > 0) {
       items.push(`${model.warnings.length} 處開口未建完整，請核對位置`);

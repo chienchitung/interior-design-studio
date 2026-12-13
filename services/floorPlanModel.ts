@@ -80,7 +80,7 @@ export function buildFloorPlanModel(layout: Pick<EmptySpaceLayout, 'walls' | 'op
 }
 
 type Footprint = { minX: number; maxX: number; minY: number; maxY: number };
-type Placement = { label: string; parts: Footprint[] };
+type Placement = { label: string; parts: Footprint[]; minH?:number; maxH?:number; fitted?:boolean };
 
 // Intersect a segment with the interior of a furniture footprint, including concave room edges.
 function crosses(box: Footprint, a: {x:number; y:number}, b: {x:number; y:number}, padding = 0) {
@@ -100,7 +100,7 @@ function crosses(box: Footprint, a: {x:number; y:number}, b: {x:number; y:number
   return end > start;
 }
 
-function placementGeometry(layout:EmptySpaceLayout,roomId:string|null) {
+export function placementGeometry(layout:EmptySpaceLayout,roomId:string|null) {
   const polygon = roomId ? layout.rooms.find(room => room.id === roomId)?.polygon : traceRooms(layout.walls).outline;
   const walls = layout.walls.flatMap(wall => wallPath(wall).segments.map(s => ({
     a: { x: s.x, y: s.y },
@@ -149,17 +149,27 @@ export function checkPlacements(layout: EmptySpaceLayout, roomId: string | null,
   const {outside,walls}=placementGeometry(layout,roomId);
   const alerts: string[] = [];
   const clearance: string[] = [];
-  items.forEach(({ label, parts }, index) => {
+  items.forEach(({ label, parts, minH=0, maxH=Infinity, fitted }, index) => {
     if (parts.some(outside)) alerts.push(label + '超出配置範圍');
     if (parts.some(box => walls.some(w => crosses(box, w.a, w.b, w.padding)))) {
       alerts.push(label + '可能碰牆或擋住開口');
-    } else if (parts.some(box => walls.some(w => crosses(box, w.a, w.b, w.padding + 60)))) {
+    } else if (!fitted && parts.some(box => walls.some(w => crosses(box, w.a, w.b, w.padding + 60)))) {
       clearance.push(label + '距牆可能不足 60 cm，請確認走道位置');
     }
-    if (layout.openings.some(o => parts.some(box =>
+    if (layout.openings.some(o => {
+      if (fitted) {
+        const sill=o.type==='door'?0:o.sillHeightCm??90;
+        if (maxH<=sill || minH>=sill+(o.type==='door'?210:120)) return false;
+        const x=Math.cos(o.rotation)*o.widthCm/2, y=Math.sin(o.rotation)*o.widthCm/2;
+        const wall=layout.walls.find(w=>w.id===o.hostWallId);
+        return parts.some(box=>crosses(box,{x:o.x-x,y:o.y-y},{x:o.x+x,y:o.y+y},
+          (wall?.thicknessCm??16)/2+(o.type==='door'?35:3)));
+      }
+      return parts.some(box =>
       Math.hypot(Math.max(0, box.minX-o.x, o.x-box.maxX), Math.max(0, box.minY-o.y, o.y-box.maxY))
-      < (o.type === 'door' ? o.widthCm : o.widthCm/2 + 30)))) alerts.push(label + '靠近門窗，請確認通行空間');
+      < (o.type === 'door' ? o.widthCm : o.widthCm/2 + 30));})) alerts.push(label + '靠近門窗，請確認通行空間');
     for (const other of items.slice(index+1)) {
+      if (maxH <= (other.minH??0) || minH >= (other.maxH??Infinity)) continue;
       if (parts.some(a => other.parts.some(b => a.minX < b.maxX && a.maxX > b.minX &&
         a.minY < b.maxY && a.maxY > b.minY))) alerts.push(label + '與' + other.label + '平面範圍重疊');
     }
