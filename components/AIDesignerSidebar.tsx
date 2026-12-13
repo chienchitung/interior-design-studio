@@ -426,7 +426,14 @@ const AIDesignerSidebar: React.FC<Props> = ({
   isGenerating,
 }) => {
   const initialSessionRef = useRef<PersistedAISession>(loadAISession());
-  const [messages, setMessages] = useState<ChatMessage[]>(() => initialSessionRef.current.messages?.length ? initialSessionRef.current.messages : [INITIAL_MESSAGE]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const saved = initialSessionRef.current.messages;
+    if (!saved?.length) return [INITIAL_MESSAGE];
+    // Clean up any consecutive duplicate assistant recognition banners persisted from earlier sessions
+    return saved.filter((msg, idx, arr) =>
+      idx === 0 || !(msg.role === 'assistant' && arr[idx - 1].role === 'assistant' && msg.content === arr[idx - 1].content)
+    );
+  });
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -439,6 +446,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
   // Floor plan analysis
   const [analyzingRooms, setAnalyzingRooms] = useState(false);
+  const analyzingRoomsRef = useRef(false);
   const [roomList, setRoomList] = useState<RoomInfo[]>(() => initialSessionRef.current.roomList || []);
   const [selectedRoom, setSelectedRoom] = useState<RoomInfo | null>(() => initialSessionRef.current.selectedRoom || null);
 
@@ -695,8 +703,9 @@ const AIDesignerSidebar: React.FC<Props> = ({
   }, [floorPlan]);
 
   const analyzeRooms = async () => {
-      if (!floorPlan || analyzingRooms) return;
+      if (!floorPlan || analyzingRooms || analyzingRoomsRef.current) return;
       const identity = prevFloorPlanName.current;
+      analyzingRoomsRef.current = true;
       setAnalyzingRooms(true);
       setRoomList([]);
       setSelectedRoom(null);
@@ -711,15 +720,19 @@ const AIDesignerSidebar: React.FC<Props> = ({
         setRoomList(rooms);
 
         const roomNames = rooms.map(r => r.zhName).join('、');
-        setMessages(prev => [
-          ...prev,
-          {
-            role: 'assistant',
-            content: roomNames
-              ? `我已識別到：${roomNames}。請選擇想先渲染的空間，接著我會幫你整理視角、採光與風格需求。`
-              : '我已讀取平面圖，但沒有穩定識別到房間名稱。你可以直接輸入想渲染的空間，例如客廳、主臥或廚房。',
-          },
-        ]);
+        const recognitionContent = roomNames
+          ? `我已識別到：${roomNames}。請選擇想先渲染的空間，接著我會幫你整理視角、採光與風格需求。`
+          : '我已讀取平面圖，但沒有穩定識別到房間名稱。你可以直接輸入想渲染的空間，例如客廳、主臥或廚房。';
+        setMessages(prev => {
+          const last = prev[prev.length - 1];
+          const isTrailingRecognition =
+            last?.role === 'assistant' &&
+            (last.content.startsWith('我已識別到：') || last.content.startsWith('我已讀取平面圖，但沒有穩定識別到房間名稱'));
+          if (isTrailingRecognition) {
+            return [...prev.slice(0, -1), { role: 'assistant', content: recognitionContent }];
+          }
+          return [...prev, { role: 'assistant', content: recognitionContent }];
+        });
       } catch (e: any) {
         const message = String(e?.message || '');
         if (identity !== prevFloorPlanName.current) return;
@@ -728,6 +741,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
           : message || '請再試一次';
         setError('平面圖分析失敗：' + friendlyMessage);
       } finally {
+        analyzingRoomsRef.current = false;
         if (identity === prevFloorPlanName.current) setAnalyzingRooms(false);
       }
   };
