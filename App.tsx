@@ -17,6 +17,7 @@ import { generateDesign, editDesignImage, extractSpatialContextForRendering, eva
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
 import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStorage';
 import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
+import type { PersistedCustomGlb } from './services/customGlbLoader';
 
 const ThreeRoomViewer = lazy(() =>
   import('./components/ThreeRoomViewer').then(m => ({ default: m.ThreeRoomViewer }))
@@ -360,6 +361,7 @@ const App: React.FC = () => {
   const [measurements,setMeasurements]=useState<FurnitureSizes>({});
   const [sizePreview,setSizePreview]=useState<SizePreview|null>(null);
   const [roomFurniture, setRoomFurniture] = useState<RoomFurniture>({});
+  const [customGlbs, setCustomGlbs] = useState<PersistedCustomGlb[]>([]);
   const [selectedFloorPlanFurnitureKey, setSelectedFloorPlanFurnitureKey] = useState<EmptyRoomFurnishingKey | null>(null);
   const [selectedFloorPlanRoomId, setSelectedFloorPlanRoomId] = useState<string | null>(null);
   const activeRoom = floorPlanLayout?.rooms.find(room => room.id === selectedFloorPlanRoomId);
@@ -448,6 +450,7 @@ const App: React.FC = () => {
               items:restored.floorPlanFurnishings, transforms:restored.floorPlanFurnitureTransforms,
             },
           });
+          setCustomGlbs(restored.customGlbs ?? []);
           setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
         }
         projectHydratedRef.current = true;
@@ -479,6 +482,7 @@ const App: React.FC = () => {
         floorPlanFurnishings,
         floorPlanFurnitureTransforms,
         selectedFloorPlanRoomId,
+        customGlbs,
       };
       saveQueueRef.current = saveQueueRef.current
         .catch(() => undefined)
@@ -493,7 +497,7 @@ const App: React.FC = () => {
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId]);
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -647,6 +651,7 @@ const App: React.FC = () => {
     setSelectedFloorPlanFurnitureKey(null);
     setShowFloorPlanFurnishingPanel(false);
     setRoomFurniture({});
+    setCustomGlbs([]);
     setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
   };
@@ -705,6 +710,7 @@ const App: React.FC = () => {
     setFloorPlanLayout(layout);
     setShowFloorPlanFurnishingPanel(false);
     setRoomFurniture({});
+    setCustomGlbs([]);
     setSelectedFloorPlanRoomId(null);
     setSelectedFloorPlanFurnitureKey(null);
     if (layout.rooms.length && !usedAI) {
@@ -737,6 +743,7 @@ const App: React.FC = () => {
     setRoomDimensions({ length: '840', width: '700', height: String(sample.heightCm) });
     setFloorPlanLayout(sample.layout);
     setRoomFurniture(sample.roomFurniture);
+    setCustomGlbs([]);
     setSelectedFloorPlanRoomId('sample-living');
     setSelectedFloorPlanFurnitureKey(null);
     setFloorPlanLayoutError(null);
@@ -2088,6 +2095,8 @@ const App: React.FC = () => {
                                 targetRoomId={activeRoom?.id ?? null}
                                 selectedFurnishing={selectedFloorPlanFurnitureKey}
                                 realScenes={config.realScenes}
+                                persistedCustomGlbs={customGlbs}
+                                onCustomGlbsChange={setCustomGlbs}
                                 onSaveWalkCapture={(imageDataUrl, styleLabel) => {
                                   const blobUrl = base64ToBlobUrl(imageDataUrl);
                                   blobUrlsRef.current.add(blobUrl);

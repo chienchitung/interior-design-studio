@@ -24,10 +24,16 @@ import {
   disposeCustomGlbGroup,
   loadCustomGlbFile,
   type CustomGlbAsset,
+  type PersistedCustomGlb,
 } from '../services/customGlbLoader';
+import {
+  computeWallSnapAndClearances,
+  type ClearanceSegment,
+  type FootprintRect,
+} from '../services/snapGuides';
 import { buildSpaceSummaryReport } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
-import { FileSpreadsheet, RotateCw, Trash2, Upload } from 'lucide-react';
+import { FileSpreadsheet, Magnet, RotateCw, Trash2, Upload } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -49,6 +55,8 @@ interface FloorPlanEmptyViewerProps {
   onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => void;
   realScenes?: File[];
   onSaveWalkCapture?: (imageDataUrl: string, styleLabel: string) => void;
+  persistedCustomGlbs?: PersistedCustomGlb[];
+  onCustomGlbsChange?: (glbs: PersistedCustomGlb[]) => void;
 }
 
 const getFurnishingPalette = (style: DesignStyle) => {
@@ -492,6 +500,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   onFurnitureTransformChange,
   realScenes = [],
   onSaveWalkCapture,
+  persistedCustomGlbs = [],
+  onCustomGlbsChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -503,6 +513,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const cameraViewRef = useRef(cameraView);
   const onSelectFurnishingRef = useRef(onSelectFurnishing);
   const onFurnitureTransformChangeRef = useRef(onFurnitureTransformChange);
+  const onCustomGlbsChangeRef = useRef(onCustomGlbsChange);
+  onCustomGlbsChangeRef.current = onCustomGlbsChange;
   const furnitureTransformsRef = useRef(furnitureTransforms);
   const selectionHelperRef = useRef<THREE.BoxHelper | null>(null);
 
@@ -543,6 +555,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const [walking, setWalking] = useState(false);
   const [lightingPreset, setLightingPreset] = useState<SceneLightingPreset>('daylight');
   const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('oak');
+  const [wallSnapEnabled, setWallSnapEnabled] = useState(true);
+  const wallSnapRef = useRef(wallSnapEnabled);
+  wallSnapRef.current = wallSnapEnabled;
+  const [liveClearances, setLiveClearances] = useState<{
+    snappedX: boolean;
+    snappedZ: boolean;
+    clearances: ClearanceSegment[];
+  } | null>(null);
   const [showSpecModal, setShowSpecModal] = useState(false);
   const [customGlbs, setCustomGlbs] = useState<CustomGlbAsset[]>([]);
   const [selectedCustomGlbId, setSelectedCustomGlbId] = useState<string | null>(null);
@@ -553,6 +573,74 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const customGlbsRef = useRef<CustomGlbAsset[]>([]);
   customGlbsRef.current = customGlbs;
   const measuredCacheRef = useRef<FurnitureSizes>({});
+
+  const emitPersistedGlbs = useCallback((assets: CustomGlbAsset[]) => {
+    onCustomGlbsChangeRef.current?.(
+      assets.map(({ id, name, file, xCm, zCm, rotationDeg, scale }) => ({
+        id,
+        name,
+        file,
+        xCm,
+        zCm,
+        rotationDeg,
+        scale,
+      })),
+    );
+  }, []);
+
+  // Hydrate persisted .glb assets restored from IndexedDB without losing local scene meshes
+  useEffect(() => {
+    let active = true;
+    const syncHydrated = async () => {
+      const existingIds = new Set(customGlbsRef.current.map((a) => a.id));
+      const wantedIds = new Set(persistedCustomGlbs.map((p) => p.id));
+
+      // Remove any local assets that were cleared externally (e.g., new floor plan uploaded)
+      const toRemove = customGlbsRef.current.filter((a) => !wantedIds.has(a.id));
+      if (toRemove.length > 0) {
+        for (const asset of toRemove) {
+          sceneRef.current?.remove(asset.group);
+          disposeCustomGlbGroup(asset.group);
+        }
+        setCustomGlbs((prev) => prev.filter((a) => wantedIds.has(a.id)));
+        setSelectedCustomGlbId((prev) => (prev && wantedIds.has(prev) ? prev : null));
+        invalidate.current();
+      }
+
+      // Load any newly restored persisted GLBs not yet in memory
+      const missing = persistedCustomGlbs.filter((p) => !existingIds.has(p.id));
+      if (missing.length === 0) return;
+
+      const loaded: CustomGlbAsset[] = [];
+      for (const item of missing) {
+        try {
+          const asset = await loadCustomGlbFile(item.file, { x: item.xCm, z: item.zCm }, {
+            id: item.id,
+            name: item.name,
+            rotationDeg: item.rotationDeg,
+            scale: item.scale,
+          });
+          if (!active) {
+            disposeCustomGlbGroup(asset.group);
+            return;
+          }
+          sceneRef.current?.add(asset.group);
+          loaded.push(asset);
+        } catch {
+          // Ignore corrupted cached asset instead of blocking viewer
+        }
+      }
+      if (active && loaded.length > 0) {
+        setCustomGlbs((prev) => {
+          const seen = new Set(prev.map((a) => a.id));
+          return [...prev, ...loaded.filter((a) => !seen.has(a.id))];
+        });
+        invalidate.current();
+      }
+    };
+    void syncHydrated();
+    return () => { active = false; };
+  }, [persistedCustomGlbs]);
 
   useEffect(() => {
     return () => {
@@ -613,7 +701,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           };
       const asset = await loadCustomGlbFile(file, spawnCm);
       scene.add(asset.group);
-      setCustomGlbs((prev) => [...prev, asset]);
+      const nextAssets = [...customGlbsRef.current, asset];
+      setCustomGlbs(nextAssets);
+      emitPersistedGlbs(nextAssets);
       setSelectedCustomGlbId(asset.id);
       invalidate.current();
     } catch (err) {
@@ -621,34 +711,34 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     } finally {
       setGlbLoading(false);
     }
-  }, [layout]);
+  }, [layout, emitPersistedGlbs]);
 
   const updateCustomGlb = useCallback((id: string, updater: (asset: CustomGlbAsset) => CustomGlbAsset) => {
-    setCustomGlbs((prev) =>
-      prev.map((asset) => {
-        if (asset.id !== id) return asset;
-        const next = updater(asset);
-        next.group.position.set(next.xCm / 100, 0, next.zCm / 100);
-        next.group.rotation.y = THREE.MathUtils.degToRad(next.rotationDeg);
-        next.group.scale.setScalar(next.scale);
-        return next;
-      }),
-    );
+    const nextAssets = customGlbsRef.current.map((asset) => {
+      if (asset.id !== id) return asset;
+      const next = updater(asset);
+      next.group.position.set(next.xCm / 100, 0, next.zCm / 100);
+      next.group.rotation.y = THREE.MathUtils.degToRad(next.rotationDeg);
+      next.group.scale.setScalar(next.scale);
+      return next;
+    });
+    setCustomGlbs(nextAssets);
+    emitPersistedGlbs(nextAssets);
     invalidate.current();
-  }, []);
+  }, [emitPersistedGlbs]);
 
   const removeCustomGlb = useCallback((id: string) => {
-    setCustomGlbs((prev) => {
-      const target = prev.find((a) => a.id === id);
-      if (target) {
-        sceneRef.current?.remove(target.group);
-        disposeCustomGlbGroup(target.group);
-      }
-      return prev.filter((a) => a.id !== id);
-    });
+    const target = customGlbsRef.current.find((a) => a.id === id);
+    if (target) {
+      sceneRef.current?.remove(target.group);
+      disposeCustomGlbGroup(target.group);
+    }
+    const nextAssets = customGlbsRef.current.filter((a) => a.id !== id);
+    setCustomGlbs(nextAssets);
+    emitPersistedGlbs(nextAssets);
     setSelectedCustomGlbId((prev) => (prev === id ? null : prev));
     invalidate.current();
-  }, []);
+  }, [emitPersistedGlbs]);
 
   React.useLayoutEffect(() => {
     const mount = mountRef.current;
@@ -674,12 +764,71 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerStart: { x: number; y: number } | null = null;
+    let snapGuideGroup: THREE.Group | null = null;
+    const clearSnapGuides = () => {
+      if (!snapGuideGroup) return;
+      scene.remove(snapGuideGroup);
+      snapGuideGroup.traverse((obj) => {
+        if (obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
+          obj.geometry.dispose();
+          (obj.material as THREE.Material).dispose();
+        }
+      });
+      snapGuideGroup = null;
+    };
+    const renderSnapGuides = (clearances: ClearanceSegment[]) => {
+      clearSnapGuides();
+      if (clearances.length === 0) return;
+      const g = new THREE.Group();
+      g.name = 'SnapGuides';
+      const y = 0.62;
+      for (const seg of clearances) {
+        const color = seg.status === 'snapped' ? 0x38bdf8 : seg.status === 'tight' ? 0xf59e0b : 0x34d399;
+        const pts = [
+          new THREE.Vector3(seg.from.x / 100, y, seg.from.y / 100),
+          new THREE.Vector3(seg.to.x / 100, y, seg.to.y / 100),
+        ];
+        // Add tiny end-ticks perpendicular to the dimension line
+        const isHoriz = seg.direction === 'left' || seg.direction === 'right';
+        const tick = 0.07;
+        for (const p of pts) {
+          if (isHoriz) {
+            pts.push(new THREE.Vector3(p.x, y, p.z - tick), new THREE.Vector3(p.x, y, p.z + tick));
+          } else {
+            pts.push(new THREE.Vector3(p.x - tick, y, p.z), new THREE.Vector3(p.x + tick, y, p.z));
+          }
+        }
+        const geo = new THREE.BufferGeometry().setFromPoints(pts);
+        const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 });
+        g.add(new THREE.LineSegments(geo, mat));
+      }
+      scene.add(g);
+      snapGuideGroup = g;
+    };
+
+    const collectObstacleFootprints = (excludeGroup: THREE.Group): FootprintRect[] => {
+      const nonFloorKinds = new Set(['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser']);
+      const all = [...furnitureGroupsRef.current, ...customGlbsRef.current.map((a) => a.group)];
+      return all.flatMap((g) => {
+        if (g === excludeGroup) return [];
+        if (g.userData.kind && nonFloorKinds.has(g.userData.kind)) return [];
+        const b = new THREE.Box3().setFromObject(g);
+        if (b.isEmpty()) return [];
+        return [{ minX: b.min.x * 100, maxX: b.max.x * 100, minY: b.min.z * 100, maxY: b.max.z * 100 }];
+      });
+    };
+
     let dragState: {
       key?: EmptyRoomFurnishingKey;
       customGlbId?: string;
       group: THREE.Group;
       startPoint: THREE.Vector3;
       startPosition: THREE.Vector3;
+      halfX: number;
+      halfZ: number;
+      otherBoxes: FootprintRect[];
+      snappedDeltaXcm: number;
+      snappedDeltaZcm: number;
     } | null = null;
     const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const setPointer = (event: PointerEvent) => {
@@ -698,6 +847,27 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       while (object && !object.userData.furnishingKey && !object.userData.customGlbId) object = object.parent;
       return object instanceof THREE.Group ? object : null;
     };
+    const startDrag = (event: PointerEvent, group: THREE.Group, ids: { key?: EmptyRoomFurnishingKey; customGlbId?: string }) => {
+      const startPoint = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return false;
+      const box = new THREE.Box3().setFromObject(group);
+      const size = box.getSize(new THREE.Vector3());
+      dragState = {
+        ...ids,
+        group,
+        startPoint,
+        startPosition: group.position.clone(),
+        halfX: Math.max(5, (size.x * 100) / 2),
+        halfZ: Math.max(5, (size.z * 100) / 2),
+        otherBoxes: collectObstacleFootprints(group),
+        snappedDeltaXcm: 0,
+        snappedDeltaZcm: 0,
+      };
+      controls.enabled = false;
+      renderer.domElement.style.cursor = 'grabbing';
+      renderer.domElement.setPointerCapture(event.pointerId);
+      return true;
+    };
     const onPointerDown = (event: PointerEvent) => {
       if (walkingRef.current) return;
       pointerStart = { x: event.clientX, y: event.clientY };
@@ -706,12 +876,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const customGlbId = group.userData.customGlbId as string;
         setSelectedCustomGlbId(customGlbId);
         if (cameraViewRef.current !== 'top') return;
-        const startPoint = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return;
-        dragState = { customGlbId, group, startPoint, startPosition: group.position.clone() };
-        controls.enabled = false;
-        renderer.domElement.style.cursor = 'grabbing';
-        renderer.domElement.setPointerCapture(event.pointerId);
+        startDrag(event, group, { customGlbId });
         return;
       }
       if (!group?.userData.furnishingKey) return;
@@ -720,36 +885,46 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       onSelectFurnishingRef.current?.(key, group.userData.roomId);
       if (group.userData.roomId !== activeRoomRef.current) { pointerStart = null; return; }
       if (cameraViewRef.current !== 'top' || !onFurnitureTransformChangeRef.current) return;
-      const startPoint = new THREE.Vector3();
-      if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return;
-      dragState = { key, group, startPoint, startPosition: group.position.clone() };
-      controls.enabled = false;
-      renderer.domElement.style.cursor = 'grabbing';
-      renderer.domElement.setPointerCapture(event.pointerId);
+      startDrag(event, group, { key });
     };
     const onPointerMove = (event: PointerEvent) => {
       if (!dragState) return;
       setPointer(event);
       const currentPoint = new THREE.Vector3();
       if (!raycaster.ray.intersectPlane(floorPlane, currentPoint)) return;
-      dragState.group.position.set(
-        dragState.startPosition.x + currentPoint.x - dragState.startPoint.x,
-        dragState.startPosition.y,
-        dragState.startPosition.z + currentPoint.z - dragState.startPoint.z,
+      const rawXcm = (dragState.startPosition.x + currentPoint.x - dragState.startPoint.x) * 100;
+      const rawZcm = (dragState.startPosition.z + currentPoint.z - dragState.startPoint.z) * 100;
+      const snapRes = computeWallSnapAndClearances(
+        { x: rawXcm, z: rawZcm },
+        { halfX: dragState.halfX, halfZ: dragState.halfZ },
+        layout.walls,
+        dragState.otherBoxes,
+        { snapEnabled: wallSnapRef.current && !event.shiftKey, snapThresholdCm: 18, gridStepCm: 5 },
       );
+      dragState.snappedDeltaXcm = snapRes.xCm - dragState.startPosition.x * 100;
+      dragState.snappedDeltaZcm = snapRes.zCm - dragState.startPosition.z * 100;
+      dragState.group.position.set(snapRes.xCm / 100, dragState.startPosition.y, snapRes.zCm / 100);
       selectionHelperRef.current?.setFromObject(dragState.group);
+      renderSnapGuides(snapRes.clearances);
+      setLiveClearances({
+        snappedX: snapRes.snappedX,
+        snappedZ: snapRes.snappedZ,
+        clearances: snapRes.clearances,
+      });
       invalidate.current();
     };
     const onPointerUp = (event: PointerEvent) => {
       if (walkingRef.current) return;
       if (dragState) {
-        const deltaXcm = (dragState.group.position.x - dragState.startPosition.x) * 100;
-        const deltaZcm = (dragState.group.position.z - dragState.startPosition.z) * 100;
+        clearSnapGuides();
+        setLiveClearances(null);
+        const deltaXcm = dragState.snappedDeltaXcm;
+        const deltaZcm = dragState.snappedDeltaZcm;
         if (dragState.customGlbId) {
           const glbId = dragState.customGlbId;
           if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) {
-            const nextX = Math.round((dragState.group.position.x * 100) / 5) * 5;
-            const nextZ = Math.round((dragState.group.position.z * 100) / 5) * 5;
+            const nextX = Math.round(dragState.group.position.x * 100);
+            const nextZ = Math.round(dragState.group.position.z * 100);
             updateCustomGlb(glbId, (asset) => ({ ...asset, xCm: nextX, zCm: nextZ }));
           } else {
             dragState.group.position.copy(dragState.startPosition);
@@ -758,8 +933,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           const previous = furnitureTransformsRef.current[dragState.key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
           if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) onFurnitureTransformChangeRef.current?.(dragState.key, {
             ...previous,
-            offsetXcm: Math.round((previous.offsetXcm + deltaXcm) / 5) * 5,
-            offsetZcm: Math.round((previous.offsetZcm + deltaZcm) / 5) * 5,
+            offsetXcm: Math.round(previous.offsetXcm + deltaXcm),
+            offsetZcm: Math.round(previous.offsetZcm + deltaZcm),
           });
           dragState.group.position.copy(dragState.startPosition);
         }
@@ -1006,6 +1181,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     requestRender();
 
     return () => {
+      clearSnapGuides();
       walkRig.current = null;
       sceneRigRef.current = null;
       // Detach custom GLBs before traversing/disposing structural meshes so they persist across rebuilds.
@@ -1445,7 +1621,31 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           {exporting ? '匯出中…' : '匯出 GLB'}
         </button>
       </div>
-      <div className="absolute bottom-4 left-4 z-10 flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md">
+      {liveClearances && liveClearances.clearances.length > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-4 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
+          {(liveClearances.snappedX || liveClearances.snappedZ) && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 px-1.5 py-0.5 text-[11px] text-sky-300">
+              <Magnet size={11} />已貼牆對齊
+            </span>
+          )}
+          {liveClearances.clearances.map((seg) => {
+            const dirLabel = { left: '左', right: '右', top: '上', bottom: '下' }[seg.direction];
+            const tone =
+              seg.status === 'snapped'
+                ? 'text-sky-300'
+                : seg.status === 'tight'
+                  ? 'text-amber-300'
+                  : 'text-emerald-300';
+            return (
+              <span key={seg.direction} className={`tabular-nums ${tone}`}>
+                {dirLabel} {seg.status === 'snapped' ? '貼牆' : `${seg.distanceCm} cm`}
+              </span>
+            );
+          })}
+          <span className="text-[10px] font-normal text-neutral-500">按住 Shift 暫停磁吸</span>
+        </div>
+      )}
+      <div className="absolute bottom-4 left-4 z-10 flex items-center gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md">
         {([
           { key: 'perspective' as const, label: '3D 透視' },
           { key: 'top' as const, label: '俯視配置' },
@@ -1458,6 +1658,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${cameraView === view.key ? 'bg-white text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
           >{view.label}</button>
         ))}
+        {cameraView === 'top' && (
+          <button
+            type="button"
+            aria-pressed={wallSnapEnabled}
+            onClick={() => setWallSnapEnabled((v) => !v)}
+            title="拖曳家具時自動貼齊牆面並顯示走道淨距（拖曳時按住 Shift 可暫時關閉）"
+            className={`ml-1 flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition-colors ${
+              wallSnapEnabled
+                ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Magnet size={12} />
+            {wallSnapEnabled ? '靠牆磁吸' : '自由移動'}
+          </button>
+        )}
       </div>
       <div className="absolute bottom-4 right-4 z-10 flex max-w-[62%] flex-wrap items-center justify-end gap-1.5">
         <div className="flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md" role="group" aria-label="光線氛圍">

@@ -9,6 +9,7 @@ import {
   ProjectBrief,
   RoomType,
 } from '../types';
+import type { PersistedCustomGlb } from './customGlbLoader';
 
 const DATABASE_NAME = 'roomwise-projects';
 const STORE_NAME = 'snapshots';
@@ -25,6 +26,16 @@ type StoredFile = {
 type StoredVersion = {
   record: Omit<DesignVersionRecord, 'imageUrl'>;
   image: Blob;
+};
+
+type StoredCustomGlb = {
+  id: string;
+  name: string;
+  file: StoredFile;
+  xCm: number;
+  zCm: number;
+  rotationDeg: number;
+  scale: number;
 };
 
 export type ProjectSnapshot = {
@@ -47,6 +58,7 @@ export type ProjectSnapshot = {
   floorPlanFurnishings: EmptyRoomFurnishingKey[];
   floorPlanFurnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
+  customGlbs?: StoredCustomGlb[];
 };
 
 export type ProjectSnapshotInput = {
@@ -61,11 +73,13 @@ export type ProjectSnapshotInput = {
   floorPlanFurnishings: EmptyRoomFurnishingKey[];
   floorPlanFurnitureTransforms: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
+  customGlbs?: PersistedCustomGlb[];
 };
 
 export type RestoredProject = Omit<ProjectSnapshotInput, 'versionRecords'> & {
   versionRecords: DesignVersionRecord[];
   history: string[];
+  customGlbs: PersistedCustomGlb[];
 };
 
 const openDatabase = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
@@ -124,6 +138,15 @@ export const saveProjectSnapshot = async (input: ProjectSnapshotInput): Promise<
     const { imageUrl, ...metadata } = record;
     return { record: metadata, image: await imageSourceToBlob(imageUrl) };
   }));
+  const customGlbs: StoredCustomGlb[] = (input.customGlbs ?? []).map(glb => ({
+    id: glb.id,
+    name: glb.name,
+    file: storeFile(glb.file),
+    xCm: glb.xCm,
+    zCm: glb.zCm,
+    rotationDeg: glb.rotationDeg,
+    scale: glb.scale,
+  }));
   const snapshot: ProjectSnapshot = {
     schemaVersion: SCHEMA_VERSION,
     updatedAt: Date.now(),
@@ -144,6 +167,7 @@ export const saveProjectSnapshot = async (input: ProjectSnapshotInput): Promise<
     floorPlanFurnishings: input.floorPlanFurnishings,
     floorPlanFurnitureTransforms: input.floorPlanFurnitureTransforms,
     selectedFloorPlanRoomId: input.selectedFloorPlanRoomId,
+    customGlbs,
   };
   await runStoreRequest('readwrite', store => store.put(snapshot, ACTIVE_PROJECT_KEY));
   return snapshot.updatedAt;
@@ -159,6 +183,16 @@ export const loadProjectSnapshot = async (): Promise<RestoredProject | null> => 
     history.push(imageUrl);
     return { ...version.record, imageUrl };
   });
+
+  const customGlbs: PersistedCustomGlb[] = (snapshot.customGlbs ?? []).map(stored => ({
+    id: stored.id,
+    name: stored.name,
+    file: restoreFile(stored.file),
+    xCm: stored.xCm,
+    zCm: stored.zCm,
+    rotationDeg: stored.rotationDeg,
+    scale: stored.scale,
+  }));
 
   return {
     config: {
@@ -179,6 +213,7 @@ export const loadProjectSnapshot = async (): Promise<RestoredProject | null> => 
     floorPlanFurnishings: snapshot.floorPlanFurnishings,
     floorPlanFurnitureTransforms: snapshot.floorPlanFurnitureTransforms ?? {},
     selectedFloorPlanRoomId: snapshot.selectedFloorPlanRoomId ?? null,
+    customGlbs,
   };
 };
 

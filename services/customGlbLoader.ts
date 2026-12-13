@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 
-export interface CustomGlbAsset {
+export interface PersistedCustomGlb {
   id: string;
   name: string;
-  group: THREE.Group;
-  baseWidthCm: number;
-  baseDepthCm: number;
-  baseHeightCm: number;
+  file: File;
   xCm: number;
   zCm: number;
   rotationDeg: number;
   scale: number;
+}
+
+export interface CustomGlbAsset extends PersistedCustomGlb {
+  group: THREE.Group;
+  baseWidthCm: number;
+  baseDepthCm: number;
+  baseHeightCm: number;
 }
 
 /**
@@ -37,6 +41,7 @@ export function computeGlbNormalizationScale(sizeMeters: { x: number; y: number;
 export async function loadCustomGlbFile(
   file: File,
   spawnCm: { x: number; z: number },
+  existing?: { id: string; name?: string; rotationDeg?: number; scale?: number },
 ): Promise<CustomGlbAsset> {
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
@@ -79,8 +84,10 @@ export async function loadCustomGlbFile(
   });
 
   const wrapper = new THREE.Group();
-  const cleanName = file.name.replace(/\.(glb|gltf)$/i, '') || '匯入寫實家具';
-  const id = `glb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const cleanName = existing?.name || file.name.replace(/\.(glb|gltf)$/i, '') || '匯入寫實家具';
+  const id = existing?.id || `glb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const rotationDeg = existing?.rotationDeg ?? 0;
+  const scale = existing?.scale ?? 1;
   wrapper.name = `custom-glb-${cleanName}`;
   wrapper.userData = {
     customGlbId: id,
@@ -88,19 +95,22 @@ export async function loadCustomGlbFile(
   };
   wrapper.add(modelRoot);
   wrapper.position.set(spawnCm.x / 100, 0, spawnCm.z / 100);
+  wrapper.rotation.y = THREE.MathUtils.degToRad(rotationDeg);
+  wrapper.scale.setScalar(scale);
 
   const finalSize = scaledBox.getSize(new THREE.Vector3());
   return {
     id,
     name: cleanName,
+    file,
     group: wrapper,
     baseWidthCm: Math.max(10, finalSize.x * 100),
     baseDepthCm: Math.max(10, finalSize.z * 100),
     baseHeightCm: Math.max(10, finalSize.y * 100),
     xCm: spawnCm.x,
     zCm: spawnCm.z,
-    rotationDeg: 0,
-    scale: 1,
+    rotationDeg,
+    scale,
   };
 }
 
