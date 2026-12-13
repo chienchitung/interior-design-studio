@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFloorPlanModel } from '../services/floorPlanModel.ts';
 import { createWalkSpace } from '../services/walkSpace.ts';
+import { createSampleApartmentData } from '../services/sampleFloorPlan.ts';
+import { traceRooms } from '../services/planRooms.ts';
 
 const bounds = { minX:-300, maxX:300, minY:-250, maxY:250 };
 const wall = { id:'wall', x1:0, x2:0, y1:-250, y2:250, thicknessCm:12 };
@@ -30,4 +32,17 @@ test('bounds, furniture and diagonal wall block movement', () => {
 });
 test('no valid start on a fully obstructed plan', () => {
   assert.equal(createWalkSpace(bounds,[],[bounds]).spawn(),null);
+});
+
+test('entry routes account for furniture blocking an interior or exterior door', () => {
+  const {layout, heightCm} = createSampleApartmentData();
+  const {pieces} = buildFloorPlanModel(layout, heightCm);
+  const {outline} = traceRooms(layout.walls);
+  const blocked = (obstacles) => createWalkSpace(layout.bounds, pieces, obstacles, outline)
+    .unreachableRooms(layout.rooms).map(r => r.id);
+  assert.deepEqual(blocked([]), []);
+  assert.deepEqual(blocked([{minX:25,maxX:50,minY:-150,maxY:-55}]), ['sample-master']);
+  assert.equal(blocked([{minX:-355,maxX:-190,minY:300,maxY:345}]).length, layout.rooms.length);
+  assert.equal(createWalkSpace(layout.bounds, pieces, []).unreachableRooms(layout.rooms), null);
+  assert.equal(createWalkSpace(layout.bounds, [], [], outline).unreachableRooms(layout.rooms), null);
 });

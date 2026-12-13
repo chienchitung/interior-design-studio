@@ -22,8 +22,63 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
       const v = Math.max(0, Math.abs(dx*wall.sin + dz*wall.cos) - wall.thickness/2);
       if (u*u + v*v < radius*radius) return false;
     }
-    return ignoreFurniture || !furniture.some(b => Math.hypot(Math.max(0, b.minX-x, x-b.maxX),
-      Math.max(0, b.minY-z, z-b.maxY)) < radius);
+    if (!ignoreFurniture) for (const b of furniture) {
+      const dx = Math.max(0, b.minX-x, x-b.maxX);
+      if (dx >= radius) continue;
+      const dz = Math.max(0, b.minY-z, z-b.maxY);
+      if (dx*dx + dz*dz < radius*radius) return false;
+    }
+    return true;
+  }
+  // Approximate routes with the same clearance and maximum step used by move().
+  // Skip ambiguous outlines and oversized grids instead of claiming a route.
+  function unreachableRooms(rooms: EmptySpaceLayout['rooms']) {
+    const step = 8;
+    const cols = Math.ceil((bounds.maxX - bounds.minX) / step);
+    const rows = Math.ceil((bounds.maxY - bounds.minY) / step);
+    const count = cols * rows;
+    if (outline.length < 3 || !rooms.length || !(count > 0 && count <= 30000) ||
+        count * (walls.length + furniture.length + outline.length + rooms.length) > 12000000) return null;
+    const seen = new Uint8Array(count);
+    const queue: number[] = [];
+    const xAt = (i: number) => bounds.minX + (i % cols) * step;
+    const zAt = (i: number) => bounds.minY + Math.floor(i / cols) * step;
+    function visit(col: number, row: number) {
+      if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+      const i = row * cols + col;
+      if (seen[i]) return;
+      seen[i] = 1;
+      if (clear(xAt(i), zAt(i))) queue.push(i);
+    }
+    let hasEntry = false;
+    for (const p of pieces) {
+      if (p.opening?.type !== 'door' || p.head < 180) continue;
+      const nx = Math.sin(p.angle), nz = Math.cos(p.angle);
+      const positive = insidePolygon(outline, p.x + nx, p.z + nz);
+      if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) continue;
+      hasEntry = true;
+      const offset = (positive ? 1 : -1) * (radius + step / 2);
+      const half = p.length / 2 - radius;
+      for (let along = -Math.floor(half / step) * step; along <= half; along += step) {
+        const x = p.x + offset * nx + along * nz;
+        const z = p.z + offset * nz - along * nx;
+        visit(Math.round((x - bounds.minX) / step), Math.round((z - bounds.minY) / step));
+      }
+    }
+    if (!hasEntry) return null;
+    const remaining = new Set(rooms.filter(room => room.polygon.length >= 3));
+    for (const i of queue) {
+      for (const room of remaining) {
+        if (insidePolygon(room.polygon, xAt(i), zAt(i))) remaining.delete(room);
+      }
+      if (!remaining.size) break;
+      const col = i % cols, row = Math.floor(i / cols);
+      visit(col - 1, row);
+      visit(col + 1, row);
+      visit(col, row - 1);
+      visit(col, row + 1);
+    }
+    return [...remaining];
   }
   function move(pose: Pose, dx: number, dz: number) {
     const steps = Math.ceil(Math.hypot(dx,dz)/8);
@@ -66,5 +121,5 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     }
     return best;
   }
-  return { clear, move, spawn };
+  return { clear, move, spawn, unreachableRooms };
 }

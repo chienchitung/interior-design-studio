@@ -146,6 +146,12 @@ export function Walkthrough({
     let pose: Pose | null = space.spawn();
     poseRef.current = pose;
     if (!pose) setHint('找不到可站立的位置，請點小地圖空白處或校正比例。');
+    else {
+      const blocked = space.unreachableRooms(layout.rooms);
+      setHint(blocked?.length
+        ? '從入口可能無法走到' + blocked.map(room => room.name).join('、') + '，請核對門窗位置與家具間距。'
+        : '');
+    }
 
     // Matterport-style floor navigation target ring
     const ringGeo = new THREE.RingGeometry(0.14, 0.21, 32);
@@ -453,7 +459,7 @@ export function Walkthrough({
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', reset);
     };
-  }, [rig, pieces, b, heightCm, exit, outline]);
+  }, [rig, pieces, b, heightCm, exit, outline, layout.rooms]);
 
   useEffect(() => {
     if (!capture || busy) return;
