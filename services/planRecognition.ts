@@ -1,4 +1,5 @@
 import { kindOf } from './furnitureSize.ts';
+import { isKitchen, modules } from './kitchen.ts';
 import type {
   EmptyRoomFurnishingKey,
   EmptySpaceLayout,
@@ -34,6 +35,10 @@ export const symbols = {
   office_desk: ['書桌椅', 115, 118],
   wardrobe: ['衣櫃', 128, 44],
   bookcase: ['書櫃', 145, 30],
+  kitchen_sink: ['水槽櫃', modules.kitchen_sink.base.width, modules.kitchen_sink.base.depth],
+  kitchen_hob: ['爐櫃', modules.kitchen_hob.base.width, modules.kitchen_hob.base.depth],
+  kitchen_fridge: ['冰箱', modules.kitchen_fridge.base.width, modules.kitchen_fridge.base.depth],
+  kitchen_base: ['下櫃', modules.kitchen_base.base.width, modules.kitchen_base.base.depth],
 } as const satisfies Partial<Record<EmptyRoomFurnishingKey, readonly [string, number, number]>>;
 export type SymbolKey = keyof typeof symbols;
 export interface SymbolMatch {
@@ -41,7 +46,41 @@ export interface SymbolMatch {
   center: Point2D;
   rotation: number;
   scale: number;
+  footprint?: { width: number; depth: number };
 }
+// Same symbol at nearby coordinates can come from several strokes or both
+// recognition sources. Keep separate objects when their centres are distinct.
+export function sameSymbol(
+  layout: EmptySpaceLayout,
+  item: SymbolMatch,
+  other: Pick<SymbolMatch, 'key' | 'center'>,
+) {
+  if (item.key !== other.key) return false;
+  const [, width, depth] = symbols[item.key];
+  const distance =
+    Math.hypot(item.center.x - other.center.x, item.center.y - other.center.y) * layout.scale.cmPerPixel;
+  return distance < Math.min(width, depth) * item.scale * 0.45;
+}
+
+export function alreadyPlaced(
+  layout: EmptySpaceLayout,
+  room: RoomFurniture[string] | undefined,
+  item: SymbolMatch,
+) {
+  return (
+    room?.items.some((key) => {
+      if (kindOf(key) !== item.key) return false;
+      const center = room.transforms[key]?.planCenterPx;
+      // Keep hand-placed items without an image anchor, just as before.
+      return !center || sameSymbol(layout, item, { key: item.key, center });
+    }) ?? false
+  );
+}
+
+export function symbolId(item: SymbolMatch) {
+  return [item.key, item.center.x, item.center.y].join('/');
+}
+
 export interface Suggestion {
   id: string;
   use?: Use;
@@ -72,6 +111,7 @@ function inferUse(items: SymbolMatch[]): Use | undefined {
   const has = (k: SymbolKey) => items.some((item) => item.key === k);
   if (has('bedroom_bed')) return 'bedroom';
   if (has('living_sofa')) return has('dining_set') ? 'combined' : 'living';
+  if (has('kitchen_hob')) return 'kitchen';
   if (has('dining_set')) return 'dining';
 }
 
@@ -90,7 +130,7 @@ export function reviewMatches(layout: EmptySpaceLayout, raw: unknown): Suggestio
     for (const item of row.items.slice(0, 24)) {
       if (typeof item?.key !== 'string' || !Object.hasOwn(symbols, item.key)) continue;
       const key = item.key as SymbolKey;
-      if (group.items.some((other) => other.key === key)) continue;
+
       if (
         !Array.isArray(item.box) ||
         item.box.length !== 4 ||
@@ -108,7 +148,15 @@ export function reviewMatches(layout: EmptySpaceLayout, raw: unknown): Suggestio
       if (rotation % 180) [w, h] = [h, w];
       const [, sw, sh] = symbols[key];
       if (w / sw < 0.4 || w / sw > 2 || h / sh < 0.4 || h / sh > 2) continue;
-      group.items.push({ key, center, rotation, scale: closestScale((w / sw + h / sh) / 2) });
+      const match: SymbolMatch = { key, center, rotation, scale: closestScale((w / sw + h / sh) / 2) };
+      // A plan gives us a footprint, never the height of the cabinet.
+      if (key === 'wardrobe' || key === 'bookcase' || isKitchen(key)) {
+        match.scale = 1;
+        if (layout.scale.confidence === 'calibrated') {
+          match.footprint = { width: Math.round(w * 10) / 10, depth: Math.round(h * 10) / 10 };
+        }
+      }
+      if (!group.items.some((other) => sameSymbol(layout, match, other))) group.items.push(match);
     }
   }
   for (const group of result) group.use ??= inferUse(group.items);
@@ -253,12 +301,15 @@ export function applySuggestions(layout: EmptySpaceLayout, furniture: RoomFurnit
     const items = [...original.items],
       transforms = { ...original.transforms };
     for (const item of group.items) {
-      if (items.some(key=>kindOf(key)===item.key)) continue;
-      items.push(item.key);
-      transforms[item.key] = {
+      if (alreadyPlaced(layout, { items, transforms }, item)) continue;
+      let key: EmptyRoomFurnishingKey = item.key;
+      for (let i = 2; items.includes(key); i++) key = `${item.key}#${i}`;
+      items.push(key);
+      transforms[key] = {
         planCenterPx: item.center,
         rotationDeg: item.rotation,
         scale: item.scale,
+        ...(item.footprint ? { dimensions: { ...item.footprint } } : {}),
         offsetXcm: 0,
         offsetZcm: 0,
       };

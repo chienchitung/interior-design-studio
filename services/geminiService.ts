@@ -1225,10 +1225,12 @@ relative to the ENTIRE image including margins, origin top left, y down.
 Return a JSON array only. Each row has room (integer), use (string) and items (array).
 Allowed use values: ${Object.keys(uses).join(', ')}, unknown. combined means living and dining.
 Each item has key, box [top,left,bottom,right] in the SAME coordinate system, and rotation.
-Allowed keys: ${Object.keys(symbols).join(', ')}. One instance per key per room.
+Allowed keys: ${Object.keys(symbols).join(', ')}. Include every distinct visible instance, even if several have the same key in one room. Do not duplicate the same object.
 Include chairs in office_desk. For dining_set give only the tabletop box.
 Rotation is counterclockwise in degrees (0,90,180,270). At 0 the bed head is at top,
-sofa back at bottom, desk chair at bottom, table long axis horizontal.
+sofa back at bottom, desk chair at bottom, table long axis horizontal, cabinets facing down.
+For cabinets give the full footprint without door swings. Only include kitchen modules with distinct
+outlines. Never add a kitchen_base under a sink or hob or guess overhead furniture.
 Do not invent objects. Omit uncertain items. Do not change partitions.
 Rooms: ${JSON.stringify(rooms)}`;
   const response = await generateContent({

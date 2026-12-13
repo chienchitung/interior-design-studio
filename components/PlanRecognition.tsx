@@ -1,10 +1,12 @@
-import { kindOf } from '../services/furnitureSize';
 import React, { useEffect, useRef, useState } from 'react';
 import { ScanLine, Sparkles, X } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
 import { selectedModel } from '../services/aiModels';
 import {
   applySuggestions,
+  alreadyPlaced,
+  sameSymbol,
+  symbolId,
   canLabel,
   imagePoint,
   readLocalSymbols,
@@ -102,7 +104,10 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
           return {
             id,
             use: base?.use ?? ai?.use,
-            items: [...items, ...(ai?.items ?? []).filter((i) => !items.some((item) => item.key === i.key))],
+            items: [
+              ...items,
+              ...(ai?.items ?? []).filter((i) => !items.some((item) => sameSymbol(layout, i, item))),
+            ],
           };
         }),
       );
@@ -125,12 +130,16 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
     return {
       id: room.id,
       use: canLabel(layout, room) ? (choices[room.id] ?? match?.use) || undefined : undefined,
-      items: (match?.items ?? []).filter((item) => !furniture[room.id]?.items.some(key=>kindOf(key)===item.key)),
+      items: (match?.items ?? []).filter((item) => !alreadyPlaced(layout, furniture[room.id], item)),
     };
   });
+  function itemLabel(id: string, item: Suggestion['items'][number]) {
+    const same = rows.find((r) => r.id === id)?.items.filter((m) => m.key === item.key) ?? [];
+    return symbols[item.key][0] + (same.length > 1 ? ' ' + (same.indexOf(item) + 1) : '');
+  }
   const selected = rows.map((row) => ({
     ...row,
-    items: row.items.filter((item) => !excluded.has(row.id + '/' + item.key)),
+    items: row.items.filter((item) => !excluded.has(row.id + '/' + symbolId(item))),
   }));
   const labels = selected.filter((row) => row.use).length;
   const count = selected.reduce((sum, row) => sum + row.items.length, 0);
@@ -190,11 +199,14 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
                   <text x={x} y={y + size * 0.35} fontSize={size * 1.1} fill="white" textAnchor="middle">
                     {i + 1}
                   </text>
-                  {selected[i].items.map(({ key, center, rotation, scale }) => {
-                    const [label, width, depth] = symbols[key];
+                  {selected[i].items.map((item) => {
+                    const { key, center, rotation, scale } = item;
+                    const width = item.footprint?.width ?? symbols[key][1];
+                    const depth = item.footprint?.depth ?? symbols[key][2];
+                    const label = itemLabel(room.id, item);
                     const k = scale / layout.scale.cmPerPixel;
                     return (
-                      <g key={key} transform={`translate(${center.x} ${center.y})`}>
+                      <g key={symbolId(item)} transform={`translate(${center.x} ${center.y})`}>
                         <rect
                           transform={`rotate(${-rotation})`}
                           x={(-width * k) / 2}
@@ -273,13 +285,20 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
                   </label>
                 )}
                 {items.map((item) => (
-                  <label key={item.key} className="mt-2 flex items-center gap-2 text-indigo-200">
+                  <label key={symbolId(item)} className="mt-2 flex items-center gap-2 text-indigo-200">
                     <input
                       type="checkbox"
-                      checked={!excluded.has(id + '/' + item.key)}
-                      onChange={() => toggle(id + '/' + item.key)}
+                      checked={!excluded.has(id + '/' + symbolId(item))}
+                      onChange={() => toggle(id + '/' + symbolId(item))}
                     />
-                    {symbols[item.key][0]}
+                    <span>
+                      {itemLabel(id, item)}
+                      {item.footprint && (
+                        <span className="block text-neutral-300">
+                          估寬 {item.footprint.width} × 深 {item.footprint.depth} cm · 高度用預設值
+                        </span>
+                      )}
+                    </span>
                   </label>
                 ))}
                 {!canLabel(layout, layout.rooms[i]) && !items.length && (

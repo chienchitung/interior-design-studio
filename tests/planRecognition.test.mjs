@@ -134,3 +134,37 @@ test('image anchors survive changing scale and non-centered drawing margins', ()
   assert.deepEqual(modelPoint(scaled, px), { x: -30, y: 30 });
   assert.deepEqual(imagePoint(scaled, modelPoint(scaled, px)), px);
 });
+
+test('two beds in one room stay separate and repeated recognition does not overwrite edits', () => {
+  const second = { ...bed, box: [150, 285, 500, 447] };
+  const matches = reviewMatches(layout, [
+    { room: 1, items: [bed, second, { ...second, box: [154, 287, 504, 449] }] },
+  ]);
+  assert.equal(matches[0].items.length, 2);
+  const first = applySuggestions(layout, {}, matches);
+  const room = first.furniture['1'];
+  assert.deepEqual(room.items, ['bedroom_bed', 'bedroom_bed#2']);
+  room.transforms['bedroom_bed#2'].offsetZcm = 25;
+  const again = applySuggestions(first.layout, first.furniture, matches);
+  assert.deepEqual(again.furniture, first.furniture);
+});
+
+test('cabinet footprints follow calibrated rotation but do not scale height', () => {
+  const calibrated = { ...layout, scale: { confidence: 'calibrated', cmPerPixel: 1 } };
+  const raw = [
+    {
+      room: 1,
+      items: [
+        { key: 'wardrobe', box: [200, 200, 500, 255], rotation: 90 },
+        { key: 'kitchen_hob', box: [600, 230, 700, 311], rotation: 0 },
+      ],
+    },
+  ];
+  const suggestions = reviewMatches(calibrated, raw);
+  const { furniture } = applySuggestions(calibrated, {}, suggestions);
+  const transforms = furniture['1'].transforms;
+  assert.deepEqual(transforms.wardrobe.dimensions, { width: 180, depth: 55 });
+  assert.equal(transforms.wardrobe.scale, 1);
+  assert.deepEqual(transforms.kitchen_hob.dimensions, { width: 81, depth: 60 });
+  assert.equal(reviewMatches(layout, raw)[0].items[0].footprint, undefined);
+});
