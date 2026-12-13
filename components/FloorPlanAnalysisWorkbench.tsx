@@ -35,6 +35,7 @@ interface FloorPlanAnalysisWorkbenchProps {
   onClearDetectedOpenings?: () => void;
   onAddOpening?: (opening: Omit<EmptySpaceOpening, 'id'>) => void;
   onAddWall?: (wall: Omit<EmptySpaceWall, 'id'>) => void;
+  onUpdateRoom: (id: string, updates: Partial<Pick<EmptySpaceRoom, "name"|"type"|"reviewStatus">>) => void;
   onAddRoom?: (room: Omit<EmptySpaceRoom, 'id'>) => void;
   onRemoveRoom?: (roomId: string) => void;
   defaultRoomType?: RoomType;
@@ -102,6 +103,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   onClearDetectedOpenings,
   onAddOpening,
   onAddWall,
+  onUpdateRoom,
   onAddRoom,
   onRemoveRoom,
   defaultRoomType = RoomType.LIVING_ROOM,
@@ -162,8 +164,10 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const [roomDraftType, setRoomDraftType] = useState<RoomType>(defaultRoomType);
   const [roomDraftName, setRoomDraftName] = useState(ROOM_TYPE_LABELS[defaultRoomType].split(' ')[0]);
   const [selectedRoomSuggestionIndex, setSelectedRoomSuggestionIndex] = useState<number | null>(null);
+  const [focusRoom,setFocusRoom] = useState('');
+  const pendingRooms = layout.rooms.filter(room=>room.reviewStatus==='pending').length;
   const [guideStep, setGuideStep] = useState<GuideStep>(() =>
-    layout.scale.confidence !== 'calibrated' ? 'scale' : layout.rooms.length === 0 ? 'room' : 'walls'
+    layout.scale.confidence !== 'calibrated' ? 'scale' : !layout.rooms.length || pendingRooms ? 'room' : 'walls'
   );
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const [showPendingOnly, setShowPendingOnly] = useState(false);
@@ -182,11 +186,6 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       setSelectedWallId(layout.walls[0]?.id ?? '');
     }
   }, [layout.walls, selectedWallId]);
-
-  useEffect(() => {
-    if (guideStep === 'scale' && layout.scale.confidence === 'calibrated') setGuideStep('room');
-    if (guideStep === 'room' && layout.rooms.length > 0) setGuideStep('walls');
-  }, [guideStep, layout.rooms.length, layout.scale.confidence]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -208,20 +207,6 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [addMode, addWallMode, roomDrawMode, pendingPx, filterMode, onRedo, onUndo]);
-
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const srcW = Math.max(1, layout.sourceImage.widthPx);
-    const update = () => {
-      const rect = svg.getBoundingClientRect();
-      if (rect.width > 0) setSvgScale(rect.width / srcW);
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(svg);
-    return () => ro.disconnect();
-  }, [layout.sourceImage.widthPx]);
 
   const selectedWall = useMemo(() => layout.walls.find(w => w.id === selectedWallId) ?? null, [layout.walls, selectedWallId]);
   const selectedOpening = useMemo(() => layout.openings.find(op => op.id === selectedOpeningId) ?? null, [layout.openings, selectedOpeningId]);
@@ -358,7 +343,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   });
   const completionBlockers = [
     layout.scale.confidence !== 'calibrated' ? '比例尚未校正' : null,
-    layout.rooms.length === 0 ? '尚未確認房間範圍' : null,
+    layout.rooms.length === 0 ? '尚未確認房間範圍' : pendingRooms ? `還有 ${pendingRooms} 個區域待核對` : null,
     totalPendingCount > 0 ? `還有 ${totalPendingCount} 項牆線或門窗待確認` : null,
     layout.issues.some(issue => issue.severity === 'error') ? '仍有解析錯誤需要處理' : null,
   ].filter((item): item is string => Boolean(item));
@@ -395,6 +380,16 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const height = Math.min(drawingHeight - y, contentHeight + pad * 2);
     return `${x} ${y} ${Math.max(1, width)} ${Math.max(1, height)}`;
   }, [autoFocusSelection, drawingHeight, drawingWidth, layout.scale.cmPerPixel, layout.sourceImage, selectedOpening, selectedWall]);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const update = () => setSvgScale(svg.getScreenCTM()?.a || 1);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [focusedViewBox]);
+
 
   const openingPixels = useMemo(() => {
     const { drawingBoundsPx } = layout.sourceImage;
@@ -411,10 +406,10 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         cx: px, cy: py,
         x1: isH ? px - hw : px, y1: isH ? py : py - hw,
         x2: isH ? px + hw : px, y2: isH ? py : py + hw,
-        hitW: Math.max(16, hw * 2 + 8),
+        hitW: Math.min(30, Math.max(16, 15 / svgScale)),
       };
     });
-  }, [layout.openings, layout.sourceImage, layout.scale.cmPerPixel, showPendingOnly]);
+  }, [layout.openings, layout.sourceImage, layout.scale.cmPerPixel, showPendingOnly, svgScale]);
 
   // Wall visual: one colour (cyan) for all walls; yellow when selected; dim when in opening mode
   const getWallStyle = (wall: EmptySpaceWall) => {
@@ -434,8 +429,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const pending = opening ? getOpeningReviewStatus(opening) === 'pending' : false;
     if (selected) return { color: '#f97316', opacity: 1.0, dashed: false };
     if (filterMode === 'walls') return { color: '#4ade80', opacity: 0.18, dashed: true };
-    if (pending) return { color: '#fb923c', opacity: 0.95, dashed: true };
-    return { color: '#4ade80', opacity: filterMode === 'openings' ? 1.0 : 0.82, dashed: true };
+    return { color: opening?.type === 'window' ? '#0284c7' : '#15803d', opacity: 1, dashed: pending };
   };
 
   const toggleFilter = (mode: Exclude<FilterMode, null>) =>
@@ -971,6 +965,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const handleCalibrate = () => {
     if (!selectedWall || !canCalibrate) return;
     onCalibrateScale(selectedWall.id, actualLength);
+    setGuideStep('room');
     setKnownLengthCm('');
     inputRef.current?.blur();
   };
@@ -978,6 +973,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const handlePointCalibration = () => {
     if (!canCalibratePoints || !onCalibrateByPixelDistance) return;
     onCalibrateByPixelDistance(calibrationPixelDistance, actualLength);
+    setGuideStep('room');
     setKnownLengthCm('');
     setCalibrationPoints([]);
     setCalibrationPointMode(false);
@@ -1045,15 +1041,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
         {/* Floor plan image + SVG overlay */}
         <div className="flex h-full w-full items-center justify-center p-3">
-          <div className="relative max-h-full max-w-full overflow-hidden rounded-lg border border-neutral-800 bg-white shadow-2xl shadow-black/40">
-            {imageUrl && (
-              <img
-                src={imageUrl}
-                alt="平面圖"
-                className="block max-h-[calc(100vh-200px)] w-auto max-w-full select-none object-contain"
-                draggable={false}
-              />
-            )}
+          <div className="relative h-full w-full overflow-hidden rounded-lg border border-neutral-800 bg-white shadow-2xl shadow-black/40">
             <svg
               ref={svgRef}
               className={`absolute inset-0 h-full w-full ${isLocked ? 'pointer-events-none' : ''} ${addMode || addWallMode || roomDrawMode || calibrationPointMode ? 'cursor-crosshair' : ''}`}
@@ -1062,7 +1050,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               onClick={handleSvgClick}
               onMouseDown={handleWallDrawMouseDown}
             >
-              {/* Confirmed room ranges */}
+              {imageUrl && <image href={imageUrl} width={drawingWidth} height={drawingHeight} preserveAspectRatio="none" pointerEvents="none" />}
+              {guideStep==='scale' && layout.dimensionHint && (
+                <g pointerEvents="none" stroke="#059669" strokeWidth={4}>
+                  <line x1={layout.dimensionHint.ticks[0]} x2={layout.dimensionHint.ticks.at(-1)} y1={layout.dimensionHint.y} y2={layout.dimensionHint.y}/>
+                  {layout.dimensionHint.ticks.map(x=><circle key={x} cx={x} cy={layout.dimensionHint!.y} r="6" fill="white"/>)}
+                </g>
+              )}
               {layout.rooms.map(room => {
                 const { drawingBoundsPx } = layout.sourceImage;
                 const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
@@ -1072,8 +1066,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 const first = room.polygon[0];
                 return (
                   <g key={room.id} pointerEvents="none">
-                    <polygon points={points} fill="rgba(168,85,247,0.13)" stroke="#c084fc" strokeWidth={Math.max(1, 2 / svgScale)} strokeDasharray={`${7 / svgScale} ${4 / svgScale}`} />
-                    {first && <text x={cx + first.x / cpp + 8} y={cy + first.y / cpp + 18} fill="#e9d5ff" fontSize={Math.max(11, 13 / svgScale)} fontWeight="700">{room.name}</text>}
+                    <polygon points={points} fill={room.id===focusRoom && guideStep==='room' ? "rgba(124,58,237,0.43)" : "rgba(168,85,247,0.10)"} stroke="#c084fc" strokeWidth={Math.max(1, 2 / svgScale)} strokeDasharray={`${7 / svgScale} ${4 / svgScale}`} />
+                    {first && <text x={cx + first.x / cpp + 8} y={cy + first.y / cpp + 18} fill="#4c1d95" stroke="white" strokeWidth="3" paintOrder="stroke" fontSize={Math.max(11, 13 / svgScale)} fontWeight="700">{room.name}</text>}
                   </g>
                 );
               })}
@@ -1165,7 +1159,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     />
                     <line
                       x1={dx1} y1={dy1} x2={dx2} y2={dy2}
-                      stroke={strokeColor} strokeWidth={Math.max(0.5, (selected || dragging ? 3 : 2) / svgScale)} strokeLinecap="round"
+                      stroke={strokeColor} strokeWidth={Math.max(1, (selected || dragging ? 5 : 4) / svgScale)} strokeLinecap="round"
                       strokeDasharray={dashed ? `${5 / svgScale} ${3 / svgScale}` : undefined}
                       opacity={dragging ? 1 : opacity} pointerEvents="none"
                     />
@@ -1254,7 +1248,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-orange-400" />待確認</div>
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-yellow-400" />已選取端點</div>
               <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-2 w-2 rounded-full bg-violet-500" />彎折點</div>
-              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-px w-4 border-t-2 border-dashed border-emerald-400" />開口</div>
+              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-px w-4 border-t-2 border-dashed border-emerald-400" />門口　<span className="inline-block h-px w-4 border-t-2 border-dashed border-sky-500" />窗戶</div>
             </div>
           </div>
         </div>
@@ -1278,9 +1272,10 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             {onSetLocked && (
               <button
                 type="button"
+                disabled={!isLocked && !canLockLayout}
                 onClick={() => onSetLocked(!isLocked)}
                 className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${isLocked ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-neutral-800 text-neutral-400 hover:border-neutral-700 hover:text-white'}`}
-                title={isLocked ? '解除鎖定後才能編輯格局' : '鎖定格局避免誤觸'}
+                title={isLocked ? '解除鎖定後才能編輯格局' : canLockLayout ? '鎖定格局避免誤觸':'請先完成格局核對'}
               >
                 {isLocked ? <UnlockKeyhole size={13} /> : <LockKeyhole size={13} />}
                 {isLocked ? '解鎖' : '鎖定'}
@@ -1358,10 +1353,10 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <div className="flex gap-1 overflow-x-auto pb-1 scrollbar-none" aria-label="格局確認步驟">
               {([
                 { key: 'scale' as const, label: '1 比例', done: layout.scale.confidence === 'calibrated' },
-                { key: 'room' as const, label: '2 房間', done: layout.rooms.length > 0 },
-                { key: 'walls' as const, label: '3 牆線', done: layout.walls.length > 0 },
-                { key: 'openings' as const, label: '4 門窗', done: layout.openings.length > 0 },
-                { key: 'review' as const, label: '5 確認', done: layout.scale.confidence === 'calibrated' && layout.rooms.length > 0 },
+                { key: 'room' as const, label: '2 房間', done: layout.rooms.length > 0 && !pendingRooms },
+                { key: 'walls' as const, label: '3 牆線', done: layout.walls.length > 0 && !pendingWallCount },
+                { key: 'openings' as const, label: '4 門窗', done: layout.openings.length > 0 && !pendingOpeningCount },
+                { key: 'review' as const, label: '5 確認', done: canLockLayout },
               ]).map(step => (
                 <button
                   type="button"
@@ -1400,6 +1395,16 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <div className="mb-2 flex items-center gap-2 text-xs font-bold text-neutral-200">
               <Ruler size={14} className="text-cyan-300" />比例校正
             </div>
+            {layout.dimensionHint && onCalibrateByPixelDistance && (
+              <div className="mb-3 rounded-lg bg-emerald-950 p-3 text-xs leading-relaxed text-emerald-100">
+                圖面標註 {layout.dimensionHint.lengths.join(' + ')}。請核對綠線兩端與單位。
+                <button className="mt-2 w-full rounded bg-emerald-700 p-2 font-bold" onClick={()=>{
+                  const {ticks,lengths}=layout.dimensionHint!;
+                  onCalibrateByPixelDistance(ticks[ticks.length-1]-ticks[0],lengths.reduce((a,b)=>a+b));
+                  setGuideStep('room');
+                }}>以 {layout.dimensionHint.lengths.reduce((a,b)=>a+b)} cm 校正</button>
+              </div>
+            )}
             {onCalibrateByPixelDistance && (
               <button
                 type="button"
@@ -1455,6 +1460,41 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <div className="mb-2 flex items-center gap-2 text-xs font-bold text-violet-200">
               <ScanLine size={14} />目標房間範圍
             </div>
+            {layout.rooms.length>0 && <div className="mb-4 space-y-2">
+              <p className="text-xs text-neutral-400">點選區域以核對原圖。面積沿牆中心線估算，開放式客餐廳可能合為一區。</p>
+              {layout.rooms.map((room,index)=>(
+                <div key={room.id} onClick={()=>setFocusRoom(room.id)} onFocus={()=>setFocusRoom(room.id)}
+                  className={`rounded-lg border p-2 text-xs ${focusRoom===room.id?'border-violet-400':'border-neutral-800'}`}>
+                  <div className="flex items-center gap-2">
+                    <input key={room.id+room.name} aria-label={`區域 ${index+1} 名稱`} defaultValue={room.name}
+                      onBlur={event=>{
+                        const name=event.target.value.trim();
+                        if(name && name!==room.name) onUpdateRoom(room.id,{name});
+                        else event.target.value=room.name;
+                      }} onKeyDown={event=>{if(event.key==='Enter') event.currentTarget.blur();}}
+                      className="min-w-0 flex-1 rounded bg-neutral-900 p-1.5 text-white"/>
+                    <span>約 {room.areaSqM?.toFixed(1) ?? '—'} m²</span>
+                    <button title="刪除房間範圍" onClick={()=>onRemoveRoom?.(room.id)}><Trash2 size={13}/></button>
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <select aria-label={`區域 ${index+1} 用途`} className="min-w-0 flex-1 rounded bg-neutral-900 p-1.5" value={room.type ?? 'unknown'}
+                      onChange={event=>{
+                        const type=event.target.value as EmptySpaceRoom['type'];
+                        const label=event.target.selectedOptions[0].text;
+                        onUpdateRoom(room.id,{type,...(room.name.startsWith('區域 ') && type!=='unknown'?{name:label+' '+(index+1)}:{})});
+                      }}>
+                      <option value="unknown">自訂用途</option>
+                      {Object.values(RoomType).map(type=><option key={type} value={type}>{ROOM_TYPE_LABELS[type].split(' ')[0]}</option>)}
+                      <option value="corridor">走道</option><option value="storage">儲物間</option>
+                    </select>
+                    <button onClick={()=>onUpdateRoom(room.id,{reviewStatus:room.reviewStatus==='pending'?'confirmed':'pending'})}
+                      className={room.reviewStatus==='pending'?'rounded bg-violet-600 px-2 text-white':'text-emerald-300'}>
+                      {room.reviewStatus==='pending'?'確認邊界':'已確認'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>}
             <div className="grid grid-cols-2 gap-2">
               <input
                 value={roomDraftName}
@@ -1541,16 +1581,6 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <button type="button" onClick={commitPolygonRoom} className="mt-2 w-full rounded-lg bg-violet-500 px-2 py-2 text-xs font-bold text-white hover:bg-violet-400">
                 完成房間邊界
               </button>
-            )}
-            {layout.rooms.length > 0 && (
-              <div className="mt-2 space-y-1">
-                {layout.rooms.map(room => (
-                  <div key={room.id} className="flex items-center justify-between rounded-md bg-neutral-950/70 px-2 py-1.5 text-xs text-neutral-300">
-                    <span>{room.name} · {room.areaSqM ? `${layout.scale.confidence === 'calibrated' ? '' : '約 '}${room.areaSqM.toFixed(1)} m²${layout.scale.confidence === 'calibrated' ? '' : '（估算）'}` : '面積待確認'}</span>
-                    {onRemoveRoom && <button onClick={() => onRemoveRoom(room.id)} className="text-neutral-600 hover:text-red-300" title="刪除房間範圍"><Trash2 size={11} /></button>}
-                  </div>
-                ))}
-              </div>
             )}
           </div>
 

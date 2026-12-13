@@ -682,14 +682,21 @@ const AIDesignerSidebar: React.FC<Props> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isChatExpanded]);
 
-  // When floor plan changes → analyze rooms
+  // Upload and local 3D work must never send photos to AI automatically.
   useEffect(() => {
-    if (!isActive || !floorPlan) return;
-    const floorPlanIdentity = `${floorPlan.name}:${floorPlan.size}:${floorPlan.lastModified}`;
+    const floorPlanIdentity = floorPlan ? `${floorPlan.name}:${floorPlan.size}:${floorPlan.lastModified}` : '';
     if (floorPlanIdentity === prevFloorPlanName.current) return;
     prevFloorPlanName.current = floorPlanIdentity;
 
-    const analyze = async () => {
+    setRoomList([]);
+    setSelectedRoom(null);
+    setRenderPrompt('');
+    setAnalyzingRooms(false);
+  }, [floorPlan]);
+
+  const analyzeRooms = async () => {
+      if (!floorPlan || analyzingRooms) return;
+      const identity = prevFloorPlanName.current;
       setAnalyzingRooms(true);
       setRoomList([]);
       setSelectedRoom(null);
@@ -700,6 +707,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
       try {
         const files = [floorPlan, ...realScenes];
         const rooms = await analyzeFloorPlanRooms(files);
+        if (identity !== prevFloorPlanName.current) return;
         setRoomList(rooms);
 
         const roomNames = rooms.map(r => r.zhName).join('、');
@@ -714,17 +722,15 @@ const AIDesignerSidebar: React.FC<Props> = ({
         ]);
       } catch (e: any) {
         const message = String(e?.message || '');
+        if (identity !== prevFloorPlanName.current) return;
         const friendlyMessage = message.includes('503') || message.includes('UNAVAILABLE') || message.includes('high demand')
           ? 'AI 平面圖分析暫時繁忙，稍後可再試。你仍可先用 3D 空間配置中的「平面圖空屋」建立空屋模型。'
           : message || '請再試一次';
         setError('平面圖分析失敗：' + friendlyMessage);
       } finally {
-        setAnalyzingRooms(false);
+        if (identity === prevFloorPlanName.current) setAnalyzingRooms(false);
       }
-    };
-    analyze();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, floorPlan]);
+  };
 
   // When real scenes change (and floor plan already present), notify AI
   useEffect(() => {
@@ -1225,7 +1231,11 @@ const AIDesignerSidebar: React.FC<Props> = ({
                 )}
               </p>
             </div>
-            <CheckCircle2 size={12} className="text-emerald-500 flex-shrink-0" />
+            <button type="button" disabled={analyzingRooms || isLoading} onClick={analyzeRooms}
+              title="將平面圖與現場照片傳給 Google，可能計費" className="rounded-lg bg-indigo-600 px-2 py-2 text-xs text-white disabled:opacity-50">
+              AI 辨識房間
+            </button>
+
           </div>
         ) : (
           <div className="flex items-center gap-2 px-2.5 py-2 bg-neutral-900/60 rounded-lg border border-neutral-800 border-dashed">

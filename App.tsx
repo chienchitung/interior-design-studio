@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import { selectedModel, MODEL_SETTING, TEXT_MODELS, IMAGE_MODEL } from './services/aiModels';
+import { localAI, aiUsage, hasAI } from './services/geminiService';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2 } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
@@ -6,7 +8,7 @@ import AIDesignerSidebar from './components/AIDesignerSidebar';
 import { BrandLogo } from './components/BrandMark';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
 import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
-import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, FloorPlanFurnitureTransforms, FloorPlanFurnitureTransform } from './types';
+import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, RoomFurniture, FloorPlanFurnitureTransform } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
@@ -110,20 +112,6 @@ const REFINE_PRESETS_BY_ROOM: Record<string, { label: string; prompt: string }[]
   ],
 };
 
-const FLOOR_PLAN_FURNITURE_FOOTPRINTS: Partial<Record<EmptyRoomFurnishingKey, { xRatio: number; zRatio: number; widthCm: number; depthCm: number; label: string }>> = {
-  living_sofa: { xRatio: 0.66, zRatio: 0.72, widthCm: 220, depthCm: 95, label: '沙發' },
-  living_coffee_table: { xRatio: 0.62, zRatio: 0.55, widthCm: 90, depthCm: 90, label: '茶几' },
-  living_tv_console: { xRatio: 0.78, zRatio: 0.45, widthCm: 180, depthCm: 45, label: '電視櫃' },
-  bedroom_bed: { xRatio: 0.27, zRatio: 0.25, widthCm: 165, depthCm: 210, label: '床鋪' },
-  bedroom_stands: { xRatio: 0.27, zRatio: 0.25, widthCm: 235, depthCm: 50, label: '床頭櫃組' },
-  dining_set: { xRatio: 0.38, zRatio: 0.64, widthCm: 235, depthCm: 190, label: '餐桌椅' },
-  office_desk: { xRatio: 0.32, zRatio: 0.44, widthCm: 140, depthCm: 145, label: '書桌椅' },
-  wardrobe: { xRatio: 0.17, zRatio: 0.37, widthCm: 140, depthCm: 60, label: '衣櫃' },
-  bookcase: { xRatio: 0.82, zRatio: 0.28, widthCm: 155, depthCm: 42, label: '書櫃' },
-  floor_lamp: { xRatio: 0.86, zRatio: 0.76, widthCm: 55, depthCm: 55, label: '落地燈' },
-  plant: { xRatio: 0.84, zRatio: 0.82, widthCm: 65, depthCm: 65, label: '盆栽' },
-};
-
 const normalizeDimensionsToCm = (dimensions: { length: string; width: string; height: string }) => {
   const normalize = (value: string) => {
     const parsed = Number(value);
@@ -209,8 +197,8 @@ const updateLayoutAfterWallChange = (
     generatedAt: Date.now(),
     walls,
     openings,
+    rooms: layout.rooms.map(room=>({...room,reviewStatus:'pending'})),
     bounds,
-    rooms: [],
     issues: [
       ...layout.issues.filter(issue =>
         issue.targetType !== 'room'
@@ -218,19 +206,21 @@ const updateLayoutAfterWallChange = (
         && (issue.targetType !== 'opening' || !issue.targetId || openingIds.has(issue.targetId)),
       ),
       {
-        id: `rooms-invalidated-${Date.now()}`,
+        id: 'rooms-review',
         severity: 'info',
         targetType: 'room',
         title: '房間範圍待重新確認',
-        detail: '牆線已變更，原房間邊界已清除，避免家具依過期範圍配置。',
+        detail: '牆線已變更，已保留房間與家具，請核對邊界及配置位置。',
       },
     ],
     diagnostics: { ...layout.diagnostics, averageWallConfidence },
   };
 };
 
+const EMPTY_FURNITURE: RoomFurniture[string] = {items:[],transforms:{}};
+
 const App: React.FC = () => {
-  const [apiKeyReady, setApiKeyReady] = useState(Boolean(process.env.API_KEY || getStoredApiKey()));
+  const [textModel, setTextModel] = useState(selectedModel);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const generatingRef = useRef(false);
@@ -363,10 +353,14 @@ const App: React.FC = () => {
   const [floorPlanLayoutError, setFloorPlanLayoutError] = useState<string | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
   const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
-  const [floorPlanFurnishings, setFloorPlanFurnishings] = useState<EmptyRoomFurnishingKey[]>([]);
-  const [floorPlanFurnitureTransforms, setFloorPlanFurnitureTransforms] = useState<FloorPlanFurnitureTransforms>({});
+  const [roomFurniture, setRoomFurniture] = useState<RoomFurniture>({});
   const [selectedFloorPlanFurnitureKey, setSelectedFloorPlanFurnitureKey] = useState<EmptyRoomFurnishingKey | null>(null);
   const [selectedFloorPlanRoomId, setSelectedFloorPlanRoomId] = useState<string | null>(null);
+  const activeRoom = floorPlanLayout?.rooms.find(room => room.id === selectedFloorPlanRoomId);
+  const furnitureScope = activeRoom?.id ?? 'whole';
+  const currentFurniture = roomFurniture[furnitureScope] ?? EMPTY_FURNITURE;
+  const floorPlanFurnishings = currentFurniture.items;
+  const floorPlanFurnitureTransforms = currentFurniture.transforms;
   const floorPlanUndoRef = useRef<EmptySpaceLayout[]>([]);
   const floorPlanRedoRef = useRef<EmptySpaceLayout[]>([]);
   const previousFloorPlanLayoutRef = useRef<EmptySpaceLayout | null>(null);
@@ -440,8 +434,11 @@ const App: React.FC = () => {
           setRoomDimensions(normalizeDimensionsToCm(restored.roomDimensions));
           setLightingTime(restored.lightingTime);
           setFloorPlanLayout(restored.floorPlanLayout);
-          setFloorPlanFurnishings(restored.floorPlanFurnishings);
-          setFloorPlanFurnitureTransforms(restored.floorPlanFurnitureTransforms);
+          setRoomFurniture(restored.roomFurniture ?? {
+            [restored.selectedFloorPlanRoomId ?? 'whole']: {
+              items:restored.floorPlanFurnishings, transforms:restored.floorPlanFurnitureTransforms,
+            },
+          });
           setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
         }
         projectHydratedRef.current = true;
@@ -469,6 +466,7 @@ const App: React.FC = () => {
         roomDimensions,
         lightingTime,
         floorPlanLayout,
+        roomFurniture,
         floorPlanFurnishings,
         floorPlanFurnitureTransforms,
         selectedFloorPlanRoomId,
@@ -486,7 +484,7 @@ const App: React.FC = () => {
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId]);
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -512,62 +510,13 @@ const App: React.FC = () => {
     currentProjectBrief?.targetRoom,
   ].filter(Boolean);
 
-  const floorPlanPlacementWarnings = useMemo(() => {
-    if (!floorPlanLayout || !selectedFloorPlanRoomId) return [] as string[];
-    const room = floorPlanLayout.rooms.find(item => item.id === selectedFloorPlanRoomId);
-    if (!room?.polygon?.length) return [] as string[];
-    const bounds = {
-      minX: Math.min(...room.polygon.map(point => point.x)),
-      maxX: Math.max(...room.polygon.map(point => point.x)),
-      minY: Math.min(...room.polygon.map(point => point.y)),
-      maxY: Math.max(...room.polygon.map(point => point.y)),
-    };
-    const roomWidth = bounds.maxX - bounds.minX;
-    const roomDepth = bounds.maxY - bounds.minY;
-    const warnings: string[] = [];
-    const placedItems: Array<{ key: EmptyRoomFurnishingKey; label: string; centerX: number; centerY: number; width: number; depth: number }> = [];
-
-    floorPlanFurnishings.forEach(key => {
-      const spec = FLOOR_PLAN_FURNITURE_FOOTPRINTS[key];
-      if (!spec) return;
-      const transform = floorPlanFurnitureTransforms[key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
-      const quarterTurn = Math.abs(Math.round(transform.rotationDeg / 90)) % 2 === 1;
-      const width = (quarterTurn ? spec.depthCm : spec.widthCm) * transform.scale;
-      const depth = (quarterTurn ? spec.widthCm : spec.depthCm) * transform.scale;
-      const centerX = bounds.minX + roomWidth * spec.xRatio + transform.offsetXcm;
-      const centerY = bounds.minY + roomDepth * spec.zRatio + transform.offsetZcm;
-      const outside = centerX - width / 2 < bounds.minX || centerX + width / 2 > bounds.maxX
-        || centerY - depth / 2 < bounds.minY || centerY + depth / 2 > bounds.maxY;
-      if (outside) warnings.push(`${spec.label}超出目前房間邊界`);
-      const minBoundaryClearance = Math.min(
-        centerX - width / 2 - bounds.minX,
-        bounds.maxX - (centerX + width / 2),
-        centerY - depth / 2 - bounds.minY,
-        bounds.maxY - (centerY + depth / 2),
-      );
-      if (!outside && minBoundaryClearance > 0 && minBoundaryClearance < 60) warnings.push(`${spec.label}距離牆面不到 60 cm，請確認主要走道`);
-      const nearOpening = floorPlanLayout.openings.some(opening =>
-        Math.abs(opening.x - centerX) <= width / 2 + (opening.type === 'door' && (opening.openingStyle ?? 'swing') === 'swing' ? Math.max(80, opening.widthCm) : 45)
-        && Math.abs(opening.y - centerY) <= depth / 2 + (opening.type === 'door' && (opening.openingStyle ?? 'swing') === 'swing' ? Math.max(80, opening.widthCm) : 45),
-      );
-      if (nearOpening) warnings.push(`${spec.label}靠近門窗候選，請確認門扇與通行空間`);
-      placedItems.push({ key, label: spec.label, centerX, centerY, width, depth });
-    });
-    placedItems.forEach((item, index) => {
-      placedItems.slice(index + 1).forEach(other => {
-        const overlapX = Math.abs(item.centerX - other.centerX) < (item.width + other.width) / 2;
-        const overlapY = Math.abs(item.centerY - other.centerY) < (item.depth + other.depth) / 2;
-        if (overlapX && overlapY) warnings.push(`${item.label}與${other.label}發生重疊`);
-      });
-    });
-    return [...new Set(warnings)].slice(0, 4);
-  }, [floorPlanFurnishings, floorPlanFurnitureTransforms, floorPlanLayout, selectedFloorPlanRoomId]);
+  const [floorPlanPlacementWarnings, setFloorPlanPlacementWarnings] = useState<string[]>([]);
 
   const nextStepGuide = {
     1: {
       title: '上傳現況',
       now: '上傳平面圖、格局圖或現場照片；如果手邊資料不完整，也可以先放一張最清楚的照片開始。',
-      ai: 'AI 會讀取格局、門窗、採光和主要牆面，並提醒哪些資料可能還不夠。',
+      ai: '可先在本機建立 3D，再自行選擇是否請 AI 分析房間。',
       result: '完成後會得到可用於設計討論的空間基礎，後續生成比較不容易偏離現況。',
     },
     2: {
@@ -584,8 +533,8 @@ const App: React.FC = () => {
     },
     4: {
       title: '空間配置',
-      now: '切到空間配置，從平面、正面和自由視角看家具大小、走道寬度與門窗位置。',
-      ai: '3D 工具會保留設計方向，讓你用已知尺寸核對家具比例、走道與門窗位置。',
+      now: '上傳平面圖後點選直牆校正比例，再按「走進室內」查看家具與走道。',
+      ai: '本機漫遊不使用 AI。拍下喜歡的視角後，可選擇 AI 寫實化。',
       result: '完成後會得到更接近可溝通、可估價的家具配置參考。',
     },
   }[activeWorkflowStep];
@@ -622,11 +571,6 @@ const App: React.FC = () => {
     }
   };
 
-  // Check for API Key on mount
-  useEffect(() => {
-    setApiKeyReady(Boolean(process.env.API_KEY || getStoredApiKey()));
-  }, []);
-
   const handleSelectKey = async () => {
     setApiKeyInput(getStoredApiKey());
     setError(null);
@@ -641,7 +585,6 @@ const App: React.FC = () => {
     }
 
     localStorage.setItem(USER_API_KEY_STORAGE_KEY, nextKey);
-    setApiKeyReady(true);
     setShowApiKeyModal(false);
     setShowApiKeyInput(false);
     setError(null);
@@ -650,7 +593,7 @@ const App: React.FC = () => {
   const handleClearApiKey = () => {
     localStorage.removeItem(USER_API_KEY_STORAGE_KEY);
     setApiKeyInput('');
-    setError('已清除 API Key。請輸入新的 Key 後儲存，或點擊取消。');
+    setError('已清除瀏覽器金鑰。');
   };
 
   const handleCancelApiKey = () => {
@@ -673,7 +616,6 @@ const App: React.FC = () => {
         errorMessage.includes("Requested entity was not found")
       ) {
           msg = "權限被拒絕。此 API Key 所屬專案沒有存取 Gemini 圖像模型的權限，請確認已啟用付費方案並選擇正確的 API Key。";
-          setApiKeyReady(false);
           setTimeout(() => setShowApiKeyModal(true), 100);
       } else if (
         errorMessage.includes("500") ||
@@ -693,31 +635,27 @@ const App: React.FC = () => {
     setFloorPlanAnalysisStage('idle');
     setConfig(prev => ({ ...prev, floorPlan: file }));
     setFloorPlanLayout(null);
+    setSelectedFloorPlanFurnitureKey(null);
     setShowFloorPlanFurnishingPanel(false);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
+    setRoomFurniture({});
     setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
   };
 
-  const handleAnalyzeFloorPlanLayout = async () => {
+  const handleAnalyzeFloorPlanLayout = async (preview = false) => {
     if (!config.floorPlan || isAnalyzingFloorPlan) return;
 
     const analysisRevision = ++floorPlanAnalysisRevisionRef.current;
 
     setIsAnalyzingFloorPlan(true);
     setFloorPlanAnalysisStage('walls');
-    setFloorPlanLayout(null);
-    setShowFloorPlanFurnishingPanel(false);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
-    setSelectedFloorPlanRoomId(null);
     setFloorPlanLayoutError(null);
     setWorkbenchTab('analysis');
 
     const floorPlanFile = config.floorPlan;
     let layout: EmptySpaceLayout | null = null;
     let warnMsg: string | null = null;
+    let usedAI = false;
 
     // Start from deterministic geometry. AI door detection stays opt-in because furniture
     // symbols and dimension marks are easy to mistake for openings.
@@ -727,10 +665,18 @@ const App: React.FC = () => {
         ? `已標出 ${layout.openings.length} 個開口候選，請逐一核對；也可清除候選後手動標記。`
         : '牆線已完成解析。門窗請手動標記，或在工作台視需要啟用 AI 輔助偵測。';
     } catch (pixelErr: any) {
+      if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
+      if (preview) {
+        setFloorPlanLayoutError('本機解析未成功，請換用清楚的線稿，或選擇下方的 AI 備援解析。');
+        setIsAnalyzingFloorPlan(false);
+        setFloorPlanAnalysisStage('idle');
+        return;
+      }
       // Fallback: AI can still rescue unusual drawings that are not clean black-line plans.
       try {
         setFloorPlanAnalysisStage('fallback');
         layout = await extractFloorPlanLayoutAI(floorPlanFile);
+        usedAI = true;
         warnMsg = `已改用 AI 全圖解析。若混入家具或標註線，請在工作台刪除多餘牆線。（${pixelErr?.message ?? ''}）`;
       } catch (aiErr: any) {
         if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
@@ -741,16 +687,33 @@ const App: React.FC = () => {
       }
     }
 
+    if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
     setFloorPlanAnalysisStage('finalizing');
     layout = {
       ...layout,
-      openings: refineEmptySpaceOpenings(layout, layout.openings, { source: 'ai', allowUnmatched: true }),
+      openings: usedAI ? refineEmptySpaceOpenings(layout, layout.openings, { source: 'ai', allowUnmatched: true }) : layout.openings,
     };
-    if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
     setFloorPlanLayout(layout);
-    if (warnMsg) setFloorPlanLayoutError(warnMsg);
+    setShowFloorPlanFurnishingPanel(false);
+    setRoomFurniture({});
+    setSelectedFloorPlanRoomId(null);
+    setSelectedFloorPlanFurnitureKey(null);
+    if (layout.rooms.length && !usedAI) {
+      const doors = layout.openings.filter(o => o.type === 'door').length;
+      warnMsg = `辨識到 ${layout.rooms.length} 個區域、${doors} 處門及 ${layout.openings.length-doors} 段窗候選。請到原圖校正核對邊界、開口及房間用途。`;
+    }
+    if (preview && layout.walls.length) setWorkbenchTab('3d');
+    if (layout.walls.length === 0) setFloorPlanLayoutError('未辨識到牆線，請在原圖補畫牆面或換圖。');
+    else if (warnMsg) setFloorPlanLayoutError(warnMsg);
     setIsAnalyzingFloorPlan(false);
     setFloorPlanAnalysisStage('idle');
+  };
+
+  const openFloorPlanModel = () => {
+    setViewMode('3d');
+    setThreeDSpaceSource('floor_plan');
+    if (floorPlanLayout) setWorkbenchTab(floorPlanLayout.walls.length ? '3d' : 'analysis');
+    else if (config.floorPlan) void handleAnalyzeFloorPlanLayout(true);
   };
 
   const handleCalibrateFloorPlanScale = (wallId: string, actualLengthCm: number) => {
@@ -779,10 +742,6 @@ const App: React.FC = () => {
       const walls = prev.walls.filter(wall => wall.id !== wallId);
       return updateLayoutAfterWallChange(prev, walls);
     });
-    setSelectedFloorPlanRoomId(null);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
-    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleUpdateFloorPlanWall = (
@@ -812,10 +771,6 @@ const App: React.FC = () => {
         });
       return updateLayoutAfterWallChange(prev, walls);
     });
-    setSelectedFloorPlanRoomId(null);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
-    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleRemoveFloorPlanOpening = (openingId: string) => {
@@ -863,10 +818,6 @@ const App: React.FC = () => {
       const walls = [...prev.walls, { ...wall, id: newId, reviewStatus: 'confirmed' as const }];
       return updateLayoutAfterWallChange(prev, walls);
     });
-    setSelectedFloorPlanRoomId(null);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
-    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleAddFloorPlanRoom = (room: Omit<EmptySpaceRoom, 'id'>) => {
@@ -877,16 +828,11 @@ const App: React.FC = () => {
       issues: prev.issues.filter(issue => issue.id !== 'room-boundary-required'),
     } : prev);
     setSelectedFloorPlanRoomId(id);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
   };
 
   const handleRemoveFloorPlanRoom = (roomId: string) => {
     setFloorPlanLayout(prev => prev ? { ...prev, rooms: prev.rooms.filter(room => room.id !== roomId) } : prev);
     setSelectedFloorPlanRoomId(prev => prev === roomId ? null : prev);
-    setFloorPlanFurnishings([]);
-    setFloorPlanFurnitureTransforms({});
-    setShowFloorPlanFurnishingPanel(false);
   };
 
   const handleUpdateFloorPlanOpening = (
@@ -955,6 +901,7 @@ const App: React.FC = () => {
       ...prev,
       locked,
       lockedAt: locked ? Date.now() : undefined,
+      issues: locked ? prev.issues.filter(issue => issue.id !== 'rooms-review') : prev.issues,
     } : prev);
   };
 
@@ -1011,20 +958,21 @@ const App: React.FC = () => {
   };
 
   const handleToggleFloorPlanFurnishing = (key: EmptyRoomFurnishingKey) => {
-    const removing = floorPlanFurnishings.includes(key);
-    setFloorPlanFurnishings(prev => removing ? prev.filter(item => item !== key) : [...prev, key]);
-    if (removing) {
-      setSelectedFloorPlanFurnitureKey(current => current === key ? null : current);
-      setFloorPlanFurnitureTransforms(transforms => {
-        const next = { ...transforms };
-        delete next[key];
-        return next;
-      });
-    }
+    setRoomFurniture(prev => {
+      const current = prev[furnitureScope] ?? EMPTY_FURNITURE;
+      const items = current.items.includes(key) ? current.items.filter(k => k!==key) : [...current.items,key];
+      const transforms = {...current.transforms};
+      delete transforms[key];
+      return {...prev,[furnitureScope]:{items,transforms}};
+    });
   };
 
   const handleFloorPlanFurnitureTransformChange = (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => {
-    setFloorPlanFurnitureTransforms(prev => ({ ...prev, [key]: transform }));
+    setRoomFurniture(prev => {
+      const current = prev[furnitureScope];
+      if (!current?.items.includes(key)) return prev;
+      return {...prev,[furnitureScope]:{...current,transforms:{...current.transforms,[key]:transform}}};
+    });
   };
 
   const prepareGenerationConfig = async (baseConfig: DesignConfig, prompt: string): Promise<DesignConfig> => {
@@ -1218,183 +1166,6 @@ const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  if (!apiKeyReady) {
-    return (
-      <>
-      <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center p-4 relative overflow-hidden">
-        <div className="absolute top-0 left-0 w-full h-full overflow-hidden z-0 pointer-events-none">
-             <div className="absolute top-[-10%] right-[-5%] w-[500px] h-[500px] bg-neutral-900/50 rounded-full blur-3xl"></div>
-             <div className="absolute bottom-[-10%] left-[-5%] w-[600px] h-[600px] bg-neutral-800/30 rounded-full blur-3xl"></div>
-        </div>
-
-        <div className="max-w-md w-full bg-neutral-900/80 backdrop-blur-xl border border-neutral-800 rounded-2xl p-8 shadow-2xl z-10 text-center">
-          <BrandLogo className="brand-logo--hero" />
-
-          {/* Feature highlights */}
-          <div className="mt-6 mb-6 grid grid-cols-3 gap-2 text-left">
-            {([
-              {
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 2H4a2 2 0 0 0-2 2v14l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>
-                    <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/>
-                    <circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/>
-                    <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/>
-                  </svg>
-                ),
-                label: 'AI 設計訪談',
-              },
-              {
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="2" y="3" width="20" height="16" rx="2"/>
-                    <path d="M2 14l5-5 4 4 3-3 6 5"/>
-                    <circle cx="7.5" cy="7.5" r="1.5"/>
-                  </svg>
-                ),
-                label: '生成居家圖',
-              },
-              {
-                icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                    {/* 3D box / room cube */}
-                    <path d="M12 3l9 5v8l-9 5-9-5V8z"/>
-                    <path d="M12 3v13"/>
-                    <path d="M3 8l9 5 9-5"/>
-                  </svg>
-                ),
-                label: '空間配置',
-              },
-            ] as { icon: React.ReactNode; label: string }[]).map(f => (
-              <div key={f.label} className="bg-neutral-800/60 border border-neutral-700/50 rounded-xl p-3">
-                <div className="w-7 h-7 rounded-lg bg-neutral-700/50 flex items-center justify-center mb-2 text-neutral-200">
-                  {f.icon}
-                </div>
-                <p className="text-[11px] font-semibold text-neutral-200 leading-tight">{f.label}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Why API key */}
-          <div className="mb-5 text-left bg-neutral-800/40 border border-neutral-700/40 rounded-xl px-4 py-3 space-y-1.5">
-            <p className="text-xs font-semibold text-neutral-300">為什麼需要 Gemini API Key？</p>
-            <p className="text-[11px] text-neutral-500 leading-relaxed">
-              RoomWise 的 AI 功能會從瀏覽器直接呼叫 Google Gemini。您上傳的圖片、文件與文字會傳送給 Google 處理，使用量計入您的金鑰所屬專案。
-            </p>
-            <p className="text-[11px] text-neutral-600">
-              🔒 Key 保存在此瀏覽器，呼叫 AI 時會直接傳送給 Google，不經 RoomWise 自有伺服器。
-            </p>
-          </div>
-
-          {error && (
-            <div className="mb-4 p-3 bg-red-900/20 border border-red-900/50 rounded-lg text-sm text-red-200">
-              {error}
-            </div>
-          )}
-
-          <Button onClick={handleSelectKey} className="w-full py-4 text-lg bg-white hover:bg-neutral-200 shadow-none font-semibold transition-all" style={{ color: '#000000' }}>
-            設定 API Key 並開始
-          </Button>
-          <a
-            href="https://aistudio.google.com/apikey"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-3 block text-xs text-neutral-600 hover:text-neutral-400 transition-colors"
-          >
-            還沒有 API Key？前往 Google AI Studio 免費取得 →
-          </a>
-        </div>
-      </div>
-
-      {showApiKeyModal && (
-        <div
-          className="fixed inset-0 z-[300] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={handleCancelApiKey}
-        >
-          <div
-            className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8 animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-11 h-11 bg-white rounded-xl flex items-center justify-center shadow-lg shadow-white/10 flex-shrink-0">
-                <Key size={20} className="text-black" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-white leading-tight">Gemini API Key 設定</h2>
-                <p className="text-xs text-neutral-500 mt-0.5">設定您的 API Key 以啟用 AI 室內設計功能</p>
-              </div>
-            </div>
-
-            {error && (
-              <div className="mb-5 p-3 bg-red-900/20 border border-red-900/50 rounded-lg text-xs text-red-200 leading-relaxed">
-                {error}
-              </div>
-            )}
-
-            <div className="space-y-2 mb-6">
-              <label className="text-xs font-semibold text-neutral-400">API Key</label>
-              <div className="relative">
-                <input
-                  type={showApiKeyInput ? 'text' : 'password'}
-                  value={apiKeyInput}
-                  onChange={e => setApiKeyInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleSaveApiKey()}
-                  placeholder="AIzaSy..."
-                  autoFocus
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2.5 pr-10 text-sm text-white placeholder:text-neutral-600 focus:ring-2 focus:ring-white/20 focus:border-white/50 outline-none transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKeyInput(v => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-200 transition-colors"
-                  tabIndex={-1}
-                >
-                  {showApiKeyInput ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-              <div className="flex items-center justify-between mt-1">
-                <p className="text-[10px] text-neutral-600 leading-relaxed">
-                  🔒 保存在此瀏覽器；AI 請求會直接送往 Google。
-                </p>
-                <a
-                  href="https://aistudio.google.com/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[10px] text-neutral-500 hover:text-neutral-300 transition-colors whitespace-nowrap ml-2"
-                >
-                  免費取得 Key →
-                </a>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleSaveApiKey}
-                className="flex-1 py-2.5 bg-white hover:bg-neutral-100 text-black text-sm font-semibold rounded-lg transition-all active:scale-[0.97]"
-              >
-                儲存
-              </button>
-              <button
-                onClick={handleCancelApiKey}
-                className="flex-1 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-sm font-medium rounded-lg transition-all active:scale-[0.97]"
-              >
-                取消
-              </button>
-              <button
-                onClick={handleClearApiKey}
-                className="py-2.5 px-4 bg-transparent hover:bg-red-950/50 text-red-500 hover:text-red-400 border border-neutral-700 hover:border-red-800 text-sm font-medium rounded-lg transition-all active:scale-[0.97]"
-                title="清除已儲存的 API Key"
-              >
-                清除
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      </>
-    );
-  }
-
   return (
     <div className="flex flex-col lg:flex-row h-screen w-screen bg-neutral-950 text-white overflow-hidden font-sans">
 
@@ -1405,7 +1176,7 @@ const App: React.FC = () => {
           onClick={handleCancelApiKey}
         >
           <div
-            className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8 animate-in zoom-in-95 duration-200"
+            role="dialog" aria-label="AI 設定" className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-6 animate-in zoom-in-95 duration-200"
             onClick={e => e.stopPropagation()}
           >
             {/* Header */}
@@ -1414,11 +1185,26 @@ const App: React.FC = () => {
                 <Key size={20} className="text-black" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-white leading-tight">Gemini API Key 設定</h2>
-                <p className="text-xs text-neutral-500 mt-0.5">設定您的 API Key 以啟用 AI 室內設計功能</p>
+                <h2 className="text-base font-bold text-white leading-tight">AI 設定</h2>
+                <p className="text-xs text-neutral-500 mt-0.5">本機建模、擺設與漫遊不消耗 AI 額度</p>
               </div>
             </div>
 
+            <div className="mb-4 space-y-2 rounded-xl bg-neutral-950 p-3 text-xs leading-relaxed text-neutral-300">
+              <label className="flex items-center justify-between">對話與看圖分析
+                <select className="rounded bg-neutral-800 p-2" value={textModel} onChange={event => {
+                  localStorage.setItem(MODEL_SETTING, event.target.value);
+                  setTextModel(event.target.value);
+                }}>
+                  {TEXT_MODELS.map(model => <option key={model}>{model}</option>)}
+                </select>
+              </label>
+              <p>圖片生成與編輯 · {IMAGE_MODEL}</p>
+              <p>目前使用 · {getStoredApiKey() ? '瀏覽器金鑰' : localAI ? '本機伺服器金鑰' : '尚未設定金鑰'}</p>
+              <p>本次開頁成功 {aiUsage.requests} 次 · 已回報 {aiUsage.tokens.toLocaleString()} tokens</p>
+              {aiUsage.lastModel && <p>最近回應 · {aiUsage.lastModel}</p>}
+              <p className="text-amber-200">模型選擇立即生效。使用 AI 會傳送相關內容給 Google，可能計費。用量僅供參考。</p>
+            </div>
             {/* Error / Info */}
             {error && (
               <div className="mb-5 p-3 bg-red-900/20 border border-red-900/50 rounded-lg text-xs text-red-200 leading-relaxed">
@@ -1450,7 +1236,7 @@ const App: React.FC = () => {
               </div>
               <div className="flex items-center justify-between mt-1">
                 <p className="text-[10px] text-neutral-600 leading-relaxed">
-                  🔒 保存在此瀏覽器；AI 請求會直接送往 Google。
+                  自填金鑰存於此瀏覽器，優先用於直連 Google。
                 </p>
                 <a
                   href="https://aistudio.google.com/apikey"
@@ -1469,13 +1255,13 @@ const App: React.FC = () => {
                 onClick={handleSaveApiKey}
                 className="flex-1 py-2.5 bg-white hover:bg-neutral-100 text-black text-sm font-semibold rounded-lg transition-all active:scale-[0.97]"
               >
-                儲存
+                儲存金鑰
               </button>
               <button
                 onClick={handleCancelApiKey}
                 className="flex-1 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-sm font-medium rounded-lg transition-all active:scale-[0.97]"
               >
-                取消
+                關閉
               </button>
               <button
                 onClick={handleClearApiKey}
@@ -1718,7 +1504,12 @@ const App: React.FC = () => {
 	              file={config.floorPlan}
 	              onFileChange={handleFloorPlanFileChange}
 	            />
-	            <ImageUpload
+	            {config.floorPlan && (
+                <button onClick={openFloorPlanModel} className="w-full rounded-lg bg-white py-2 text-xs font-bold text-black hover:bg-neutral-200">
+                  {floorPlanLayout ? '開啟平面圖 3D 模型' : '從平面圖直接建立 3D 草稿'}
+                </button>
+              )}
+              <ImageUpload
 	              label="現場照片"
 	              description="建議拍門口、窗邊、主要牆面，最多 3 張"
               multiple={true}
@@ -1823,7 +1614,7 @@ const App: React.FC = () => {
               </div>
             )}
             <button
-              onClick={handleGenerate}
+              onClick={() => hasAI() ? handleGenerate() : handleSelectKey()}
               disabled={isGenerating}
               className="group relative w-full overflow-hidden py-3.5 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-700 hover:from-indigo-500 hover:to-violet-600 disabled:from-neutral-700 disabled:to-neutral-700 disabled:text-neutral-400 text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-indigo-950/60 hover:shadow-xl hover:shadow-indigo-900/40 hover:-translate-y-0.5 active:scale-[0.98] active:translate-y-0 transition-all duration-200 border border-indigo-400/20 select-none"
             >
@@ -1836,10 +1627,11 @@ const App: React.FC = () => {
               ) : (
                 <>
                   <Sparkles size={15} className="flex-shrink-0" />
-                  產生第一版方案
+                  {hasAI() ? 'AI 產生第一版方案' : '設定 AI 以產生風格圖'}
                 </>
               )}
             </button>
+            <p className="mt-2 text-center text-[11px] text-neutral-400">AI 會傳送參考資料給 Google，分析與產圖可能分別計費。</p>
           </div>
         </div>
       </aside>
@@ -1945,7 +1737,7 @@ const App: React.FC = () => {
                     title="設定 Gemini API 金鑰"
                 >
                     <Key size={11} />
-                    API Key
+                    AI 設定
                 </Button>
                 {displayImage && (
 	                    <Button
@@ -2083,14 +1875,14 @@ const App: React.FC = () => {
                           <span className="text-xs leading-relaxed text-neutral-500">用長、寬、高快速建立規則房間</span>
                         </button>
                         <button
-                          onClick={() => setThreeDSpaceSource('floor_plan')}
+                          onClick={openFloorPlanModel}
                           className="group flex min-h-24 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
                         >
                           <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
                             <ScanLine size={16} strokeWidth={1.9} />
                             <span className="text-sm font-bold">從平面圖建立</span>
                           </span>
-                          <span className="text-xs leading-relaxed text-neutral-500">校正牆、門窗與房間邊界後配置家具</span>
+                          <span className="text-xs leading-relaxed text-neutral-500">先看 3D 草稿，再對照原圖校正尺寸與開口</span>
                         </button>
                       </div>
                     </div>
@@ -2098,6 +1890,7 @@ const App: React.FC = () => {
                 ) : threeDSpaceSource === 'floor_plan' ? (
                   floorPlanLayout ? (
                     <div className="flex h-full w-full flex-col gap-2">
+                      {isAnalyzingFloorPlan && <p role="status" className="text-xs text-indigo-200">重新解析中，完成後將更新格局…</p>}
                       {/* Header: title + tab switcher + back */}
                       <div className="flex flex-shrink-0 items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950/80 px-3 py-2 shadow-lg shadow-black/20">
                         <div className="min-w-0">
@@ -2117,7 +1910,7 @@ const App: React.FC = () => {
                             }`}
                           >
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-                            解析工作台
+                            原圖校正
                           </button>
                           <button
                             onClick={() => setWorkbenchTab('3d')}
@@ -2128,7 +1921,7 @@ const App: React.FC = () => {
                             }`}
                           >
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4.5v9L12 20 4 15.5v-9L12 2z"/></svg>
-                            空屋預覽
+                            3D 模型
                           </button>
                         </div>
                         <button
@@ -2139,6 +1932,28 @@ const App: React.FC = () => {
                         </button>
                       </div>
 
+                      {workbenchTab === '3d' && (
+                        <div className="flex flex-wrap items-center gap-3 px-1 text-xs text-neutral-300">
+                          <label>牆高
+                            <input type="number" min="1" placeholder="260" value={roomDimensions.height}
+                              onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
+                              className="mx-2 w-16 rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white" />cm
+                          </label>
+                          <button className="text-indigo-300 hover:text-white" onClick={() => setWorkbenchTab('analysis')}>
+                            {floorPlanLayout.scale.confidence === 'estimated' ? '用已知長度校正比例' : '核對門窗與房間'}
+                          </button>
+                          {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence==='estimated' && (
+                            <button className="rounded-lg bg-emerald-950 px-3 py-2 text-emerald-200"
+                              onClick={()=>setFloorPlanLayout(prev=>prev && rescaleEmptySpaceLayout(prev,1))}>
+                              確認圖面標註為 {floorPlanLayout.dimensionHint.lengths.join(' + ')} cm
+                            </button>
+                          )}
+                          <button className="ml-auto rounded-lg bg-indigo-600 px-3 py-2 font-bold text-white hover:bg-indigo-500"
+                            onClick={() => setShowFloorPlanFurnishingPanel(value => !value)}>
+                            {showFloorPlanFurnishingPanel ? '收起家具' : activeRoom ? '配置家具' : '試擺家具（整屋草稿）'}
+                          </button>
+                        </div>
+                      )}
                       {/* AI detection warning (non-blocking) */}
                       {floorPlanLayoutError && (
                         <div className="flex flex-shrink-0 items-start justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -2163,13 +1978,20 @@ const App: React.FC = () => {
                               onClearDetectedOpenings={handleClearDetectedFloorPlanOpenings}
                               onAddOpening={handleAddFloorPlanOpening}
                               onAddWall={handleAddFloorPlanWall}
+                              onUpdateRoom={(id, updates) => setFloorPlanLayout(prev => prev && !prev.locked ? {
+                                ...prev,rooms:prev.rooms.map(room=>room.id===id ? {...room,...updates}:room),
+                              } : prev)}
                               onAddRoom={handleAddFloorPlanRoom}
                               onRemoveRoom={handleRemoveFloorPlanRoom}
                               defaultRoomType={config.roomType}
                               onAIDetectOpenings={handleAIDetectFloorPlanOpenings}
                               onUpdateWall={handleUpdateFloorPlanWall}
                               onUpdateOpening={handleUpdateFloorPlanOpening}
-                              onReanalyze={handleAnalyzeFloorPlanLayout}
+                              onReanalyze={() => {
+                                if (window.confirm('重新解析成功後會取代目前格局與家具。若本機解析失敗，將傳送圖片給 AI 解析。繼續嗎？')) {
+                                  void handleAnalyzeFloorPlanLayout();
+                                }
+                              }}
                               onConfirmLayout={handleConfirmFloorPlanLayout}
                               onSetLocked={handleSetFloorPlanLocked}
                               onReviewWall={handleReviewFloorPlanWall}
@@ -2184,7 +2006,7 @@ const App: React.FC = () => {
                           )
                         ) : (
                           <div className={`relative grid h-full min-h-0 grid-cols-1 gap-3 ${
-                            showFloorPlanFurnishingPanel ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : ''
+                            showFloorPlanFurnishingPanel ? 'grid-rows-2 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_340px]' : ''
                           }`}>
                             <Suspense fallback={
                               <div className="flex h-full min-h-[360px] items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 text-sm text-neutral-500">
@@ -2193,37 +2015,23 @@ const App: React.FC = () => {
                               </div>
                             }>
                               <FloorPlanEmptyViewer
+                                onPlacementWarnings={setFloorPlanPlacementWarnings}
+                                onCalibrate={handleCalibrateFloorPlanScale}
+                                heightCm={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
                                 layout={floorPlanLayout}
-                                furnishings={floorPlanFurnishings}
+                                roomFurniture={roomFurniture}
                                 furnitureTransforms={floorPlanFurnitureTransforms}
                                 style={config.style}
-                                targetRoomId={selectedFloorPlanRoomId}
+                                targetRoomId={activeRoom?.id ?? null}
                                 selectedFurnishing={selectedFloorPlanFurnitureKey}
-                                onSelectFurnishing={key => {
+                                onSelectFurnishing={(key, roomId) => {
+                                  setSelectedFloorPlanRoomId(roomId);
                                   setSelectedFloorPlanFurnitureKey(key);
                                   setShowFloorPlanFurnishingPanel(true);
                                 }}
                                 onFurnitureTransformChange={handleFloorPlanFurnitureTransformChange}
                               />
                             </Suspense>
-                            {!showFloorPlanFurnishingPanel && floorPlanLayout.rooms.length === 0 && (
-                              <div className="absolute bottom-4 left-1/2 z-20 w-[min(92%,560px)] -translate-x-1/2 rounded-xl border border-amber-500/30 bg-neutral-950/95 p-3 shadow-2xl backdrop-blur-md">
-                                <p className="text-xs font-bold text-amber-200">尚未取得可確認的房間邊界</p>
-                                <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
-                                  為避免把家具任意放進整戶範圍，正式配置已暫停。你仍可開啟整屋比例草稿進行概念預覽。
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedFloorPlanRoomId(null);
-                                    setShowFloorPlanFurnishingPanel(true);
-                                  }}
-                                  className="mt-2 rounded-lg bg-amber-500/15 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
-                                >
-                                  開啟整屋比例草稿
-                                </button>
-                              </div>
-                            )}
                             {showFloorPlanFurnishingPanel && (
                               <FloorPlanFurnishingPanel
                                 selected={floorPlanFurnishings}
@@ -2231,22 +2039,19 @@ const App: React.FC = () => {
                                 wallCount={floorPlanLayout.walls.length}
                                 openingCount={floorPlanLayout.openings.length}
                                 rooms={floorPlanLayout.rooms}
-                                selectedRoomId={selectedFloorPlanRoomId}
+                                selectedRoomId={activeRoom?.id ?? null}
                                 furnitureTransforms={floorPlanFurnitureTransforms}
                                 placementWarnings={floorPlanPlacementWarnings}
                                 selectedFurnitureKey={selectedFloorPlanFurnitureKey}
                                 onFurnitureSelect={setSelectedFloorPlanFurnitureKey}
                                 onRoomChange={roomId => {
                                   setSelectedFloorPlanRoomId(roomId);
-                                  setFloorPlanFurnishings([]);
-                                  setFloorPlanFurnitureTransforms({});
                                   setSelectedFloorPlanFurnitureKey(null);
                                 }}
                                 onToggle={handleToggleFloorPlanFurnishing}
                                 onTransformChange={handleFloorPlanFurnitureTransformChange}
                                 onClear={() => {
-                                  setFloorPlanFurnishings([]);
-                                  setFloorPlanFurnitureTransforms({});
+                                  setRoomFurniture(prev => ({...prev,[furnitureScope]:EMPTY_FURNITURE}));
                                   setSelectedFloorPlanFurnitureKey(null);
                                 }}
                               />
@@ -2306,11 +2111,16 @@ const App: React.FC = () => {
 
                         {!isAnalyzingFloorPlan && (
                           <button
-                            onClick={handleAnalyzeFloorPlanLayout}
+                            onClick={() => handleAnalyzeFloorPlanLayout(true)}
                             disabled={!config.floorPlan}
                             className="mt-3 w-full rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
                           >
-                            解析平面圖並建立空屋
+                            本機解析並建立 3D 草稿
+                          </button>
+                        )}
+                        {config.floorPlan && floorPlanLayoutError && !isAnalyzingFloorPlan && (
+                          <button className="mt-3 w-full text-xs text-indigo-300" onClick={() => handleAnalyzeFloorPlanLayout()}>
+                            重試並允許 AI 備援解析（失敗時傳送圖片）
                           </button>
                         )}
                       </div>
@@ -2725,6 +2535,10 @@ const App: React.FC = () => {
 	                        <p className="text-sm leading-relaxed mb-6 text-neutral-400">
 	                            {emptyStateDescription}
 	                        </p>
+                        <button onClick={openFloorPlanModel} className="flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-neutral-950 hover:bg-neutral-200">
+                          <Box size={17}/>{floorPlanLayout ? '繼續 3D 配置與漫遊' : config.floorPlan ? '建立 3D 並走進室內' : '從平面圖開始 3D 漫遊'}
+                        </button>
+                        <p className="mt-2 text-xs text-neutral-400">本機建模、擺家具、拍下視角 · 無需 API Key</p>
                     </>
                  )}
             </div>

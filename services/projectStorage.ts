@@ -1,4 +1,5 @@
 import {
+  RoomFurniture,
   DesignConfig,
   DesignStyle,
   DesignVersionRecord,
@@ -42,6 +43,7 @@ export type ProjectSnapshot = {
   roomDimensions: { length: string; width: string; height: string };
   lightingTime: 'morning' | 'afternoon' | 'evening';
   floorPlanLayout: EmptySpaceLayout | null;
+  roomFurniture?: RoomFurniture;
   floorPlanFurnishings: EmptyRoomFurnishingKey[];
   floorPlanFurnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
@@ -55,6 +57,7 @@ export type ProjectSnapshotInput = {
   roomDimensions: { length: string; width: string; height: string };
   lightingTime: 'morning' | 'afternoon' | 'evening';
   floorPlanLayout: EmptySpaceLayout | null;
+  roomFurniture?: RoomFurniture;
   floorPlanFurnishings: EmptyRoomFurnishingKey[];
   floorPlanFurnitureTransforms: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
@@ -137,6 +140,7 @@ export const saveProjectSnapshot = async (input: ProjectSnapshotInput): Promise<
     roomDimensions: input.roomDimensions,
     lightingTime: input.lightingTime,
     floorPlanLayout: input.floorPlanLayout,
+    roomFurniture: input.roomFurniture,
     floorPlanFurnishings: input.floorPlanFurnishings,
     floorPlanFurnitureTransforms: input.floorPlanFurnitureTransforms,
     selectedFloorPlanRoomId: input.selectedFloorPlanRoomId,
@@ -171,6 +175,7 @@ export const loadProjectSnapshot = async (): Promise<RestoredProject | null> => 
     roomDimensions: snapshot.roomDimensions,
     lightingTime: snapshot.lightingTime,
     floorPlanLayout: snapshot.floorPlanLayout,
+    roomFurniture: snapshot.roomFurniture,
     floorPlanFurnishings: snapshot.floorPlanFurnishings,
     floorPlanFurnitureTransforms: snapshot.floorPlanFurnitureTransforms ?? {},
     selectedFloorPlanRoomId: snapshot.selectedFloorPlanRoomId ?? null,

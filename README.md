@@ -25,17 +25,11 @@ AI 室內設計師工作台，協助使用者從平面圖與實景照片出發�
 
 ## AI 模型配置
 
-模型集中設定於 `services/geminiService.ts`：
+在「AI 設定」選擇文字與看圖分析模型，設定即時儲存在目前瀏覽器。支援的識別碼列於 `services/aiModels.ts`。
 
-```ts
-const TEXT_MODEL = 'gemini-3.5-flash';
-const IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
-```
-
-目前用途分配：
-
-- `gemini-3.5-flash`：AI 設計師聊天、AI 設計訪談、平面圖分析、空間語境分析。
-- `gemini-3.1-flash-image-preview`：2D 室內設計圖生成、已生成圖片的局部編輯。
+- 對話、平面圖分析和檢查預設使用 `gemini-3.5-flash`，亦可選 `gemini-3.8-flash`。
+- 生成、編輯與視角寫實化使用 `gemini-3.1-flash-image-preview`。
+- 頁面用量只統計開頁後成功回應的次數與回報的 totalTokenCount。圖片費率、重試與帳單請查 Google AI Studio。
 
 ## 技術架構
 
@@ -61,7 +55,7 @@ const IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
 ### 前置需求
 
 - Node.js
-- Gemini API key
+- Gemini API key 僅供選用的 AI 功能
 
 Gemini API key 通常為 `AIza...` 開頭。請不要使用 OAuth token 或其他格式的憑證。
 
@@ -75,14 +69,14 @@ npm install
 
 開發時有兩種方式：
 
-1. 在 app 右上角 `API Key` 按鈕輸入 key。key 只會存在本機瀏覽器 `localStorage`。
+1. 在 app 右上角 `AI 設定` 按鈕輸入 key。key 只會存在本機瀏覽器 `localStorage`。
 2. 建立 `.env.local`：
 
 ```bash
 GEMINI_API_KEY=你的_Gemini_API_Key
 ```
 
-注意：目前專案是前端直接呼叫 Gemini API。若使用 `.env.local`，Vite 會把 key 注入前端 bundle；這只適合本機測試，不建議直接公開部署。
+瀏覽器金鑰優先，透過 Google SDK 直連，請避免在共用設備儲存。未填寫時，本機開發伺服器可從環境讀取金鑰，僅接受本機同源 HTTP 請求。靜態建置不包含環境金鑰或代理端點。公開提供共用 AI 額度前，需另設具備身分驗證、用量限制及成本控管的服務端。
 
 ### 啟動開發伺服器
 
@@ -107,6 +101,17 @@ npm run build
 ```bash
 npm run preview
 ```
+
+## 直接從平面圖漫遊
+
+1. 在主畫面選「從平面圖開始 3D 漫遊」，上傳清晰線稿，選本機解析。
+2. 在「原圖校正」核對辨識到的水平尺寸與單位。若無可靠標註，可點選直牆，輸入牆中心線的實測長度。
+3. 檢查牆線、門窗與房間。封閉的直角格局可自動分區，面積依牆中心線估算。若提示未連通入口，請核對大門和內門，尤其是長窗與滑門。
+4. 逐區命名並試擺家具。每區可各放一組同類家具。「俯視配置」可拖曳家具，匯出 GLB 時會保留整屋家具並恢復完整牆高。
+5. 按「走進室內」，拖曳環顧，用 WASD、方向鍵或畫面按鍵走動。點小地圖切換位置，Esc 退出。
+6. 「拍下視角」可以下載本機截圖。另按「AI 寫實化」才會傳送截圖及風格給 Google。AI 圖為示意，可能與實際尺寸有差異。
+
+本機建模、漫遊、截圖及匯出無需金鑰。碰撞檢查以簡化的牆體和家具邊界估算，無法驗證可施工性。幾何測試可用 Node 22.18+ 執行 `node --test tests/*.test.mjs`。
 
 ## 使用流程
 

@@ -1,9 +1,12 @@
-import { GoogleGenAI } from "@google/genai";
+import { IMAGE_MODEL, selectedModel } from './aiModels';
+import { GoogleGenAI, GenerateContentResponse, type GenerateContentParameters } from "@google/genai";
 import { DesignChecklistItem, DesignConfig, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall, ProjectBrief } from '../types';
 
 const USER_API_KEY_STORAGE_KEY = 'interior-design-studio.geminiApiKey';
-const TEXT_MODEL = 'gemini-3.5-flash';
-const IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
+declare const __LOCAL_AI__: boolean;
+export const localAI = __LOCAL_AI__;
+export const aiUsage = { requests: 0, tokens: 0, lastModel: '' };
+export const hasAI = () => localAI || Boolean(localStorage.getItem(USER_API_KEY_STORAGE_KEY));
 const GEMINI_MAX_RETRIES = 2;
 const GEMINI_RETRY_BASE_DELAY_MS = 1200;
 
@@ -15,23 +18,25 @@ export interface GeminiRetryEvent {
 
 export type GeminiRetryCallback = (event: GeminiRetryEvent) => void;
 
-const getGeminiApiKey = (): string => {
-  const userApiKey = typeof localStorage !== 'undefined'
-    ? localStorage.getItem(USER_API_KEY_STORAGE_KEY)
-    : null;
-
-  const apiKey = userApiKey || process.env.API_KEY;
-  if (!apiKey) {
-    throw new Error("請先設定 Gemini API Key。");
+async function generateContent(params: GenerateContentParameters) {
+  const key = localStorage.getItem(USER_API_KEY_STORAGE_KEY)?.trim();
+  let result: GenerateContentResponse;
+  if (key) {
+    result = await new GoogleGenAI({ apiKey: key }).models.generateContent(params);
+  } else if (localAI) {
+    const response = await fetch('/api/roomwise/generate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params),
+    });
+    if (!response.ok) throw new Error('Gemini 請求失敗 (' + response.status + ')');
+    result = Object.assign(new GenerateContentResponse(), await response.json());
+  } else {
+    throw new Error('請先在「AI 設定」輸入 Gemini API Key。建模與漫遊可直接使用。');
   }
-
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey.startsWith('AIza') && !trimmedKey.startsWith('AQ.')) {
-    throw new Error("Gemini API Key 格式看起來不正確。請使用 Google AI Studio 產生的 API Key（AIza... 或 AQ. 開頭）。");
-  }
-
-  return trimmedKey;
-};
+  aiUsage.requests++;
+  aiUsage.tokens += result.usageMetadata?.totalTokenCount ?? 0;
+  aiUsage.lastModel = result.modelVersion || params.model;
+  return result;
+}
 
 const getGeminiErrorText = (error: unknown): string => {
   const err = error as { message?: string; status?: number; code?: number };
@@ -99,7 +104,7 @@ const normalizeGeminiError = (error: unknown): Error => {
     return new Error("Gemini 模型服務暫時繁忙，請稍後再試。");
   }
 
-  if (raw.includes('API_KEY_INVALID') || raw.includes('400') || raw.toLowerCase().includes('api key not valid')) {
+  if (raw.includes('API_KEY_INVALID') || raw.toLowerCase().includes('api key not valid')) {
     return new Error("Gemini API Key 無效。請確認貼上的是 AIza... 開頭的 API Key，且不是 OAuth token 或其他憑證。");
   }
 
@@ -242,7 +247,6 @@ export const extractSpatialContextForRendering = async (
   roomType: string,
   realScenes?: File[]
 ): Promise<string> => {
-  const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
   const parts: any[] = [await fileToPart(floorPlan)];
   if (realScenes) {
@@ -262,8 +266,8 @@ export const extractSpatialContextForRendering = async (
 視角：[描述]。空間：[長×寬×高估計]。採光：[窗戶方向和光線特性]。家具配置：[嚴格依據平面圖的家具位置描述]。`
   });
 
-  const response = await generateContentWithRetry(() => ai.models.generateContent({
-    model: TEXT_MODEL,
+  const response = await generateContentWithRetry(() => generateContent({
+    model: selectedModel(),
     contents: { parts }
   }));
 
@@ -272,7 +276,6 @@ export const extractSpatialContextForRendering = async (
 
 export const generateDesign = async (config: DesignConfig): Promise<string> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
     const parts: any[] = [];
     let imageReferenceInstruction = "";
@@ -360,7 +363,7 @@ ${imageReferenceInstruction}`;
 
     parts.push({ text: promptText });
 
-    const response = await generateContentWithRetry(() => ai.models.generateContent({
+    const response = await generateContentWithRetry(() => generateContent({
       model: IMAGE_MODEL,
       contents: {
         parts: parts
@@ -400,11 +403,10 @@ export const evaluateDesignChecklist = async (
   }
 ): Promise<DesignChecklistItem[]> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
     const imagePart = await imageSourceToPart(imageSource);
 
-    const response = await generateContentWithRetry(() => ai.models.generateContent({
-      model: TEXT_MODEL,
+    const response = await generateContentWithRetry(() => generateContent({
+      model: selectedModel(),
       contents: {
         parts: [
           imagePart,
@@ -474,7 +476,6 @@ circulation, storage, scale, daylight, wet_kitchen
 // Analyze the uploaded room images
 export const analyzeRoomImages = async (files: File[]): Promise<string> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
     
     const parts: any[] = [];
     for (const file of files) {
@@ -483,8 +484,8 @@ export const analyzeRoomImages = async (files: File[]): Promise<string> => {
 
     parts.push({ text: "Analyze these images for interior design. Identify: 1. Is this a floor plan or real photo? 2. Room type/function 3. Key architectural elements (windows, doors, wall layout). 4. Suggested furniture placement based on structure. Keep it concise and structured." });
 
-    const response = await generateContentWithRetry(() => ai.models.generateContent({
-      model: TEXT_MODEL, 
+    const response = await generateContentWithRetry(() => generateContent({
+      model: selectedModel(),
       contents: {
         parts: parts
       }
@@ -500,7 +501,6 @@ export const analyzeRoomImages = async (files: File[]): Promise<string> => {
 // Edit the generated image using Gemini 3 Pro Image
 export const editDesignImage = async (imageSource: string, prompt: string): Promise<string> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
     // Resolve Blob URL → data URL so we can extract base64
     let base64Image = imageSource;
@@ -530,7 +530,7 @@ export const editDesignImage = async (imageSource: string, prompt: string): Prom
         cleanBase64 = parts[1];
     }
 
-    const response = await generateContentWithRetry(() => ai.models.generateContent({
+    const response = await generateContentWithRetry(() => generateContent({
       model: IMAGE_MODEL,
       contents: {
         parts: [
@@ -600,7 +600,6 @@ export interface RoomInfo {
 // Analyse floor plan → return structured room list
 export const analyzeFloorPlanRooms = async (files: File[]): Promise<RoomInfo[]> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
     const parts: any[] = [];
     for (const file of files) parts.push(await fileToPart(file));
 
@@ -626,8 +625,8 @@ export const analyzeFloorPlanRooms = async (files: File[]): Promise<RoomInfo[]> 
 衛浴|bathroom|馬桶、洗手台、淋浴區`
     });
 
-    const response = await generateContentWithRetry(() => ai.models.generateContent({
-      model: TEXT_MODEL,
+    const response = await generateContentWithRetry(() => generateContent({
+      model: selectedModel(),
       contents: { parts }
     }));
 
@@ -731,7 +730,6 @@ export const summarizeHistory = async (
   existingSummary: string,
   messages: ChatMessage[]
 ): Promise<string> => {
-  const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
   const dialogue = messages
     .map(m => `${m.role === 'user' ? '屋主' : '設計師'}: ${m.content}`)
@@ -741,8 +739,8 @@ export const summarizeHistory = async (
     ? `現有摘要：\n${existingSummary}\n\n新增對話：\n${dialogue}\n\n請合併更新為一份完整摘要，`
     : `請將以下室內設計諮詢對話壓縮成摘要，`;
 
-  const response = await generateContentWithRetry(() => ai.models.generateContent({
-    model: TEXT_MODEL,
+  const response = await generateContentWithRetry(() => generateContent({
+    model: selectedModel(),
     contents: {
       parts: [{
         text: prompt + '保留所有已確認的設計需求（坪數、家庭成員、痛點、預算、風格、目標空間、採光、家具偏好），繁體中文，150字以內，直接輸出純文字，不需標題或列點。'
@@ -763,7 +761,6 @@ export const chatWithDesigner = async (
   onRetry?: GeminiRetryCallback,
 ): Promise<string> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
     const userParts: any[] = [];
 
@@ -788,8 +785,8 @@ export const chatWithDesigner = async (
       { role: 'user', parts: userParts }
     ];
 
-    const response = await generateContentWithRetry(() => ai.models.generateContent({
-      model: TEXT_MODEL,
+    const response = await generateContentWithRetry(() => generateContent({
+      model: selectedModel(),
       contents,
       config: {
         systemInstruction: buildSystemInstruction(context, rooms, summary),
@@ -876,7 +873,6 @@ export const detectFloorPlanOpenings = async (
   floorPlan: File,
   layout: EmptySpaceLayout,
 ): Promise<EmptySpaceOpening[]> => {
-  const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
   const { widthPx, heightPx } = layout.sourceImage;
 
   const [originalPart, overlayPart] = await Promise.all([
@@ -922,8 +918,8 @@ ${JSON.stringify(wallHints)}
 只回傳 JSON 陣列，不要任何說明文字，例：
 [{"box_2d":[128,410,152,505],"wall":"H","host_wall_id":"h-3","confidence":0.95}]`;
 
-  const response = await generateContentWithRetry(() => ai.models.generateContent({
-    model: TEXT_MODEL,
+  const response = await generateContentWithRetry(() => generateContent({
+    model: selectedModel(),
     contents: { parts: [originalPart, overlayPart, { text: prompt }] },
   }));
 
@@ -999,7 +995,6 @@ const AI_ANALYSIS_SIZE = 900;
 const AI_ASSUMED_LONG_SIDE_CM = 700;
 
 export const extractFloorPlanLayoutAI = async (file: File): Promise<EmptySpaceLayout> => {
-  const ai = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
   const { width: origW, height: origH } = await getImageDimensions(file);
   const scaleRatio = Math.min(1, AI_ANALYSIS_SIZE / Math.max(origW, origH));
@@ -1041,8 +1036,8 @@ export const extractFloorPlanLayoutAI = async (file: File): Promise<EmptySpaceLa
 
 openings[].dir："H" 為水平牆上的開口，"V" 為垂直牆上的開口；width_cm 室內門約 80-90。`;
 
-  const response = await generateContentWithRetry(() => ai.models.generateContent({
-    model: TEXT_MODEL,
+  const response = await generateContentWithRetry(() => generateContent({
+    model: selectedModel(),
     contents: { parts: [imagePart, { text: prompt }] },
   }));
 
@@ -1136,3 +1131,22 @@ openings[].dir："H" 為水平牆上的開口，"V" 為垂直牆上的開口；w
     },
   };
 };
+
+// A single explicit request. Send only the captured perspective, never the source plan.
+export async function renderWalkView(jpeg: string, style: string) {
+  try {
+    const response = await generateContent({
+      model: IMAGE_MODEL,
+      contents: { parts: [
+        { inlineData: { mimeType: 'image/jpeg', data: jpeg.split(',')[1] } },
+        { text: `Render this exact 3D interior view as a realistic, affordable lived-in home in the ${style} style.
+Preserve the lens, framing, wall boundaries, doors, windows, circulation and every furniture location.
+Use realistic finishes and soft indirect daylight. Do not add openings, change the floor plan or add text.` },
+      ] },
+      config: { imageConfig: { imageSize: '1K' } },
+    });
+    const image = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.mimeType?.startsWith('image/'))?.inlineData;
+    if (!image?.data) throw new Error('沒有收到圖片，請保留本機截圖或稍後再試。');
+    return 'data:' + image.mimeType + ';base64,' + image.data;
+  } catch (error) { throw normalizeGeminiError(error); }
+}

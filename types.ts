@@ -141,6 +141,7 @@ export interface EmptySpaceOpening {
 }
 
 export interface EmptySpaceRoom {
+  reviewStatus?: 'pending' | 'confirmed';
   id: string;
   name: string;
   polygon: Point2D[];
@@ -157,7 +158,14 @@ export interface EmptySpaceIssue {
   detail: string;
 }
 
+export interface DimensionHint {
+  lengths: number[];
+  ticks: number[];
+  y: number;
+}
+
 export interface EmptySpaceLayout {
+  dimensionHint?: DimensionHint;
   source: 'floor_plan';
   imageName: string;
   generatedAt: number;
@@ -225,3 +233,8 @@ export interface FloorPlanFurnitureTransform {
 }
 
 export type FloorPlanFurnitureTransforms = Partial<Record<EmptyRoomFurnishingKey, FloorPlanFurnitureTransform>>;
+
+export type RoomFurniture = Record<string, {
+  items: EmptyRoomFurnishingKey[];
+  transforms: FloorPlanFurnitureTransforms;
+}>;

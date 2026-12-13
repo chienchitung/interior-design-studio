@@ -40,14 +40,14 @@ const CATEGORY_TABS: { id: FurnishingCategory; label: string }[] = [
   { id: 'accents', label: '擺飾/綠植' },
 ];
 
-const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
+export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
   {
     key: 'living_sofa',
     name: '客廳核心沙發組',
     icon: Sofa,
     category: 'core_furniture',
     recLabel: '客廳核心',
-    desc: '以空屋最大公共區域為基準，放入主沙發與坐感比例。',
+    desc: '沙發寬 234 cm，可在俯視模式拖曳定位。',
   },
   {
     key: 'living_coffee_table',
@@ -63,7 +63,7 @@ const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: Tv,
     category: 'core_furniture',
     recLabel: '電視牆',
-    desc: '沿長牆加入低櫃，用來判斷觀看面與走道餘裕。',
+    desc: '加入 170 cm 寬低櫃，用來判斷觀看面與走道餘裕。',
   },
   {
     key: 'bedroom_bed',
@@ -71,7 +71,7 @@ const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: BedDouble,
     category: 'core_furniture',
     recLabel: '臥室核心',
-    desc: '在較安靜的房間區域放入雙人床尺度。',
+    desc: '含床頭板約 162 × 210 cm，請確認床側走道。',
   },
   {
     key: 'bedroom_stands',
@@ -87,7 +87,7 @@ const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: Utensils,
     category: 'core_furniture',
     recLabel: '餐廳核心',
-    desc: '以四到六人餐桌比例放入，確認餐椅拉出空間。',
+    desc: '加入四人餐桌椅，確認餐椅拉出空間。',
   },
   {
     key: 'office_desk',
@@ -111,7 +111,7 @@ const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: BookOpen,
     category: 'storage',
     recLabel: '收納',
-    desc: '在牆面放入書櫃深度，檢查空間是否壓迫。',
+    desc: '加入書櫃，檢查空間是否壓迫。',
   },
   {
     key: 'area_rug',
@@ -127,7 +127,7 @@ const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: PanelsTopLeft,
     category: 'textiles',
     recLabel: '窗邊織品',
-    desc: '沿外側牆加入窗簾片，讓白模更接近實際空間感。',
+    desc: '加入窗簾片，讓白模更接近實際空間感。',
   },
   {
     key: 'floor_lamp',
@@ -151,7 +151,7 @@ const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: Leaf,
     category: 'accents',
     recLabel: '植物綠植',
-    desc: '在採光角落放入綠植，檢查角落利用與視覺高度。',
+    desc: '加入綠植，檢查角落利用與視覺高度。',
   },
   {
     key: 'wall_art',

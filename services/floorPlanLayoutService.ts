@@ -1,4 +1,7 @@
-import { EmptySpaceIssue, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall } from '../types';
+import { traceRooms } from './planRooms.ts';
+import { findDimensionHint } from './planDimensions.ts';
+import { collectRuns, readFramedPlan } from './planLinework.ts';
+import type { EmptySpaceIssue, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall } from '../types';
 
 type AxisBand = {
   start: number;
@@ -616,7 +619,9 @@ export const refineEmptySpaceOpenings = (
       ...opening,
       x: best.projection.x,
       y: best.projection.y,
-      widthCm: Math.max(64, Math.min(source === 'manual' ? 180 : 125, opening.widthCm || 86)),
+      widthCm: opening.type === 'window'
+        ? Math.max(20, opening.widthCm || 120)
+        : Math.max(64, Math.min(source === 'manual' ? 180 : 125, opening.widthCm || 86)),
       rotation: best.horizontal ? 0 : Math.PI / 2,
       hostWallId: best.wall.id,
       confidence: clamp01((opening.confidence ?? 0.72) - confidenceDrop),
@@ -644,7 +649,7 @@ export const refineEmptySpaceOpenings = (
     same.y = winner.y;
     same.rotation = winner.rotation;
     same.hostWallId = winner.hostWallId;
-    same.widthCm = Math.max(64, Math.min(125, (same.widthCm + opening.widthCm) / 2));
+    same.widthCm = (same.widthCm + opening.widthCm) / 2;
     same.confidence = Math.max(same.confidence ?? 0, opening.confidence ?? 0);
   }
 
@@ -943,6 +948,42 @@ const detectOpeningsInBands = (
   );
 };
 
+// A white doorway can split a scan into separate bands. Only join aligned interior
+// runs with similar thickness and no intersecting wall in the gap.
+export function joinInteriorDoorGaps(input: EmptySpaceWall[], bounds: EmptySpaceLayout['bounds']) {
+  const walls = input.map(w => ({ ...w })).sort((a,b) => bandToKey(a).from - bandToKey(b).from);
+  const doors: EmptySpaceOpening[] = [];
+  for (const wall of walls) {
+    if (wall.controlPoints?.length || getBoundaryDistance(wall, bounds) < 40) continue;
+    const a = bandToKey(wall);
+    if (a.to - a.from < 75) continue;
+    for (const next of walls.slice(walls.indexOf(wall)+1)) {
+      const b = bandToKey(next);
+      if (b.from - a.to > 110) break;
+      if (a.horizontal !== b.horizontal || Math.abs(a.fixed - b.fixed) > 3) continue;
+      const width = b.from - a.to;
+      if (width < 65 || b.to - b.from < 75 || next.controlPoints?.length ||
+          Math.abs(wall.thicknessCm - next.thicknessCm) > 4) break;
+      if (walls.some(other => {
+        const c = bandToKey(other);
+        return c.horizontal !== a.horizontal && c.fixed > a.to + 5 && c.fixed < b.from - 5 &&
+          a.fixed >= c.from - 10 && a.fixed <= c.to + 10;
+      })) break;
+      const center = (a.to + b.from) / 2;
+      doors.push({
+        id: 'gap-' + wall.id + '-' + next.id, type: 'door', widthCm: width,
+        x: a.horizontal ? center : a.fixed, y: a.horizontal ? a.fixed : center,
+        rotation: a.horizontal ? 0 : Math.PI/2, confidence: 0.55, reviewStatus: 'pending',
+      });
+      if (a.horizontal) { wall.x1 = a.from; wall.x2 = b.to; }
+      else { wall.y1 = a.from; wall.y2 = b.to; }
+      a.to = b.to;
+      walls.splice(walls.indexOf(next),1);
+    }
+  }
+  return { walls, doors };
+}
+
 export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySpaceLayout> => {
   const image = await loadImage(file);
   const scaleToCanvas = Math.min(1, MAX_ANALYSIS_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
@@ -1018,7 +1059,13 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
 
   const drawingW = Math.max(1, maxX - minX);
   const drawingH = Math.max(1, maxY - minY);
-  const cmPerPixel = ASSUMED_LONG_SIDE_CM / Math.max(drawingW, drawingH);
+  const cadMask = new Uint8Array(width*height);
+  for (let i=0; i<cadMask.length; i++) cadMask[i] = Number(imageData.data[i*4]<150);
+  const runs = collectRuns(cadMask,width,height,Math.max(24,Math.round(Math.max(drawingW,drawingH)*0.054)));
+  const dimensionHint = findDimensionHint(runs,cadMask,width,minY,maxY);
+  const cmPerPixel = dimensionHint
+    ? dimensionHint.lengths.reduce((a,b)=>a+b)/(dimensionHint.ticks.at(-1)!-dimensionHint.ticks[0])
+    : ASSUMED_LONG_SIDE_CM / Math.max(drawingW, drawingH);
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
   const bounds = {
@@ -1055,7 +1102,8 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
 
   const structuralCandidates = snapWallEndpoints(mergeWalls([...horizontalWalls, ...verticalWalls]))
     .filter(wall => getWallLengthCm(wall) >= 45);
-  const walls = snapWallEndpoints(filterStructuralWalls(structuralCandidates, bounds, cmPerPixel))
+  const joined = joinInteriorDoorGaps(snapWallEndpoints(filterStructuralWalls(structuralCandidates, bounds, cmPerPixel)), bounds);
+  const walls = joined.walls
     .sort((a, b) => getWallLengthCm(b) - getWallLengthCm(a))
     .slice(0, 90)
     .map((wall, index) => ({
@@ -1081,7 +1129,16 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     cmPerPixel, centerX, centerY,
     { minX, minY, maxX, maxY },
   );
+  for (const door of joined.doors) {
+    if (openings.some(o => Math.hypot(o.x-door.x, o.y-door.y) < 42)) continue;
+    openings.push({ ...door, pixel: {
+      centerX: centerX + door.x / cmPerPixel,
+      centerY: centerY + door.y / cmPerPixel,
+      spanPx: door.widthCm / cmPerPixel,
+    } });
+  }
   const baseLayout: EmptySpaceLayout = {
+    dimensionHint,
     source: 'floor_plan',
     imageName: file.name,
     generatedAt: Date.now(),
@@ -1109,12 +1166,18 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     },
   };
 
-  const refinedOpenings = refineEmptySpaceOpenings(baseLayout, openings, { source: 'scan' });
-  const issues = buildLayoutIssues(walls, 'estimated', darkCount / (width * height), refinedOpenings.length);
-
+  const framed = readFramedPlan(runs,cadMask,width,{minX,minY,maxX,maxY},cmPerPixel);
+  const resultWalls = framed?.walls ?? walls;
+  const resultOpenings = framed?.openings ?? refineEmptySpaceOpenings(baseLayout, openings, { source: 'scan' });
+  const issues = buildLayoutIssues(resultWalls, 'estimated', darkCount / (width * height), resultOpenings.length);
+  if (dimensionHint) {
+    const issue = issues.find(i => i.id === 'scale-estimated');
+    if (issue) issue.detail = '已用圖面連續標註估算比例，請核對數字和單位，或用實測長度校正。';
+  }
   return {
-    ...baseLayout,
-    openings: refinedOpenings,
+    ...baseLayout, walls:resultWalls, openings:resultOpenings,
+    rooms:traceRooms(resultWalls).rooms,
+    diagnostics:{...baseLayout.diagnostics,averageWallConfidence:framed ? 0.75 : averageWallConfidence},
     issues,
   };
 };
