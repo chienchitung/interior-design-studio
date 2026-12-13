@@ -30,6 +30,13 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     }
     return true;
   }
+  function inwardNormal(p: Piece) {
+    if (p.opening?.type !== 'door' || p.head < 180) return null;
+    const nx = Math.sin(p.angle), nz = Math.cos(p.angle);
+    const positive = insidePolygon(outline, p.x + nx, p.z + nz);
+    if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) return null;
+    return { dx: positive ? nx : -nx, dz: positive ? nz : -nz };
+  }
   // Approximate routes with the same clearance and maximum step used by move().
   // Skip ambiguous outlines and oversized grids instead of claiming a route.
   function unreachableRooms(rooms: EmptySpaceLayout['rooms']) {
@@ -52,12 +59,11 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     }
     let hasEntry = false;
     for (const p of pieces) {
-      if (p.opening?.type !== 'door' || p.head < 180) continue;
-      const nx = Math.sin(p.angle), nz = Math.cos(p.angle);
-      const positive = insidePolygon(outline, p.x + nx, p.z + nz);
-      if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) continue;
+      const normal = inwardNormal(p);
+      if (!normal) continue;
       hasEntry = true;
-      const offset = (positive ? 1 : -1) * (radius + step / 2);
+      const { dx: nx, dz: nz } = normal;
+      const offset = radius + step / 2;
       const half = p.length / 2 - radius;
       for (let along = -Math.floor(half / step) * step; along <= half; along += step) {
         const x = p.x + offset * nx + along * nz;
@@ -91,6 +97,20 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     const width = bounds.maxX - bounds.minX, depth = bounds.maxY - bounds.minY;
     let best: Pose | null = null;
     let score = -Infinity;
+    // Empty scans have no furniture to frame. Start just inside an exterior door
+    // looking into the room, in the same direction as the original walk.
+    if (!furniture.length && outline.length >= 3) {
+      for (const p of pieces) {
+        const normal = inwardNormal(p);
+        if (!normal || p.length < 2*radius) continue;
+        const { dx, dz } = normal;
+        const distance = radius + p.thickness/2 + 5;
+        const x = p.x+dx*distance, z = p.z+dz*distance;
+        if (clear(x,z) && clear(x+dx*35,z+dz*35)) {
+          return {x,z,yaw:Math.atan2(-dx,-dz),pitch:-0.15};
+        }
+      }
+    }
     // Start facing the largest furnishing visible from an open area.
     const targets = [...furniture].sort((a,b) =>
       (b.maxX-b.minX)*(b.maxY-b.minY) - (a.maxX-a.minX)*(a.maxY-a.minY)).slice(0,4);

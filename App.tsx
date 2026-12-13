@@ -12,7 +12,7 @@ import {
 } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
+import { Video, Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
@@ -30,6 +30,7 @@ import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from '.
 import { createSingleRoomLayout } from './services/singleRoomLayout';
 import type { PersistedCustomGlb } from './services/customGlbLoader';
 
+const VideoPlanWizard = lazy(() => import('./components/VideoPlanWizard').then(m => ({default:m.VideoPlanWizard})));
 const FloorPlanEmptyViewer = lazy(() =>
   import('./components/FloorPlanEmptyViewer').then(m => ({ default: m.FloorPlanEmptyViewer }))
 );
@@ -289,6 +290,7 @@ const App: React.FC = () => {
   };
 
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [showVideoPlan, setShowVideoPlan] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState(getStoredApiKey);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [sidebarMode, setSidebarMode] = useState<'manual' | 'ai'>('manual');
@@ -816,6 +818,31 @@ const App: React.FC = () => {
     setIsSidebarCollapsed(true);
   };
 
+  const applyVideoPlan = (layout:EmptySpaceLayout, file:File, height:number) => {
+    floorPlanAnalysisRevisionRef.current++;
+    setIsAnalyzingFloorPlan(false);
+    setFloorPlanAnalysisStage('idle');
+    setConfig(prev => ({ ...prev, floorPlan:file }));
+    setRoomDimensions({
+      width:String(Math.round(layout.bounds.maxX-layout.bounds.minX)),
+      length:String(Math.round(layout.bounds.maxY-layout.bounds.minY)),
+      height:String(height),
+    });
+    setFloorPlanLayout(layout);
+    setRoomFurniture({});
+    setCustomGlbs([]);
+    setSelectedFloorPlanRoomId(null);
+    setSelectedFloorPlanFurnitureKey(null);
+    setShowFloorPlanFurnishingPanel(false);
+    setFloorPlanLayoutError(layout.scale.confidence==='estimated'
+      ? '影片草稿尚未校正。請點選直牆並輸入實測長度，再核對房間與門窗。'
+      : '影片草稿已依一段實測長度縮放。請至原圖校正逐間核對牆線和門窗。');
+    setThreeDSpaceSource('floor_plan');
+    setWorkbenchTab('3d');
+    setIsSidebarCollapsed(true);
+    setShowVideoPlan(false);
+  };
+
   const handleCreateSingleRoom = async () => {
     if(!validRoom)return;
     const built = createSingleRoomLayout(singleSpec);
@@ -1302,6 +1329,11 @@ const App: React.FC = () => {
   return (
     <div className="flex flex-col lg:flex-row h-screen w-screen bg-neutral-950 text-white overflow-hidden font-sans">
 
+      {showVideoPlan && <Suspense fallback={<div className="fixed inset-0 z-[250] grid place-items-center bg-black/80">載入影片工具…</div>}>
+        <VideoPlanWizard close={()=>setShowVideoPlan(false)} settings={handleSelectKey}
+          existing={!!config.floorPlan || !!floorPlanLayout || customGlbs.length>0 || Object.keys(roomFurniture).length>0}
+          apply={applyVideoPlan}/>
+      </Suspense>}
       {/* API Key Settings Modal */}
       {showApiKeyModal && (
         <div
@@ -1867,7 +1899,7 @@ const App: React.FC = () => {
                 風格提案
               </button>
               <button
-                onClick={() => setViewMode('3d')}
+                onClick={() => {setViewMode('3d');if(window.innerWidth<1024)setIsSidebarCollapsed(true)}}
                 className={`px-3.5 py-1 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all ${
                   viewMode === '3d' ? 'bg-white text-black shadow-sm' : 'text-neutral-300 hover:text-white'
                 }`}
@@ -1956,12 +1988,18 @@ const App: React.FC = () => {
           {viewMode === '3d' ? (
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 {!threeDSpaceSource ? (
-                  <div className="h-full w-full flex items-center justify-center p-4">
-                    <div className="max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-950/90 p-6 shadow-2xl shadow-black/40">
+                  <div className="h-full w-full flex items-center justify-center sm:p-4">
+                    <div className="max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-950/90 p-3 sm:p-6 shadow-2xl shadow-black/40">
                       <div className="mb-6 text-center">
                         <p className="text-lg font-bold text-white">建立 3D 空間模型</p>
-                        <p className="mt-1 text-xs sm:text-sm text-neutral-400">兩種方式皆共用同一套 3D 引擎：支援滑順漫遊、AI 寫實化、靠牆磁吸與匯入寫實 GLB</p>
+                        <p className="mt-1 text-xs sm:text-sm text-neutral-400">從影片、平面圖或房間尺寸開始，建立可編輯與漫遊的 3D 格局。</p>
                       </div>
+                      <button onClick={()=>setShowVideoPlan(true)} className="mb-4 flex w-full items-center gap-3 rounded-2xl border border-teal-800 bg-teal-950/50 p-4 text-left hover:border-teal-400">
+                        <Video size={24} className="shrink-0 text-teal-300"/>
+                        <span className="flex-1"><strong className="block text-sm text-white">手機影片建模</strong>
+                        <span className="mt-1 block text-xs leading-relaxed text-teal-100">拍攝或選擇影片，透過 Gemini 或手動標記建立平面圖。</span></span>
+                        <ChevronRight className="shrink-0 text-teal-200" size={20}/>
+                      </button>
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {/* Path 1: Whole-home floor plan (+ sample apartment quick start) */}
                         <div className="flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 text-left transition-colors hover:border-neutral-700">

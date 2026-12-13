@@ -281,10 +281,10 @@ export async function createSampleApartmentFloorPlanFile(layout: EmptySpaceLayou
     for (const room of layout.rooms) {
       const rx = room.polygon.reduce((s, p) => s + p.x, 0) / room.polygon.length;
       const ry = room.polygon.reduce((s, p) => s + p.y, 0) / room.polygon.length;
-      ctx.fillText(room.name, cx + rx, cy + ry - 8);
+      ctx.fillText(room.name, cx + rx/layout.scale.cmPerPixel, cy + ry/layout.scale.cmPerPixel - 8);
       if (room.areaSqM) {
         ctx.font = '14px sans-serif';
-        ctx.fillText(`${room.areaSqM.toFixed(1)} m²`, cx + rx, cy + ry + 16);
+        ctx.fillText(`${room.areaSqM.toFixed(1)} m²`, cx + rx/layout.scale.cmPerPixel, cy + ry/layout.scale.cmPerPixel + 16);
         ctx.font = 'bold 20px sans-serif';
       }
     }
@@ -331,11 +331,12 @@ export async function createSampleApartmentFloorPlanFile(layout: EmptySpaceLayou
     const { drawingBoundsPx } = layout.sourceImage;
     ctx.fillStyle = '#334155';
     ctx.font = 'bold 14px monospace';
-    ctx.fillText(`${totalW} cm`, cx, Math.max(20, drawingBoundsPx.minY - 22));
+    const prefix = layout.scale.confidence === 'estimated' ? '約 ' : '';
+    ctx.fillText(`${prefix}${totalW} cm`, cx, Math.max(20, drawingBoundsPx.minY - 22));
     ctx.save();
     ctx.translate(Math.max(20, drawingBoundsPx.minX - 24), cy);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText(`${totalH} cm`, 0, 0);
+    ctx.fillText(`${prefix}${totalH} cm`, 0, 0);
     ctx.restore();
   }
 
