@@ -1,7 +1,7 @@
 import { traceRooms } from '../services/planRooms';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Columns2, Download, LogOut, Save } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, ChevronDown, Columns2, Download, Layers, LogOut, Save } from 'lucide-react';
 import { createWalkSpace, type Pose } from '../services/walkSpace';
 import type { buildFloorPlanModel } from '../services/floorPlanModel';
 import { hasAI, renderWalkView } from '../services/geminiService';
@@ -44,7 +44,9 @@ export function Walkthrough({
   const poseRef = useRef<Pose | null>(null);
   const [hint,setHint] = useState('');
   const [capture,setCapture] = useState('');
+  const [depthCapture, setDepthCapture] = useState('');
   const [capturePoseJson, setCapturePoseJson] = useState('');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [result,setResult] = useState('');
   const [showOriginal, setShowOriginal] = useState(false);
   const [useRealScenes, setUseRealScenes] = useState(false);
@@ -180,6 +182,37 @@ export function Walkthrough({
     keys.current.clear();
     active.renderer.render(active.scene, active.camera);
     setCapture(active.renderer.domElement.toDataURL('image/jpeg',0.93));
+
+    // Render an offscreen grayscale Depth Map (ControlNet Depth / ComfyUI compatible: near=bright, far=dark)
+    const prevOverride = active.scene.overrideMaterial;
+    const prevBackground = active.scene.background;
+    const prevToneMapping = active.renderer.toneMapping;
+    const prevNear = active.camera.near;
+    const prevFar = active.camera.far;
+    const depthMat = new THREE.MeshDepthMaterial();
+    try {
+      const roomSpanM = Math.max(7, (Math.hypot(width, depth) / 100) * 1.1);
+      active.camera.near = 0.15;
+      active.camera.far = roomSpanM;
+      active.camera.updateProjectionMatrix();
+      active.scene.overrideMaterial = depthMat;
+      active.scene.background = new THREE.Color(0x000000);
+      active.renderer.toneMapping = THREE.NoToneMapping;
+      active.renderer.render(active.scene, active.camera);
+      setDepthCapture(active.renderer.domElement.toDataURL('image/png'));
+    } catch {
+      setDepthCapture('');
+    } finally {
+      active.scene.overrideMaterial = prevOverride;
+      active.scene.background = prevBackground;
+      active.renderer.toneMapping = prevToneMapping;
+      active.camera.near = prevNear;
+      active.camera.far = prevFar;
+      active.camera.updateProjectionMatrix();
+      depthMat.dispose();
+      active.renderer.render(active.scene, active.camera);
+    }
+
     if (poseRef.current) {
       const poseData = buildNeuralCameraPose({
         xCm: poseRef.current.x,
@@ -195,11 +228,12 @@ export function Walkthrough({
         camera_model: 'OPENCV',
         lighting: lightingPreset,
         style: DESIGN_STYLE_LABELS[style],
-        frames: [{ file_path: 'roomwise-view.jpg', ...poseData }],
+        frames: [{ file_path: 'roomwise-view.jpg', depth_file_path: 'roomwise-depth.png', ...poseData }],
       }, null, 2));
     } else {
       setCapturePoseJson('');
     }
+    setExportMenuOpen(false);
     setResult(''); setShowOriginal(false); setSavedToGallery(false); setError('');
   };
 
@@ -216,7 +250,7 @@ export function Walkthrough({
 
   const generate = async () => {
     if (busy) return;
-    setBusy(true); setError(''); setSavedToGallery(false);
+    setBusy(true); setError(''); setSavedToGallery(false); setExportMenuOpen(false);
     try {
       const rendered = await renderWalkView(capture, DESIGN_STYLE_LABELS[style], {
         lightingLabel: LIGHTING_PRESETS[lightingPreset].label,
@@ -270,11 +304,11 @@ export function Walkthrough({
       {hint || '拖曳環顧 · WASD 或方向鍵移動'}
       <p className="text-neutral-300">{layout.scale.confidence==='estimated'?'估算比例':'已校正'} · 視高 {Math.min(155,heightCm-10)} cm · {LIGHTING_PRESETS[lightingPreset].label}</p>
     </div>
-    {capture && <div role="dialog" aria-label="室內視角" className="pointer-events-auto absolute inset-0 overflow-auto bg-neutral-950/95 p-4">
-      <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 text-xs">
+    {capture && <div role="dialog" aria-label="室內視角" className="pointer-events-auto absolute inset-0 overflow-auto bg-neutral-950/95 p-4" onClick={() => setExportMenuOpen(false)}>
+      <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 text-xs" onClick={e => e.stopPropagation()}>
         <div className="relative">
           <img
-            className="max-h-[48vh] max-w-full rounded-lg border border-neutral-800 object-contain"
+            className="max-h-[50vh] max-w-full rounded-xl border border-neutral-800 object-contain shadow-2xl"
             src={result && !showOriginal ? result : capture}
             alt={result && !showOriginal ? 'AI 寫實化示意圖' : '本機 3D 視角'}
           />
@@ -286,8 +320,8 @@ export function Walkthrough({
         </div>
         <p className="text-center text-neutral-300">
           {result
-            ? 'AI 示意圖可能微調細節，結構尺寸請以 3D 配置為準。可切換對照檢查幾何一致性。'
-            : `目前為本機 3D 截圖（${LIGHTING_PRESETS[lightingPreset].label}）。選擇 AI 寫實化會將此視角與風格送往 Google，可能計費。`}
+            ? 'AI 示意圖可能微調細節，結構尺寸請以 3D 配置為準。'
+            : `本機 3D 截圖（${LIGHTING_PRESETS[lightingPreset].label}）。點擊「AI 寫實化」會傳送此視角給 Google 生成真實質感圖。`}
         </p>
         {!result && realScenes.length > 0 && (
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/80 px-3 py-2 text-neutral-200">
@@ -297,24 +331,14 @@ export function Walkthrough({
               onChange={(e) => setUseRealScenes(e.target.checked)}
               className="accent-indigo-500"
             />
-            一併傳送已上傳的實景照（最多 2 張）作為材質與採光參考
+            一併參考已上傳的實景照（最多 2 張）材質與採光
           </label>
         )}
         {!hasAI() && <p className="text-neutral-400">需要 AI 時，請先到「AI 設定」填寫金鑰。</p>}
         {error && <p role="alert" className="text-amber-200">{error}</p>}
-        <div className="flex flex-wrap justify-center gap-2">
-          <a className={button} href={capture} download="roomwise-view.jpg"><Download className="mr-1 inline" size={14}/>下載 3D 原圖</a>
-          {capturePoseJson && (
-            <button type="button" className={button} onClick={downloadPoseJson} title="匯出 Nerfstudio / 3DGS 相容相機內外參 JSON">
-              匯出相機位姿 JSON
-            </button>
-          )}
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {result ? (
             <>
-              <button type="button" className={button} onClick={() => setShowOriginal(prev => !prev)}>
-                <Columns2 className="mr-1 inline" size={14}/>{showOriginal ? '看 AI 寫實圖' : '對照 3D 原圖'}
-              </button>
-              <a className={button} href={result} download="roomwise-ai.png"><Download className="mr-1 inline" size={14}/>下載 AI 圖</a>
               {onSaveCapture && (
                 <button
                   type="button"
@@ -323,18 +347,80 @@ export function Walkthrough({
                     onSaveCapture(result, DESIGN_STYLE_LABELS[style]);
                     setSavedToGallery(true);
                   }}
-                  className="rounded-xl bg-emerald-600 px-3 py-2 font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-60"
+                  className="rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-60"
                 >
                   <Save className="mr-1 inline" size={14}/>{savedToGallery ? '已存至設計版本' : '存為設計版本'}
                 </button>
               )}
+              <button type="button" className={button} onClick={() => setShowOriginal(prev => !prev)}>
+                <Columns2 className="mr-1 inline" size={14}/>{showOriginal ? '看 AI 寫實圖' : '對照 3D 原圖'}
+              </button>
+              <a className={button} href={result} download="roomwise-ai.png"><Download className="mr-1 inline" size={14}/>下載 AI 圖</a>
             </>
           ) : (
-            <button className="rounded-xl bg-indigo-600 px-3 py-2 font-bold disabled:opacity-50" disabled={busy||!hasAI()} onClick={generate}>
+            <button className="rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white shadow-lg hover:bg-indigo-500 disabled:opacity-50" disabled={busy||!hasAI()} onClick={generate}>
               {busy ? '生成中…' : 'AI 寫實化'}
             </button>
           )}
-          <button className={button} disabled={busy} onClick={()=>{paused.current=false; setCapture('');}}>返回漫遊</button>
+          <div className="relative">
+            <button
+              type="button"
+              className={button}
+              onClick={() => setExportMenuOpen((open) => !open)}
+              aria-expanded={exportMenuOpen}
+            >
+              <Download className="mr-1 inline" size={14}/>
+              匯出素材
+              <ChevronDown className="ml-1 inline" size={13} />
+            </button>
+            {exportMenuOpen && (
+              <div className="absolute bottom-full right-0 z-30 mb-2 w-60 rounded-xl border border-neutral-700 bg-neutral-900/98 p-1.5 text-left shadow-2xl backdrop-blur-md">
+                <a
+                  href={capture}
+                  download="roomwise-view.jpg"
+                  onClick={() => setExportMenuOpen(false)}
+                  className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-neutral-800"
+                >
+                  <Download size={14} className="mt-0.5 flex-shrink-0 text-neutral-300" />
+                  <div>
+                    <div className="font-bold text-white">3D 視角原圖 (.jpg)</div>
+                    <div className="text-[10px] text-neutral-400">保留精準空間比例的幾何視角</div>
+                  </div>
+                </a>
+                {depthCapture && (
+                  <a
+                    href={depthCapture}
+                    download="roomwise-depth.png"
+                    onClick={() => setExportMenuOpen(false)}
+                    className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-neutral-800"
+                  >
+                    <Layers size={14} className="mt-0.5 flex-shrink-0 text-sky-300" />
+                    <div>
+                      <div className="font-bold text-white">深度圖 Depth Map (.png)</div>
+                      <div className="text-[10px] text-neutral-400">可用於 ControlNet Depth / ComfyUI 鎖定結構</div>
+                    </div>
+                  </a>
+                )}
+                {capturePoseJson && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadPoseJson();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-neutral-800"
+                  >
+                    <Camera size={14} className="mt-0.5 flex-shrink-0 text-indigo-300" />
+                    <div>
+                      <div className="font-bold text-white">相機位姿 JSON</div>
+                      <div className="text-[10px] text-neutral-400">Nerfstudio / 3DGS 相容內外參</div>
+                    </div>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <button className={button} disabled={busy} onClick={()=>{paused.current=false; setCapture(''); setExportMenuOpen(false);}}>返回漫遊</button>
         </div>
       </div>
     </div>}

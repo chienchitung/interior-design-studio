@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
 import { GoogleGenAI } from '@google/genai';
-import { IMAGE_MODEL, TEXT_MODELS } from './services/aiModels';
+import { IMAGE_MODELS, TEXT_MODELS } from './services/aiModels';
 
 // Only for same-origin local development. Static builds never receive the developer key.
 export function geminiDevServer(key?: string): Plugin {
@@ -28,7 +28,7 @@ export function geminiDevServer(key?: string): Plugin {
             chunks.push(chunk);
           }
           const { model, contents, config } = JSON.parse(Buffer.concat(chunks).toString());
-          if (![...TEXT_MODELS, IMAGE_MODEL].includes(model) || !contents) {
+          if (![...TEXT_MODELS, ...IMAGE_MODELS].includes(model) || !contents) {
             res.writeHead(400).end();
             return;
           }

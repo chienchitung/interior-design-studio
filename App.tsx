@@ -1,9 +1,16 @@
 import { duplicateFurniture, type SizePreview } from './services/furnitureSize';
 import type { FurnitureSizes } from './types';
-import { selectedModel, MODEL_SETTING, TEXT_MODELS, IMAGE_MODEL } from './services/aiModels';
+import {
+  selectedModel,
+  selectedImageModel,
+  MODEL_SETTING,
+  IMAGE_MODEL_SETTING,
+  TEXT_MODEL_OPTIONS,
+  IMAGE_MODEL_OPTIONS,
+} from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home } from 'lucide-react';
+import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
@@ -11,6 +18,7 @@ import { BrandLogo } from './components/BrandMark';
 import { PlanRecognition } from './components/PlanRecognition';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
 import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
+import { MaskCanvasOverlay } from './components/MaskCanvasOverlay';
 import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, RoomFurniture, FloorPlanFurnitureTransform } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
@@ -226,6 +234,11 @@ const EMPTY_FURNITURE: RoomFurniture[string] = {items:[],transforms:{}};
 
 const App: React.FC = () => {
   const [textModel, setTextModel] = useState(selectedModel);
+  const [imageModel, setImageModel] = useState(selectedImageModel);
+  const [maskEditMode, setMaskEditMode] = useState(false);
+  const [maskDataUrl, setMaskDataUrl] = useState<string | null>(null);
+  const [maskBrushSizePx, setMaskBrushSizePx] = useState(42);
+  const [maskClearTrigger, setMaskClearTrigger] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const generatingRef = useRef(false);
@@ -304,6 +317,13 @@ const App: React.FC = () => {
   const [versionRecords, setVersionRecords] = useState<DesignVersionRecord[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [isComparing, setIsComparing] = useState(false);
+
+  // Clear local brush mask when switching versions so strokes never leak onto another image
+  useEffect(() => {
+    setMaskEditMode(false);
+    setMaskDataUrl(null);
+    setMaskClearTrigger(n => n + 1);
+  }, [historyIndex]);
   const [compareVersionIndex, setCompareVersionIndex] = useState<number | null>(null);
   const [currentProjectBrief, setCurrentProjectBrief] = useState<ProjectBrief | null>(null);
 
@@ -1126,15 +1146,16 @@ const App: React.FC = () => {
     try {
       // Always edit based on the CURRENT (latest) image in the stack
       const sourceImage = history[historyIndex];
-      const newImage = await editDesignImage(sourceImage, editPrompt);
+      const usedMask = Boolean(maskDataUrl);
+      const newImage = await editDesignImage(sourceImage, editPrompt, maskDataUrl ?? undefined);
       const sourceVersion = versionRecords[historyIndex];
       appendDesignVersion(newImage, {
         source: 'magic_edit',
-        title: `局部微調 V${history.length + 1}`,
+        title: `${usedMask ? '遮罩局部修圖' : '局部微調'} V${history.length + 1}`,
         prompt: editPrompt,
         style: sourceVersion?.style ?? config.style,
         roomType: sourceVersion?.roomType ?? config.roomType,
-        changeReason: editPrompt,
+        changeReason: usedMask ? `局部塗抹指定區域：${editPrompt}` : editPrompt,
         aiSummary: currentProjectBrief?.summary,
         projectBrief: currentProjectBrief,
       });
@@ -1145,6 +1166,11 @@ const App: React.FC = () => {
       }
 
       setEditPrompt(""); // Clear prompt after success
+      if (usedMask || maskEditMode) {
+        setMaskEditMode(false);
+        setMaskDataUrl(null);
+        setMaskClearTrigger(n => n + 1);
+      }
     } catch (err) {
       handleError(err);
     } finally {
@@ -1228,20 +1254,71 @@ const App: React.FC = () => {
               </div>
             </div>
 
-            <div className="mb-4 space-y-2 rounded-xl bg-neutral-950 p-3 text-xs leading-relaxed text-neutral-300">
-              <label className="flex items-center justify-between">對話與看圖分析
-                <select className="rounded bg-neutral-800 p-2" value={textModel} onChange={event => {
-                  localStorage.setItem(MODEL_SETTING, event.target.value);
-                  setTextModel(event.target.value);
-                }}>
-                  {TEXT_MODELS.map(model => <option key={model}>{model}</option>)}
+            <div className="mb-4 space-y-3 rounded-xl border border-neutral-800 bg-neutral-950 p-3.5 text-xs leading-relaxed text-neutral-300">
+              {/* Text & Multimodal Model */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="roomwise-text-model" className="font-semibold text-neutral-200">
+                    對話與看圖分析模型
+                  </label>
+                  <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-300">
+                    {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.badge ?? '最新'}
+                  </span>
+                </div>
+                <select
+                  id="roomwise-text-model"
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-indigo-400"
+                  value={textModel}
+                  onChange={event => {
+                    localStorage.setItem(MODEL_SETTING, event.target.value);
+                    setTextModel(event.target.value);
+                  }}
+                >
+                  {TEXT_MODEL_OPTIONS.map(model => (
+                    <option key={model.id} value={model.id}>
+                      {model.label} ({model.id})
+                    </option>
+                  ))}
                 </select>
-              </label>
-              <p>圖片生成與編輯 · {IMAGE_MODEL}</p>
-              <p>目前使用 · {getStoredApiKey() ? '瀏覽器金鑰' : localAI ? '本機伺服器金鑰' : '尚未設定金鑰'}</p>
-              <p>本次開頁成功 {aiUsage.requests} 次 · 已回報 {aiUsage.tokens.toLocaleString()} tokens</p>
-              {aiUsage.lastModel && <p>最近回應 · {aiUsage.lastModel}</p>}
-              <p className="text-amber-200">模型選擇立即生效。使用 AI 會傳送相關內容給 Google，可能計費。用量僅供參考。</p>
+                <p className="text-[11px] text-neutral-400">
+                  {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.description}
+                </p>
+              </div>
+
+              <div className="border-t border-neutral-800/80 pt-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="roomwise-image-model" className="font-semibold text-neutral-200">
+                    圖片生成與修圖模型
+                  </label>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.badge ?? '最新'}
+                  </span>
+                </div>
+                <select
+                  id="roomwise-image-model"
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-indigo-400"
+                  value={imageModel}
+                  onChange={event => {
+                    localStorage.setItem(IMAGE_MODEL_SETTING, event.target.value);
+                    setImageModel(event.target.value);
+                  }}
+                >
+                  {IMAGE_MODEL_OPTIONS.map(model => (
+                    <option key={model.id} value={model.id}>
+                      {model.label} ({model.id})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-neutral-400">
+                  {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.description}
+                </p>
+              </div>
+
+              <div className="border-t border-neutral-800/80 pt-2.5 space-y-1 text-[11px] text-neutral-400">
+                <p>目前金鑰 · <span className="text-neutral-200">{getStoredApiKey() ? '瀏覽器自填金鑰' : localAI ? '本機伺服器金鑰' : '尚未設定金鑰'}</span></p>
+                <p>本次工作階段 · 成功 {aiUsage.requests} 次 · {aiUsage.tokens.toLocaleString()} tokens{aiUsage.lastModel ? ` · ${aiUsage.lastModel}` : ''}</p>
+                <p className="text-amber-200/90">模型切換立即生效。呼叫 AI 時會將相關圖片與文字送往 Google，可能依方案計費。</p>
+              </div>
             </div>
             {/* Error / Info */}
             {error && (
@@ -1719,7 +1796,7 @@ const App: React.FC = () => {
                    </button>
                  </div>
 
-                 {viewMode === '3d' && threeDSpaceSource && (
+                 {viewMode === '3d' && threeDSpaceSource === 'manual' && (
                    <button
                      onClick={() => setThreeDSpaceSource(null)}
                      className="px-2.5 py-1 text-[11px] rounded-full font-bold border border-neutral-800 text-neutral-500 hover:text-white hover:border-neutral-700 transition-colors flex-shrink-0"
@@ -1772,7 +1849,7 @@ const App: React.FC = () => {
                     variant="outline"
                     className="!py-1 !px-2.5 !text-[11px] !border-neutral-700 flex items-center gap-1.5"
                     onClick={handleSelectKey}
-                    title="設定 Gemini API 金鑰"
+                    title="設定 Gemini API 金鑰與模型"
                 >
                     <Key size={11} />
                     AI 設定
@@ -1790,8 +1867,9 @@ const App: React.FC = () => {
             </div>
         </div>
 
-          {/* Homeowner-friendly planning steps */}
-          <div className="bg-neutral-900/80 border-b border-neutral-850 p-2.5 px-4 md:px-6 flex items-center justify-between gap-4 select-none flex-shrink-0 z-35 shadow-sm relative backdrop-blur-sm">
+          {/* Homeowner-friendly planning steps (hidden inside full 3D floor-plan workbench to maximize canvas height) */}
+          {!(viewMode === '3d' && threeDSpaceSource === 'floor_plan' && floorPlanLayout) && (
+          <div className="bg-neutral-900/80 border-b border-neutral-850 p-2 px-4 md:px-6 flex items-center justify-between gap-4 select-none flex-shrink-0 z-35 shadow-sm relative backdrop-blur-sm">
           <div className="flex items-center gap-3 flex-shrink-0 relative">
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
@@ -1889,9 +1967,10 @@ const App: React.FC = () => {
             ))}
           </div>
         </div>
+          )}
 
         {/* Canvas Area */}
-        <div className="flex-1 flex flex-col items-center justify-center p-3 md:p-5 overflow-hidden relative min-h-0 min-w-0">
+        <div className="flex-1 flex flex-col items-center justify-center p-2.5 md:p-4 overflow-hidden relative min-h-0 min-w-0">
           {viewMode === '3d' ? (
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 {!threeDSpaceSource ? (
@@ -1942,86 +2021,121 @@ const App: React.FC = () => {
                   floorPlanLayout ? (
                     <div className="flex h-full w-full flex-col gap-2">
                       {isAnalyzingFloorPlan && <p role="status" className="text-xs text-indigo-200">重新解析中，完成後將更新格局…</p>}
-                      {/* Header: title + tab switcher + back */}
-                      <div className="flex flex-shrink-0 items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950/80 px-3 py-2 shadow-lg shadow-black/20">
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-white truncate">平面圖解析工作台</p>
-                          <p className="text-[11px] text-neutral-500 truncate">
-                            {floorPlanLayout.imageName} · 牆體 {floorPlanLayout.walls.length} 段 · 開口 {floorPlanLayout.openings.length} 處 · {floorPlanLayout.scale.confidence === 'calibrated' ? '比例已校正' : '比例待校正'}
-                          </p>
-                        </div>
-                        {/* Tab switcher */}
-                        <div className="flex items-center gap-0.5 rounded-lg border border-neutral-800 bg-neutral-900/80 p-0.5">
-                          <button
-                            onClick={() => setWorkbenchTab('analysis')}
-                            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-bold transition-all ${
-                              workbenchTab === 'analysis'
-                                ? 'bg-white text-black shadow-sm'
-                                : 'text-neutral-400 hover:text-white'
-                            }`}
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-                            原圖校正
-                          </button>
-                          <button
-                            onClick={() => setWorkbenchTab('3d')}
-                            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-bold transition-all ${
-                              workbenchTab === '3d'
-                                ? 'bg-white text-black shadow-sm'
-                                : 'text-neutral-400 hover:text-white'
-                            }`}
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4.5v9L12 20 4 15.5v-9L12 2z"/></svg>
-                            3D 模型
-                          </button>
-                        </div>
-                        <button
-                          onClick={() => setThreeDSpaceSource(null)}
-                          className="flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold text-neutral-500 transition-colors hover:bg-neutral-900 hover:text-white"
-                        >
-                          返回
-                        </button>
-                      </div>
-
-                      {workbenchTab === '3d' && (
-                        <div className="flex flex-wrap items-center gap-3 px-1 text-xs text-neutral-300">
-                          <label>牆高
-                            <input type="number" min="1" placeholder="260" value={roomDimensions.height}
-                              onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
-                              className="mx-2 w-16 rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white" />cm
-                          </label>
-                          <button className="text-indigo-300 hover:text-white" onClick={() => setWorkbenchTab('analysis')}>
-                            {floorPlanLayout.scale.confidence === 'estimated' ? '用已知長度校正比例' : '核對門窗與房間'}
-                          </button>
-                          {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence==='estimated' && (
-                            <button className="rounded-lg bg-emerald-950 px-3 py-2 text-emerald-200"
-                              onClick={()=>setFloorPlanLayout(prev=>prev && rescaleEmptySpaceLayout(prev,1))}>
-                              確認圖面標註為 {floorPlanLayout.dimensionHint.lengths.join(' + ')} cm
+                      {/* Unified single-row 3D studio toolbar */}
+                      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-950/90 px-3 py-2 shadow-lg shadow-black/20">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex items-center gap-0.5 rounded-lg border border-neutral-800 bg-neutral-900/90 p-0.5">
+                            <button
+                              onClick={() => setWorkbenchTab('analysis')}
+                              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition-all ${
+                                workbenchTab === 'analysis'
+                                  ? 'bg-white text-black shadow-sm'
+                                  : 'text-neutral-400 hover:text-white'
+                              }`}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                              原圖校正
                             </button>
-                          )}
-                          {config.floorPlan && floorPlanLayout.rooms.length>0 && !isAnalyzingFloorPlan && (
-                            <PlanRecognition layout={floorPlanLayout} file={config.floorPlan} furniture={roomFurniture}
-                              onSettings={handleSelectKey}
-                              onApply={({layout,furniture})=>{
-                                setFloorPlanLayout(layout);
-                                setRoomFurniture(furniture);
-                                setSelectedFloorPlanFurnitureKey(null);
-                                setSelectedFloorPlanRoomId(null);
-                                setShowFloorPlanFurnishingPanel(false);
-                              }}/>
-                          )}
-                          <div className="flex gap-1">
-                            <button title="復原配置" aria-label="復原配置" disabled={!floorPlanUndoRef.current.length}
-                              className="rounded p-1.5 hover:bg-neutral-800 disabled:opacity-30" onClick={handleUndoFloorPlanLayout}><Undo2 size={15}/></button>
-                            <button title="重做配置" aria-label="重做配置" disabled={!floorPlanRedoRef.current.length}
-                              className="rounded p-1.5 hover:bg-neutral-800 disabled:opacity-30" onClick={handleRedoFloorPlanLayout}><Redo2 size={15}/></button>
+                            <button
+                              onClick={() => setWorkbenchTab('3d')}
+                              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition-all ${
+                                workbenchTab === '3d'
+                                  ? 'bg-white text-black shadow-sm'
+                                  : 'text-neutral-400 hover:text-white'
+                              }`}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4.5v9L12 20 4 15.5v-9L12 2z"/></svg>
+                              3D 模型
+                            </button>
                           </div>
-                          <button className="ml-auto rounded-lg bg-indigo-600 px-3 py-2 font-bold text-white hover:bg-indigo-500"
-                            onClick={() => setShowFloorPlanFurnishingPanel(value => !value)}>
-                            {showFloorPlanFurnishingPanel ? '收起家具' : activeRoom ? '配置家具' : '試擺家具（整屋草稿）'}
+                          <span
+                            className="hidden max-w-44 truncate text-[11px] text-neutral-400 xl:inline"
+                            title={`${floorPlanLayout.imageName} · 牆體 ${floorPlanLayout.walls.length} 段 · 開口 ${floorPlanLayout.openings.length} 處`}
+                          >
+                            {floorPlanLayout.imageName}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-300">
+                          {workbenchTab === '3d' && (
+                            <>
+                              <label className="flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/70 px-2 py-1 text-[11px] text-neutral-300">
+                                牆高
+                                <input
+                                  type="number"
+                                  min="1"
+                                  placeholder="260"
+                                  value={roomDimensions.height}
+                                  onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
+                                  className="w-12 bg-transparent text-right font-bold tabular-nums text-white outline-none"
+                                />
+                                <span className="text-neutral-500">cm</span>
+                              </label>
+                              {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence === 'estimated' && (
+                                <button
+                                  className="rounded-lg bg-emerald-950/90 border border-emerald-700/50 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900"
+                                  onClick={() => setFloorPlanLayout(prev => prev && rescaleEmptySpaceLayout(prev, 1))}
+                                >
+                                  確認標註 {floorPlanLayout.dimensionHint.lengths.join('+')} cm
+                                </button>
+                              )}
+                              {config.floorPlan && floorPlanLayout.rooms.length > 0 && !isAnalyzingFloorPlan && (
+                                <PlanRecognition
+                                  layout={floorPlanLayout}
+                                  file={config.floorPlan}
+                                  furniture={roomFurniture}
+                                  onSettings={handleSelectKey}
+                                  onApply={({ layout, furniture }) => {
+                                    setFloorPlanLayout(layout);
+                                    setRoomFurniture(furniture);
+                                    setSelectedFloorPlanFurnitureKey(null);
+                                    setSelectedFloorPlanRoomId(null);
+                                    setShowFloorPlanFurnishingPanel(false);
+                                  }}
+                                />
+                              )}
+                              <div className="flex items-center gap-0.5 rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5">
+                                <button
+                                  title="復原配置"
+                                  aria-label="復原配置"
+                                  disabled={!floorPlanUndoRef.current.length}
+                                  className="rounded p-1 hover:bg-neutral-800 disabled:opacity-30"
+                                  onClick={handleUndoFloorPlanLayout}
+                                >
+                                  <Undo2 size={14} />
+                                </button>
+                                <button
+                                  title="重做配置"
+                                  aria-label="重做配置"
+                                  disabled={!floorPlanRedoRef.current.length}
+                                  className="rounded p-1 hover:bg-neutral-800 disabled:opacity-30"
+                                  onClick={handleRedoFloorPlanLayout}
+                                >
+                                  <Redo2 size={14} />
+                                </button>
+                              </div>
+                              <button
+                                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                                  showFloorPlanFurnishingPanel
+                                    ? 'bg-neutral-800 text-white hover:bg-neutral-700'
+                                    : 'bg-indigo-600 text-white hover:bg-indigo-500'
+                                }`}
+                                onClick={() => setShowFloorPlanFurnishingPanel(value => !value)}
+                              >
+                                <Armchair size={13} />
+                                {showFloorPlanFurnishingPanel ? '收起家具' : activeRoom ? '配置家具' : '擺放家具'}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => setThreeDSpaceSource(null)}
+                            className="flex-shrink-0 rounded-lg border border-neutral-800 px-2.5 py-1.5 text-[11px] font-bold text-neutral-400 transition-colors hover:bg-neutral-900 hover:text-white"
+                            title="返回選擇其他建模方式"
+                          >
+                            更換方式
                           </button>
                         </div>
-                      )}
+                      </div>
                       {/* AI detection warning (non-blocking) */}
                       {floorPlanLayoutError && (
                         <div className="flex flex-shrink-0 items-start justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -2266,7 +2380,7 @@ const App: React.FC = () => {
                 {/* Refine bar — label removed, undo/redo inline with input */}
                 <div className="mb-2 w-full max-w-2xl animate-in slide-in-from-top-4 fade-in duration-700 flex flex-col gap-1.5 z-20 flex-shrink-0 px-2">
 
-                     {/* Input bar with undo/redo inline */}
+                     {/* Input bar with mask brush & undo/redo inline */}
                      <div className="bg-neutral-900/80 backdrop-blur-xl border border-neutral-700/80 rounded-full p-1 flex items-center shadow-2xl transition-all focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/40 focus-within:ring-offset-2 focus-within:ring-offset-neutral-950">
                         <div className="pl-3 pr-2 text-neutral-400 flex-shrink-0">
                             <Wand2 size={15} />
@@ -2276,10 +2390,29 @@ const App: React.FC = () => {
                             value={editPrompt}
                             onChange={(e) => setEditPrompt(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && handleMagicEdit()}
-                            placeholder="想調整哪裡？例如：沙發改小一點、牆面改暖白、增加收納櫃..."
+                            placeholder={maskDataUrl ? "已塗抹區域！輸入想修改的內容（僅改動塗抹範圍）..." : "想調整哪裡？例如：沙發改小一點、牆面改暖白、增加收納櫃..."}
                             className="flex-1 bg-transparent border-none text-white placeholder:text-neutral-500 focus:outline-none focus:ring-0 text-xs sm:text-sm py-1.5 min-w-0"
                             disabled={isEditing}
                         />
+                        {/* Local Brush Mask Toggle */}
+                        {compareVersionIndex === null && (
+                          <button
+                            type="button"
+                            onClick={() => setMaskEditMode(v => !v)}
+                            disabled={isEditing}
+                            className={`relative flex items-center gap-1 rounded-full px-2.5 py-1 mr-1 text-[11px] font-bold transition-colors flex-shrink-0 ${
+                              maskEditMode
+                                ? 'bg-indigo-600 text-white shadow'
+                                : maskDataUrl
+                                  ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
+                                  : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+                            }`}
+                            title="在圖上塗抹指定區域，AI 只修改塗抹範圍並鎖定其餘空間"
+                          >
+                            <Brush size={12} />
+                            <span className="hidden sm:inline">{maskEditMode ? '塗抹中' : maskDataUrl ? '已標記' : '局部塗抹'}</span>
+                          </button>
+                        )}
                         {/* Compare — only when history exists */}
                         {historyIndex > 0 && (
                           <button
@@ -2382,11 +2515,21 @@ const App: React.FC = () => {
                             <button type="button" onClick={() => setCompareVersionIndex(null)} className="absolute right-2 top-2 rounded-full bg-black/70 p-1.5 text-white hover:bg-black" title="結束並排比較"><X size={13} /></button>
                           </div>
                         ) : (
-                          <img
-                              src={displayImage}
-                              alt="Generated Interior Design"
-                              className="max-h-[calc(100vh-210px)] md:max-h-[calc(100vh-220px)] lg:max-h-[calc(100vh-165px)] w-auto max-w-full object-contain select-none transition-transform duration-300 shadow-inner"
-                          />
+                          <>
+                            <img
+                                src={displayImage}
+                                alt="Generated Interior Design"
+                                className="max-h-[calc(100vh-210px)] md:max-h-[calc(100vh-220px)] lg:max-h-[calc(100vh-165px)] w-auto max-w-full object-contain select-none transition-transform duration-300 shadow-inner"
+                            />
+                            <MaskCanvasOverlay
+                              active={maskEditMode}
+                              brushSizePx={maskBrushSizePx}
+                              onBrushSizeChange={setMaskBrushSizePx}
+                              onMaskChange={setMaskDataUrl}
+                              onClose={() => setMaskEditMode(false)}
+                              clearTrigger={maskClearTrigger}
+                            />
+                          </>
                         )}
                          {/* Comparison Indicator Overlay */}
                          {isComparing && (
@@ -2413,29 +2556,31 @@ const App: React.FC = () => {
                         )}
 
                         {/* Overlay Actions */}
-                        <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {!maskEditMode && (
+                        <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
                             <button
                                 onClick={() => setShowLightbox(true)}
                                 className="p-2 bg-black/60 hover:bg-black/80 text-white rounded-lg backdrop-blur-md transition-colors"
-                                title="Maximize (Full Screen)"
+                                title="全螢幕檢視"
                             >
                                 <Maximize2 size={18} />
                             </button>
                             <button
                                 onClick={downloadImage}
                                 className="p-2 bg-white hover:bg-neutral-200 text-black rounded-lg shadow-lg transition-colors"
-                                title="Download Image"
+                                title="下載圖片"
                             >
                                 <Download size={18} />
                             </button>
                         </div>
+                        )}
 	                    </div>
 	                </div>
 
                 <div className="flex w-full max-w-5xl flex-shrink-0 flex-wrap items-center justify-center gap-2 px-1 md:px-1.5">
                   <button
                     type="button"
-                    onClick={() => document.querySelector<HTMLTextAreaElement>('textarea[placeholder^="想調整哪裡"]')?.focus()}
+                    onClick={() => document.querySelector<HTMLInputElement>('input[placeholder^="想調整哪裡"], input[placeholder^="已塗抹區域"]')?.focus()}
                     className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200"
                   >
                     調整這個方案

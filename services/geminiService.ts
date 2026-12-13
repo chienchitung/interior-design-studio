@@ -1,5 +1,5 @@
 import { imagePoint, uses, symbols, reviewMatches } from './planRecognition';
-import { IMAGE_MODEL, selectedModel } from './aiModels';
+import { selectedImageModel, selectedModel } from './aiModels';
 import { GoogleGenAI, GenerateContentResponse, type GenerateContentParameters } from "@google/genai";
 import { DesignChecklistItem, DesignConfig, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall, ProjectBrief } from '../types';
 
@@ -365,7 +365,7 @@ ${imageReferenceInstruction}`;
     parts.push({ text: promptText });
 
     const response = await generateContentWithRetry(() => generateContent({
-      model: IMAGE_MODEL,
+      model: selectedImageModel(),
       contents: {
         parts: parts
       },
@@ -499,8 +499,12 @@ export const analyzeRoomImages = async (files: File[]): Promise<string> => {
   }
 };
 
-// Edit the generated image using Gemini 3 Pro Image
-export const editDesignImage = async (imageSource: string, prompt: string): Promise<string> => {
+// Edit the generated image using the selected Gemini image model (supports optional binary brush mask)
+export const editDesignImage = async (
+  imageSource: string,
+  prompt: string,
+  maskDataUrl?: string,
+): Promise<string> => {
   try {
 
     // Resolve Blob URL → data URL so we can extract base64
@@ -531,17 +535,40 @@ export const editDesignImage = async (imageSource: string, prompt: string): Prom
         cleanBase64 = parts[1];
     }
 
-    const response = await generateContentWithRetry(() => generateContent({
-      model: IMAGE_MODEL,
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              data: cleanBase64,
-              mimeType: mimeType 
-            }
-          },
-          { text: `
+    const requestParts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }> = [
+      {
+        inlineData: {
+          data: cleanBase64,
+          mimeType: mimeType,
+        },
+      },
+    ];
+
+    const hasMask = Boolean(maskDataUrl && maskDataUrl.includes(','));
+    if (hasMask && maskDataUrl) {
+      requestParts.push({
+        inlineData: {
+          data: maskDataUrl.split(',')[1],
+          mimeType: 'image/png',
+        },
+      });
+    }
+
+    requestParts.push({
+      text: hasMask
+        ? `ROLE: Expert Image Editor & Interior Designer performing STRICT MASKED INPAINTING.
+
+INPUTS:
+- Image 1: The original interior photograph/render to edit.
+- Image 2: A binary inpainting mask aligned 1:1 with Image 1 (WHITE area = region allowed to change; BLACK area = region strictly FROZEN).
+
+TASK: Apply this edit strictly inside the WHITE masked region of Image 2: "${prompt}".
+
+STRICT MASKING CONSTRAINTS:
+1. Modify ONLY pixels inside the WHITE area of Image 2, blending edges seamlessly with matching lighting and contact shadows.
+2. Every pixel in the BLACK area of Image 2 MUST remain 100% identical to Image 1 (same camera angle, walls, floor, ceiling, lighting, and untouched furniture).
+3. Do NOT output the mask itself and do NOT add text or watermarks.`
+        : `
             ROLE: Expert Image Editor & Interior Designer.
             
             TASK: Edit the provided image based strictly on this request: "${prompt}".
@@ -553,9 +580,13 @@ export const editDesignImage = async (imageSource: string, prompt: string): Prom
             4. FREEZE ALL OTHER PIXELS: The camera angle, lighting, shadows, flooring pattern, ceiling, and surrounding furniture MUST remain exactly 100% identical to the original image.
             5. Do NOT re-style the room. Do NOT change the time of day.
             6. If adding an object, ensure it casts realistic shadows that match the existing lighting direction.
-            ` 
-          }
-        ]
+            `,
+    });
+
+    const response = await generateContentWithRetry(() => generateContent({
+      model: selectedImageModel(),
+      contents: {
+        parts: requestParts,
       },
       config: {
         imageConfig: {
@@ -1167,7 +1198,7 @@ Do not add or move doors/windows, do not alter the floor plan, and do not add te
     });
 
     const response = await generateContentWithRetry(() => generateContent({
-      model: IMAGE_MODEL,
+      model: selectedImageModel(),
       contents: { parts },
       config: { imageConfig: { imageSize: '1K' } },
     }));

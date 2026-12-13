@@ -33,7 +33,7 @@ import {
 } from '../services/snapGuides';
 import { buildSpaceSummaryReport } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
-import { FileSpreadsheet, Magnet, RotateCw, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Sun, Trash2, Upload, Wrench } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -564,6 +564,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     clearances: ClearanceSegment[];
   } | null>(null);
   const [showSpecModal, setShowSpecModal] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'tools' | 'scene' | null>(null);
   const [customGlbs, setCustomGlbs] = useState<CustomGlbAsset[]>([]);
   const [selectedCustomGlbId, setSelectedCustomGlbId] = useState<string | null>(null);
   const [glbError, setGlbError] = useState<string | null>(null);
@@ -1477,9 +1478,39 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     [layout, heightCm, roomFurniture, customGlbs],
   );
 
+  const hudWarnings = React.useMemo(() => {
+    const items: string[] = [];
+    if (layout.rooms.length > 0 && layout.issues.some(issue => issue.id === 'rooms-review')) {
+      items.push('牆線已變更，請核對房間邊界');
+    }
+    if (isolated.length > 0) {
+      items.push(`${isolated.length === 1 ? isolated[0].name : `${isolated.length} 個區域`}未連通入口，請核對門窗`);
+    }
+    if (model.warnings.length > 0) {
+      items.push(`${model.warnings.length} 處開口未建完整，請核對位置`);
+    }
+    if (glbError) items.push(glbError);
+    if (exportError) items.push('匯出失敗，請重試');
+    return items;
+  }, [layout.rooms.length, layout.issues, isolated, model.warnings.length, glbError, exportError]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openMenu]);
+
+  const activeRoomName = targetRoomId ? layout.rooms.find(room => room.id === targetRoomId)?.name : null;
+
   return (
     <div
       className={walking ? 'fixed inset-0 z-[250] overflow-hidden bg-black' : 'relative h-full w-full overflow-hidden rounded-xl border border-neutral-800 bg-black'}
+      onPointerDown={() => {
+        if (openMenu) setOpenMenu(null);
+      }}
       onDragOver={(e) => {
         if (walking) return;
         e.preventDefault();
@@ -1527,33 +1558,212 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           exit={exitWalk}
         />
       ) : <>
+      {/* Top-Left: Calm single-line architectural status pill */}
+      <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-full border border-neutral-800/90 bg-neutral-950/85 px-3 py-1.5 text-xs text-neutral-300 shadow-lg backdrop-blur-md">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+            spaceReport.calibrated
+              ? 'bg-emerald-500/15 text-emerald-300'
+              : 'bg-amber-500/15 text-amber-200'
+          }`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            {spaceReport.calibrated ? '已校正' : '待校正'}
+          </span>
+          <span className="font-bold tabular-nums text-white">
+            約 {spaceReport.totalAreaPing.toFixed(1)} 坪
+          </span>
+          <span className="hidden text-[11px] tabular-nums text-neutral-400 sm:inline">
+            {spaceReport.totalAreaSqM.toFixed(1)} m² · 高 {heightCm} cm
+          </span>
+          {activeRoomName && (
+            <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-200">
+              {activeRoomName}
+            </span>
+          )}
+          {customGlbs.length > 0 && (
+            <span className="rounded-full bg-teal-500/20 px-2 py-0.5 text-[10px] font-bold text-teal-200">
+              {customGlbs.length} 件 GLB
+            </span>
+          )}
+        </div>
+        {!layout.locked && !spaceReport.calibrated && (
+          <div className="rounded-full border border-indigo-500/30 bg-neutral-950/85 px-3 py-1 text-[11px] text-indigo-200 backdrop-blur-md">
+            點擊任一直牆可輸入實測長度校正全圖比例
+          </div>
+        )}
+        {hudWarnings.length > 0 && (
+          <div role="alert" className="flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-neutral-950/90 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg backdrop-blur-md">
+            <AlertTriangle size={12} className="flex-shrink-0 text-amber-400" />
+            <span>{hudWarnings.join(' · ')}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Top-Right: Clean 2-control action pair (Primary Walkthrough + Tools Popover) */}
+      <div
+        className="absolute right-3 top-3 z-20 flex items-center gap-1.5 text-xs font-bold text-white"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
+            aria-expanded={openMenu === 'tools'}
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 shadow-lg backdrop-blur-md transition-colors ${
+              openMenu === 'tools'
+                ? 'border-neutral-500 bg-neutral-800 text-white'
+                : 'border-neutral-700/90 bg-neutral-950/90 text-neutral-100 hover:bg-neutral-800'
+            }`}
+          >
+            <Wrench size={13} />
+            <span>工具</span>
+            <ChevronDown size={13} className={`transition-transform ${openMenu === 'tools' ? 'rotate-180' : ''}`} />
+          </button>
+          {openMenu === 'tools' && (
+            <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-1.5 text-left shadow-2xl backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSpecModal(true);
+                  setOpenMenu(null);
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-neutral-800/90"
+              >
+                <FileSpreadsheet size={15} className="mt-0.5 flex-shrink-0 text-indigo-300" />
+                <div>
+                  <div className="text-xs font-bold text-white">空間規格表 (BOM)</div>
+                  <div className="text-[10px] font-normal text-neutral-400">查看各室坪數與家具尺寸清單</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={glbLoading}
+                onClick={() => {
+                  setOpenMenu(null);
+                  glbInputRef.current?.click();
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-neutral-800/90 disabled:opacity-50"
+              >
+                <Upload size={15} className="mt-0.5 flex-shrink-0 text-teal-300" />
+                <div>
+                  <div className="text-xs font-bold text-white">{glbLoading ? '載入 GLB 中…' : '匯入寫實 GLB 家具'}</div>
+                  <div className="text-[10px] font-normal text-neutral-400">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
+                </div>
+              </button>
+              {cameraView !== 'top' && (
+                <button
+                  type="button"
+                  aria-pressed={lowWalls}
+                  onClick={() => {
+                    setLowWalls((v) => !v);
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-neutral-800/90"
+                >
+                  <Layers size={15} className="mt-0.5 flex-shrink-0 text-amber-300" />
+                  <div>
+                    <div className="text-xs font-bold text-white">{lowWalls ? '恢復完整牆高' : '降低牆面高度'}</div>
+                    <div className="text-[10px] font-normal text-neutral-400">減少遮擋，清楚檢視室內格局</div>
+                  </div>
+                </button>
+              )}
+              <div className="my-1 border-t border-neutral-800" />
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => {
+                  setOpenMenu(null);
+                  void exportModel();
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-neutral-800/90 disabled:opacity-50"
+              >
+                <Download size={15} className="mt-0.5 flex-shrink-0 text-neutral-300" />
+                <div>
+                  <div className="text-xs font-bold text-white">{exporting ? '匯出中…' : '匯出 3D 模型 (.glb)'}</div>
+                  <div className="text-[10px] font-normal text-neutral-400">下載可匯入 Blender / SketchUp 的模型檔</div>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-white shadow-lg shadow-indigo-950/50 transition-colors hover:bg-indigo-500 disabled:opacity-50"
+          disabled={!layout.walls.length || heightCm < 180}
+          title="進入第一人稱室內漫遊（牆高需至少 180 cm）"
+          onClick={() => {
+            setWallId(null);
+            setOpenMenu(null);
+            setWalking(true);
+          }}
+        >
+          <Eye size={14} />
+          <span>走進室內</span>
+        </button>
+      </div>
+
+      {/* Live drag clearance HUD */}
+      {liveClearances && liveClearances.clearances.length > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
+          {(liveClearances.snappedX || liveClearances.snappedZ) && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-300">
+              <Magnet size={11} />已貼牆
+            </span>
+          )}
+          {liveClearances.clearances.map((seg) => {
+            const dirLabel = { left: '左', right: '右', top: '上', bottom: '下' }[seg.direction];
+            const tone =
+              seg.status === 'snapped'
+                ? 'text-sky-300'
+                : seg.status === 'tight'
+                  ? 'text-amber-300'
+                  : 'text-emerald-300';
+            return (
+              <span key={seg.direction} className={`tabular-nums ${tone}`}>
+                {dirLabel} {seg.status === 'snapped' ? '貼牆' : `${seg.distanceCm} cm`}
+              </span>
+            );
+          })}
+          <span className="hidden text-[10px] font-normal text-neutral-500 sm:inline">按住 Shift 暫停磁吸</span>
+        </div>
+      )}
+
+      {/* Contextual Wall Calibration Popup */}
       {selectedWall && (
-        <form className="absolute bottom-16 left-3 z-20 max-w-[95%] rounded-xl border border-indigo-400/40 bg-neutral-950/95 p-3 text-xs text-white shadow-xl"
+        <form
+          className="absolute bottom-20 left-1/2 z-20 max-w-[95%] -translate-x-1/2 rounded-2xl border border-indigo-400/40 bg-neutral-950/95 p-3 text-xs text-white shadow-2xl backdrop-blur-md"
+          onPointerDown={(e) => e.stopPropagation()}
           onSubmit={event => {
             event.preventDefault();
             if (!layout.locked && !selectedWall.controlPoints?.length && Number(measurement) > 0) {
               onCalibrate(selectedWall.id, Number(measurement));
               setWallId(null);
             }
-          }}>
+          }}
+        >
           <div className="flex items-center justify-between gap-4">
-            <span>牆中心線全長 {Math.round(model.pieces.filter(p => p.id === wallId).reduce((sum,p) => sum+p.length, 0))} cm</span>
-            <button type="button" aria-label="關閉牆面尺寸" onClick={() => setWallId(null)}>✕</button>
+            <span className="font-bold">牆中心線全長 {Math.round(model.pieces.filter(p => p.id === wallId).reduce((sum,p) => sum+p.length, 0))} cm</span>
+            <button type="button" aria-label="關閉牆面尺寸" onClick={() => setWallId(null)} className="text-neutral-400 hover:text-white">✕</button>
           </div>
           {!layout.locked && !selectedWall.controlPoints?.length && <div className="mt-2 flex gap-2">
             <input type="number" min="1" step="any" required placeholder="實測長度 cm" value={measurement}
-              onChange={event => setMeasurement(event.target.value)} className="w-28 rounded bg-neutral-800 p-2" />
-            <button className="rounded bg-indigo-600 px-3" type="submit">校正全圖比例</button>
+              onChange={event => setMeasurement(event.target.value)} className="w-28 rounded-lg bg-neutral-800 px-2.5 py-1.5 text-white" />
+            <button className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold hover:bg-indigo-500" type="submit">校正全圖比例</button>
           </div>}
         </form>
       )}
+
+      {/* Contextual Imported GLB Inspector */}
       {selectedCustomGlb && (
-        <div className="absolute bottom-16 left-4 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-teal-400/40 bg-neutral-950/95 px-3 py-2 text-xs text-white shadow-2xl backdrop-blur-md">
+        <div
+          className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-teal-400/40 bg-neutral-950/95 px-3.5 py-2 text-xs text-white shadow-2xl backdrop-blur-md"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           <div className="min-w-0 pr-1">
             <p className="max-w-44 truncate font-bold text-teal-200">{selectedCustomGlb.name}</p>
             <p className="text-[11px] tabular-nums text-neutral-400">
               {Math.round(selectedCustomGlb.baseWidthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseDepthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseHeightCm * selectedCustomGlb.scale)} cm
-              {cameraView === 'top' ? ' · 可直接拖曳' : ' · 切俯視可拖曳'}
+              {cameraView === 'top' ? ' · 可拖曳移動' : ' · 切俯視可拖曳'}
             </p>
           </div>
           <label className="flex items-center gap-1.5 text-[11px] text-neutral-300">
@@ -1593,146 +1803,119 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           >✕</button>
         </div>
       )}
-      <div className="absolute right-3 top-3 z-10 flex flex-col gap-2 text-xs font-bold text-white">
-        <button className="rounded-lg bg-indigo-600 px-3 py-2 text-white shadow-lg hover:bg-indigo-500 disabled:opacity-50"
-          disabled={!layout.walls.length || heightCm < 180} title="牆高至少 180 cm 才能漫遊"
-          onClick={() => {setWallId(null); setWalking(true);}}>走進室內</button>
-        <button
-          type="button"
-          onClick={() => setShowSpecModal(true)}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-neutral-100 hover:bg-neutral-800"
-        >
-          <FileSpreadsheet size={13} />空間規格表
-        </button>
-        <button
-          type="button"
-          disabled={glbLoading}
-          onClick={() => glbInputRef.current?.click()}
-          title="支援匯入 Blender / Tripo3D / Meshy / Poly Haven 的 .glb 寫實家具模型，亦可直接拖曳進畫面"
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-950/80 px-3 py-2 text-teal-100 hover:bg-teal-900/80 disabled:opacity-50"
-        >
-          <Upload size={13} />{glbLoading ? '載入中…' : '匯入寫實 GLB'}
-        </button>
-        {cameraView !== 'top' && <button className="rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 hover:bg-neutral-800"
-          aria-pressed={lowWalls} onClick={() => setLowWalls(value => !value)}>
-          {lowWalls ? '恢復全高' : '降低牆面'}
-        </button>}
-        <button className="rounded-lg bg-white px-3 py-2 text-black hover:bg-neutral-200 disabled:opacity-50" disabled={exporting} onClick={exportModel}>
-          {exporting ? '匯出中…' : '匯出 GLB'}
-        </button>
-      </div>
-      {liveClearances && liveClearances.clearances.length > 0 && (
-        <div className="pointer-events-none absolute left-1/2 top-4 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
-          {(liveClearances.snappedX || liveClearances.snappedZ) && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 px-1.5 py-0.5 text-[11px] text-sky-300">
-              <Magnet size={11} />已貼牆對齊
-            </span>
-          )}
-          {liveClearances.clearances.map((seg) => {
-            const dirLabel = { left: '左', right: '右', top: '上', bottom: '下' }[seg.direction];
-            const tone =
-              seg.status === 'snapped'
-                ? 'text-sky-300'
-                : seg.status === 'tight'
-                  ? 'text-amber-300'
-                  : 'text-emerald-300';
-            return (
-              <span key={seg.direction} className={`tabular-nums ${tone}`}>
-                {dirLabel} {seg.status === 'snapped' ? '貼牆' : `${seg.distanceCm} cm`}
-              </span>
-            );
-          })}
-          <span className="text-[10px] font-normal text-neutral-500">按住 Shift 暫停磁吸</span>
+
+      {/* Bottom-Center: Unified Floating Studio Dock */}
+      <div
+        className="absolute bottom-4 left-1/2 z-20 flex max-w-[96%] -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-neutral-800/90 bg-neutral-950/90 p-1.5 shadow-2xl backdrop-blur-xl"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-0.5" role="group" aria-label="視角切換">
+          {([
+            { key: 'perspective' as const, label: '3D 透視' },
+            { key: 'top' as const, label: '俯視配置' },
+            { key: 'front' as const, label: '正面高度' },
+          ]).map(view => (
+            <button
+              type="button"
+              key={view.key}
+              onClick={() => applyCameraView(view.key)}
+              className={`whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                cameraView === view.key
+                  ? 'bg-white text-black shadow-sm'
+                  : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              {view.label}
+            </button>
+          ))}
         </div>
-      )}
-      <div className="absolute bottom-4 left-4 z-10 flex items-center gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md">
-        {([
-          { key: 'perspective' as const, label: '3D 透視' },
-          { key: 'top' as const, label: '俯視配置' },
-          { key: 'front' as const, label: '正面高度' },
-        ]).map(view => (
+
+        <div className="h-4 w-px bg-neutral-800" />
+
+        {/* Lighting & Floor Popover Trigger */}
+        <div className="relative">
           <button
             type="button"
-            key={view.key}
-            onClick={() => applyCameraView(view.key)}
-            className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${cameraView === view.key ? 'bg-white text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
-          >{view.label}</button>
-        ))}
-        {cameraView === 'top' && (
-          <button
-            type="button"
-            aria-pressed={wallSnapEnabled}
-            onClick={() => setWallSnapEnabled((v) => !v)}
-            title="拖曳家具時自動貼齊牆面並顯示走道淨距（拖曳時按住 Shift 可暫時關閉）"
-            className={`ml-1 flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition-colors ${
-              wallSnapEnabled
-                ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:text-white'
+            aria-expanded={openMenu === 'scene'}
+            onClick={() => setOpenMenu((m) => (m === 'scene' ? null : 'scene'))}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+              openMenu === 'scene'
+                ? 'bg-neutral-800 text-white'
+                : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
             }`}
           >
-            <Magnet size={12} />
-            {wallSnapEnabled ? '靠牆磁吸' : '自由移動'}
+            <Sun size={13} className="text-amber-300" />
+            <span>{LIGHTING_PRESETS[lightingPreset].label}</span>
+            <span className="hidden text-neutral-500 sm:inline">·</span>
+            <span className="hidden text-neutral-400 sm:inline">{FLOOR_FINISH_PRESETS[floorFinish].label}</span>
+            <ChevronDown size={12} className={`text-neutral-400 transition-transform ${openMenu === 'scene' ? 'rotate-180' : ''}`} />
           </button>
-        )}
-      </div>
-      <div className="absolute bottom-4 right-4 z-10 flex max-w-[62%] flex-wrap items-center justify-end gap-1.5">
-        <div className="flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md" role="group" aria-label="光線氛圍">
-          {(Object.keys(LIGHTING_PRESETS) as SceneLightingPreset[]).map(key => (
+
+          {openMenu === 'scene' && (
+            <div className="absolute bottom-full left-1/2 z-30 mb-3 w-72 -translate-x-1/2 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3 shadow-2xl backdrop-blur-xl">
+              <div>
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">光線氛圍</p>
+                <div className="grid grid-cols-3 gap-1" role="group" aria-label="光線氛圍">
+                  {(Object.keys(LIGHTING_PRESETS) as SceneLightingPreset[]).map(key => (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => setLightingPreset(key)}
+                      className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                        lightingPreset === key
+                          ? 'bg-amber-400/90 text-black'
+                          : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white'
+                      }`}
+                    >
+                      {LIGHTING_PRESETS[key].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-3 border-t border-neutral-800 pt-2.5">
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">地板材質</p>
+                <div className="grid grid-cols-2 gap-1" role="group" aria-label="地板材質">
+                  {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => setFloorFinish(key)}
+                      className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                        floorFinish === key
+                          ? 'bg-white text-black'
+                          : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white'
+                      }`}
+                    >
+                      {FLOOR_FINISH_PRESETS[key].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {cameraView === 'top' && (
+          <>
+            <div className="h-4 w-px bg-neutral-800" />
             <button
               type="button"
-              key={key}
-              onClick={() => setLightingPreset(key)}
-              className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${lightingPreset === key ? 'bg-amber-400/90 text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
-            >{LIGHTING_PRESETS[key].label}</button>
-          ))}
-        </div>
-        <div className="flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md" role="group" aria-label="地板材質">
-          {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
-            <button
-              type="button"
-              key={key}
-              onClick={() => setFloorFinish(key)}
-              className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${floorFinish === key ? 'bg-white text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
-            >{FLOOR_FINISH_PRESETS[key].label}</button>
-          ))}
-        </div>
-      </div>
-      <div className="pointer-events-none absolute left-4 top-4 max-w-[65%] rounded-xl border border-neutral-800 bg-neutral-950/85 px-3.5 py-2.5 text-xs text-neutral-300 shadow-xl shadow-black/30 backdrop-blur-md">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-            spaceReport.calibrated
-              ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-              : 'border border-amber-500/30 bg-amber-500/15 text-amber-200'
-          }`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-            {spaceReport.calibrated ? '已實測校正' : '比例待校正'}
-          </span>
-          <span className="font-bold tabular-nums text-white">
-            約 {spaceReport.totalAreaPing.toFixed(1)} 坪
-          </span>
-          <span className="text-[11px] tabular-nums text-neutral-400">
-            ({spaceReport.totalAreaSqM.toFixed(1)} m²) · 牆高 {heightCm} cm
-          </span>
-        </div>
-        <p className="mt-1.5 text-[11px] text-neutral-400">
-          {cameraView === 'top'
-            ? '俯視模式：拖曳家具移動位置 · 點擊模型可微調尺寸'
-            : '拖曳旋轉 · 滾輪縮放 · 可直接拖入 .glb 寫實家具'}
-        </p>
-        {!layout.locked && !spaceReport.calibrated && (
-          <p className="mt-1 text-[11px] text-indigo-300">提示：點選任一直牆輸入實測長度即可校正全圖比例</p>
+              aria-pressed={wallSnapEnabled}
+              onClick={() => setWallSnapEnabled((v) => !v)}
+              title="拖曳家具時自動貼齊牆面並顯示走道淨距（拖曳時按住 Shift 可暫時關閉）"
+              className={`flex items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                wallSnapEnabled
+                  ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
+                  : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              <Magnet size={12} />
+              <span>{wallSnapEnabled ? '靠牆磁吸' : '自由移動'}</span>
+            </button>
+          </>
         )}
-        {targetRoomId && <p className="mt-1 text-[11px] text-indigo-200">配置範圍 · {layout.rooms.find(room=>room.id===targetRoomId)?.name}</p>}
-        {customGlbs.length > 0 && (
-          <p className="mt-1 text-[11px] text-teal-300">已匯入 {customGlbs.length} 件外部寫實 GLB 模型（點選可旋轉與縮放）</p>
-        )}
-        {layout.rooms.length > 0 && layout.issues.some(issue => issue.id === 'rooms-review') &&
-          <p className="mt-1 text-[11px] text-amber-300">牆線已變更，請核對房間邊界</p>}
-        {isolated.length>0 && <p className="mt-1 max-w-56 text-[11px] text-amber-300">{isolated.length===1 ? isolated[0].name : isolated.length+' 個區域'}未連通入口，請核對門窗</p>}
-        {model.warnings.length > 0 && <p className="mt-1 text-[11px] text-amber-300">{model.warnings.length} 處開口未建完整，請核對位置</p>}
-        {glbError && <p role="alert" className="mt-1 text-[11px] text-amber-300">{glbError}</p>}
-        {exportError && <p role="alert" className="mt-1 text-[11px] text-amber-300">匯出失敗，請重試</p>}
       </div>
+
       {showSpecModal && (
         <SpaceSpecModal
           projectName={layout.imageName}
