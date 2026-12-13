@@ -1485,7 +1485,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                       }}>
                       <option value="unknown">自訂用途</option>
                       {Object.values(RoomType).map(type=><option key={type} value={type}>{ROOM_TYPE_LABELS[type].split(' ')[0]}</option>)}
-                      <option value="corridor">走道</option><option value="storage">儲物間</option>
+                      <option value="corridor">走道</option><option value="storage">儲物間</option><option value="laundry">洗衣區</option>
                     </select>
                     <button onClick={()=>onUpdateRoom(room.id,{reviewStatus:room.reviewStatus==='pending'?'confirmed':'pending'})}
                       className={room.reviewStatus==='pending'?'rounded bg-violet-600 px-2 text-white':'text-emerald-300'}>

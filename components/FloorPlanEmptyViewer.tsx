@@ -1,3 +1,4 @@
+import { modelPoint } from '../services/planRecognition';
 import { traceRooms, insidePolygon, isolatedRooms } from '../services/planRooms';
 import { Walkthrough, type WalkRig } from './Walkthrough';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -180,10 +181,12 @@ const addFurnitureToScene = (
     const x = xAt(0.38), z = zAt(0.64);
     addBox(group, [1.25, 0.1, 0.82], [x, 0.76, z], woodMat);
     addCylinder(group, 0.06, 0.06, 0.72, [x, 0.38, z], woodMat, 16);
-    const chairOffsets: Array<[number, number]> = [[-0.82, 0], [0.82, 0], [0, -0.62], [0, 0.62]];
+    const chairOffsets: Array<[number, number]> = transform?.planCenterPx
+      ? [[-0.32, -0.56], [0.32, -0.56], [-0.32, 0.56], [0.32, 0.56]]
+      : [[-0.82, 0], [0.82, 0], [0, -0.62], [0, 0.62]];
     chairOffsets.forEach(([ox, oz]) => {
       addBox(group, [0.34, 0.38, 0.34], [x + ox, 0.24, z + oz], fabricMat);
-      addBox(group, [0.34, 0.5, 0.06], [x + ox + Math.sign(ox)*0.14, 0.58, z + oz + Math.sign(oz)*0.14], fabricMat, ox ? Math.PI/2 : 0);
+      addBox(group, [0.34, 0.5, 0.06], [x + ox + (oz ? 0 : Math.sign(ox)*0.14), 0.58, z + oz + Math.sign(oz)*0.14], fabricMat, oz ? 0 : Math.PI/2);
     });
   }
 
@@ -289,17 +292,24 @@ const addFurnitureToScene = (
       center.y = bounds.min.y;
     }
     group.children.forEach(child => child.position.sub(center));
+    const at = transform?.planCenterPx
+      ? modelPoint(layout, transform.planCenterPx)
+      : { x: center.x*100, y: center.z*100 };
+    const itemScale = Math.max(0.6, Math.min(1.4, transform?.scale ?? 1));
+    // Keep the initial reference stable when editing an existing manual layout.
+    const fitScale = transform?.planCenterPx ? itemScale : 1;
+    const swap = transform?.planCenterPx && transform.rotationDeg % 180 !== 0;
+    const halfX = (bounds.max.x-bounds.min.x)*50*fitScale;
+    const halfY = (bounds.max.z-bounds.min.z)*50*fitScale;
     const anchor = grounded && targetRoom
-      ? fitInitialPosition(layout,targetRoom.id,center.x*100,center.z*100,
-        (bounds.max.x-bounds.min.x)*50,(bounds.max.z-bounds.min.z)*50)
-      : {x:center.x*100,y:center.z*100};
+      ? fitInitialPosition(layout,targetRoom.id,at.x,at.y,swap ? halfY : halfX,swap ? halfX : halfY)
+      : at;
     group.position.set(
       (anchor.x + (transform?.offsetXcm ?? 0))/100,
       grounded ? 0 : center.y,
       (anchor.y + (transform?.offsetZcm ?? 0))/100,
     );
     group.rotation.y = THREE.MathUtils.degToRad(transform?.rotationDeg ?? 0);
-    const itemScale = Math.max(0.6, Math.min(1.4, transform?.scale ?? 1));
     group.scale.setScalar(itemScale);
   }
   return group;

@@ -145,7 +145,7 @@ export interface EmptySpaceRoom {
   id: string;
   name: string;
   polygon: Point2D[];
-  type?: RoomType | 'corridor' | 'storage' | 'unknown';
+  type?: RoomType | 'laundry' | 'corridor' | 'storage' | 'unknown';
   areaSqM?: number;
 }
 
@@ -226,6 +226,7 @@ export type EmptyRoomFurnishingKey =
   | 'diffuser';
 
 export interface FloorPlanFurnitureTransform {
+  planCenterPx?: Point2D;
   offsetXcm: number;
   offsetZcm: number;
   rotationDeg: number;

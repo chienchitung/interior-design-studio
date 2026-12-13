@@ -6,6 +6,7 @@ import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
 import { BrandLogo } from './components/BrandMark';
+import { PlanRecognition } from './components/PlanRecognition';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
 import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
 import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, RoomFurniture, FloorPlanFurnitureTransform } from './types';
@@ -361,9 +362,10 @@ const App: React.FC = () => {
   const currentFurniture = roomFurniture[furnitureScope] ?? EMPTY_FURNITURE;
   const floorPlanFurnishings = currentFurniture.items;
   const floorPlanFurnitureTransforms = currentFurniture.transforms;
-  const floorPlanUndoRef = useRef<EmptySpaceLayout[]>([]);
-  const floorPlanRedoRef = useRef<EmptySpaceLayout[]>([]);
-  const previousFloorPlanLayoutRef = useRef<EmptySpaceLayout | null>(null);
+  type PlanSnapshot = {layout: EmptySpaceLayout; furniture: RoomFurniture};
+  const floorPlanUndoRef = useRef<PlanSnapshot[]>([]);
+  const floorPlanRedoRef = useRef<PlanSnapshot[]>([]);
+  const previousFloorPlanLayoutRef = useRef<PlanSnapshot | null>(null);
   const skipFloorPlanHistoryRef = useRef(false);
   const [floorPlanHistoryRevision, setFloorPlanHistoryRevision] = useState(0);
   const floorPlanAnalysisRevisionRef = useRef(0);
@@ -386,25 +388,26 @@ const App: React.FC = () => {
     }
     if (skipFloorPlanHistoryRef.current) {
       skipFloorPlanHistoryRef.current = false;
-      previousFloorPlanLayoutRef.current = floorPlanLayout;
+      previousFloorPlanLayoutRef.current = {layout:floorPlanLayout, furniture:roomFurniture};
       return;
     }
     const previous = previousFloorPlanLayoutRef.current;
-    if (previous && previous !== floorPlanLayout) {
+    if (previous && (previous.layout !== floorPlanLayout || previous.furniture !== roomFurniture)) {
       floorPlanUndoRef.current = [...floorPlanUndoRef.current.slice(-39), previous];
       floorPlanRedoRef.current = [];
       setFloorPlanHistoryRevision(value => value + 1);
     }
-    previousFloorPlanLayoutRef.current = floorPlanLayout;
-  }, [floorPlanLayout]);
+    previousFloorPlanLayoutRef.current = {layout:floorPlanLayout, furniture:roomFurniture};
+  }, [floorPlanLayout, roomFurniture]);
 
   const handleUndoFloorPlanLayout = () => {
     if (!floorPlanLayout || floorPlanUndoRef.current.length === 0) return;
     const previous = floorPlanUndoRef.current[floorPlanUndoRef.current.length - 1];
     floorPlanUndoRef.current = floorPlanUndoRef.current.slice(0, -1);
-    floorPlanRedoRef.current = [...floorPlanRedoRef.current, floorPlanLayout];
+    floorPlanRedoRef.current = [...floorPlanRedoRef.current, {layout:floorPlanLayout,furniture:roomFurniture}];
     skipFloorPlanHistoryRef.current = true;
-    setFloorPlanLayout(previous);
+    setFloorPlanLayout(previous.layout);
+    setRoomFurniture(previous.furniture);
     setFloorPlanHistoryRevision(value => value + 1);
   };
 
@@ -412,9 +415,10 @@ const App: React.FC = () => {
     if (!floorPlanLayout || floorPlanRedoRef.current.length === 0) return;
     const next = floorPlanRedoRef.current[floorPlanRedoRef.current.length - 1];
     floorPlanRedoRef.current = floorPlanRedoRef.current.slice(0, -1);
-    floorPlanUndoRef.current = [...floorPlanUndoRef.current, floorPlanLayout];
+    floorPlanUndoRef.current = [...floorPlanUndoRef.current, {layout:floorPlanLayout,furniture:roomFurniture}];
     skipFloorPlanHistoryRef.current = true;
-    setFloorPlanLayout(next);
+    setFloorPlanLayout(next.layout);
+    setRoomFurniture(next.furniture);
     setFloorPlanHistoryRevision(value => value + 1);
   };
 
@@ -1948,6 +1952,23 @@ const App: React.FC = () => {
                               確認圖面標註為 {floorPlanLayout.dimensionHint.lengths.join(' + ')} cm
                             </button>
                           )}
+                          {config.floorPlan && floorPlanLayout.rooms.length>0 && !isAnalyzingFloorPlan && (
+                            <PlanRecognition layout={floorPlanLayout} file={config.floorPlan} furniture={roomFurniture}
+                              onSettings={handleSelectKey}
+                              onApply={({layout,furniture})=>{
+                                setFloorPlanLayout(layout);
+                                setRoomFurniture(furniture);
+                                setSelectedFloorPlanFurnitureKey(null);
+                                setSelectedFloorPlanRoomId(null);
+                                setShowFloorPlanFurnishingPanel(false);
+                              }}/>
+                          )}
+                          <div className="flex gap-1">
+                            <button title="復原配置" aria-label="復原配置" disabled={!floorPlanUndoRef.current.length}
+                              className="rounded p-1.5 hover:bg-neutral-800 disabled:opacity-30" onClick={handleUndoFloorPlanLayout}><Undo2 size={15}/></button>
+                            <button title="重做配置" aria-label="重做配置" disabled={!floorPlanRedoRef.current.length}
+                              className="rounded p-1.5 hover:bg-neutral-800 disabled:opacity-30" onClick={handleRedoFloorPlanLayout}><Redo2 size={15}/></button>
+                          </div>
                           <button className="ml-auto rounded-lg bg-indigo-600 px-3 py-2 font-bold text-white hover:bg-indigo-500"
                             onClick={() => setShowFloorPlanFurnishingPanel(value => !value)}>
                             {showFloorPlanFurnishingPanel ? '收起家具' : activeRoom ? '配置家具' : '試擺家具（整屋草稿）'}
