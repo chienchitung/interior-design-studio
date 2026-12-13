@@ -1,3 +1,4 @@
+import { kindOf } from './furnitureSize.ts';
 import type {
   EmptyRoomFurnishingKey,
   EmptySpaceLayout,
@@ -252,7 +253,7 @@ export function applySuggestions(layout: EmptySpaceLayout, furniture: RoomFurnit
     const items = [...original.items],
       transforms = { ...original.transforms };
     for (const item of group.items) {
-      if (items.includes(item.key)) continue;
+      if (items.some(key=>kindOf(key)===item.key)) continue;
       items.push(item.key);
       transforms[item.key] = {
         planCenterPx: item.center,

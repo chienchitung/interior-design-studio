@@ -1,3 +1,6 @@
+import { kindOf, type SizePreview } from '../services/furnitureSize';
+import { FurnitureSizeEditor } from './FurnitureSizeEditor';
+import type { FurnitureSizes } from '../types';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Armchair, BedDouble, BookOpen, CheckCircle2, ChevronDown, Circle, Coffee, Flower2, ImageIcon, LampDesk, LampFloor, Leaf, Lightbulb, Monitor, Move, PackagePlus, PanelsTopLeft, RectangleHorizontal, RotateCcw, Shirt, Sofa, Tv, Utensils, Wind } from 'lucide-react';
@@ -15,6 +18,9 @@ type FloorPlanFurnishingItem = {
 };
 
 interface FloorPlanFurnishingPanelProps {
+  measurements: FurnitureSizes;
+  onPreview:(draft:SizePreview|null)=>void;
+  onDuplicate:(key:EmptyRoomFurnishingKey)=>void;
   selected: EmptyRoomFurnishingKey[];
   style: DesignStyle;
   wallCount: number;
@@ -195,7 +201,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   rooms,
   selectedRoomId,
   furnitureTransforms,
-  placementWarnings = [],
+  placementWarnings = [], measurements, onPreview, onDuplicate,
   selectedFurnitureKey = null,
   onFurnitureSelect,
   onRoomChange,
@@ -203,16 +209,17 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   onTransformChange,
   onClear,
 }) => {
+  const scrollRef=React.useRef<HTMLDivElement>(null);
   const [selectedTab, setSelectedTab] = useState<FurnishingCategory>('core_furniture');
   const [editingKey, setEditingKey] = useState<EmptyRoomFurnishingKey | null>(selected[0] ?? null);
   const [isTransformOpen, setIsTransformOpen] = useState(false);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
-  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const selectedSet = useMemo(() => new Set(selected.map(kindOf)), [selected]);
   const filteredItems = FLOOR_PLAN_FURNISHING_ITEMS.filter(item =>
     (selectedTab === 'all' || item.category === selectedTab)
-    && (!showSelectedOnly || selectedSet.has(item.key)),
+    && (!showSelectedOnly || selectedSet.has(kindOf(item.key))),
   );
-  const editingItem = FLOOR_PLAN_FURNISHING_ITEMS.find(item => item.key === editingKey);
+  const editingItem = FLOOR_PLAN_FURNISHING_ITEMS.find(item => editingKey && item.key === kindOf(editingKey));
   const EditingIcon = editingItem?.icon;
   const editingTransform: FloorPlanFurnitureTransform = editingKey && furnitureTransforms[editingKey]
     ? furnitureTransforms[editingKey]!
@@ -227,6 +234,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
     if (!selectedFurnitureKey || !selected.includes(selectedFurnitureKey)) return;
     setEditingKey(selectedFurnitureKey);
     setIsTransformOpen(true);
+    if(scrollRef.current)scrollRef.current.scrollTop=0;
   }, [selected, selectedFurnitureKey]);
 
   const updateTransform = (updates: Partial<FloorPlanFurnitureTransform>) => {
@@ -251,7 +259,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
           onClick={onClear}
           disabled={selected.length === 0}
           className="flex h-9 flex-shrink-0 items-center gap-1.5 rounded-lg border border-neutral-800 px-2.5 text-xs text-neutral-400 transition-colors hover:border-neutral-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
-          title="清除所有軟裝"
+          title="清除目前範圍的家具"
         >
           <RotateCcw size={13} />清除
         </button>
@@ -274,7 +282,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
         ))}
       </nav>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
         <div className="space-y-2">
           {rooms.length > 0 ? (
             <label className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/55 px-3 py-2 text-xs font-bold text-neutral-400">
@@ -317,7 +325,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                 className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-neutral-900"
               >
                 <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-neutral-200"><Move size={13} />調整位置與比例</span>
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-neutral-200"><Move size={13} />尺寸與位置</span>
                   <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-neutral-500">
                     {EditingIcon && <EditingIcon size={12} className="flex-shrink-0" />}
                     {editingItem?.name ?? '選擇已加入的家具'}
@@ -330,7 +338,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                 <div className="border-t border-neutral-800 px-3 py-3">
                   <div className="mb-3 flex gap-2">
                     <select
-                      value={editingKey ?? ''}
+                      aria-label="選擇家具" value={editingKey ?? ''}
                       onChange={event => {
                         const key = event.target.value as EmptyRoomFurnishingKey;
                         setEditingKey(key);
@@ -339,36 +347,31 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                       className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-500"
                     >
                       {selected.map(key => {
-                        const item = FLOOR_PLAN_FURNISHING_ITEMS.find(candidate => candidate.key === key);
-                        return <option key={key} value={key}>{item?.name ?? key}</option>;
+                        const item = FLOOR_PLAN_FURNISHING_ITEMS.find(candidate => candidate.key === kindOf(key));
+                        return <option key={key} value={key}>{item?.name ?? key}{key.includes('#')?' '+key.split('#')[1]:''}</option>;
                       })}
                     </select>
-                    <button
-                      type="button"
-                      onClick={() => editingKey && onTransformChange(editingKey, { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 })}
-                      className="flex-shrink-0 rounded-lg border border-neutral-700 px-2.5 text-xs text-neutral-400 hover:text-white"
-                    >重設</button>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
+                  {editingKey && measurements[editingKey] && <FurnitureSizeEditor key={(selectedRoomId??'whole')+editingKey}
+                    id={editingKey} base={measurements[editingKey]!} transform={editingTransform}
+                    update={updateTransform} preview={onPreview} duplicate={()=>onDuplicate(editingKey)}
+                    remove={()=>onToggle(editingKey)}/>}
+                  <div className="mt-3 flex items-center gap-2 text-xs">
+                    <button className="rounded border border-neutral-700 px-2 py-1.5 text-white" onClick={()=>updateTransform({rotationDeg:(editingTransform.rotationDeg+90)%360})}>旋轉 90°</button>
+                    <span className="text-neutral-400">俯視時拖曳移動</span>
+                  </div>
+                  <details className="mt-3 text-xs">
+                    <summary className="cursor-pointer text-neutral-300">位置微調</summary>
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
                     <label className="text-neutral-500">左右位移（cm）
                       <input type="number" step="5" value={editingTransform.offsetXcm} onChange={event => updateTransform({ offsetXcm: Number(event.target.value) || 0 })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-2 text-white" />
                     </label>
                     <label className="text-neutral-500">前後位移（cm）
                       <input type="number" step="5" value={editingTransform.offsetZcm} onChange={event => updateTransform({ offsetZcm: Number(event.target.value) || 0 })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-2 text-white" />
                     </label>
-                    <label className="text-neutral-500">旋轉
-                      <select value={editingTransform.rotationDeg} onChange={event => updateTransform({ rotationDeg: Number(event.target.value) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-2 text-white">
-                        {[0, 90, 180, 270].map(value => <option key={value} value={value}>{value}°</option>)}
-                      </select>
-                    </label>
-                    <label className="text-neutral-500">比例
-                      <select value={editingTransform.scale} onChange={event => updateTransform({ scale: Number(event.target.value) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-2 text-white">
-                        {[0.75, 0.9, 1, 1.1, 1.25].map(value => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}
-                      </select>
-                    </label>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-neutral-500">位置會即時同步到 3D；走道與門扇距離仍需依提示複核。</p>
+                    </div>
+                    <button className="mt-2 text-indigo-300" onClick={()=>updateTransform({offsetXcm:0,offsetZcm:0,rotationDeg:0})}>還原位置及方向</button>
+                  </details>
                 </div>
               )}
             </div>
@@ -378,7 +381,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
             <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2">
               <p className="text-xs font-bold text-amber-200">配置位置待確認</p>
               <ul className="mt-1 space-y-1 text-xs leading-relaxed text-amber-100/75">
-                {placementWarnings.map(warning => <li key={warning}>• {warning}</li>)}
+                {placementWarnings.map((warning,index) => <li key={index+warning}>• {warning}</li>)}
               </ul>
             </div>
           )}
@@ -394,15 +397,23 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
               <p className="rounded-lg border border-dashed border-neutral-800 px-3 py-6 text-center text-xs text-neutral-500">目前沒有已加入的項目。</p>
             )}
             {filteredItems.map(item => {
-              const active = selectedSet.has(item.key);
+              const active = selectedSet.has(kindOf(item.key));
               const ItemIcon = item.icon;
               return (
                 <button
                   type="button"
                   key={item.key}
                   onClick={() => {
-                    onToggle(item.key);
-                    if (!active) onFurnitureSelect?.(item.key);
+                    if(active){
+                      const key=selected.find(key=>kindOf(key)===item.key)!;
+                      setEditingKey(key);
+                      setIsTransformOpen(true);
+                      onFurnitureSelect?.(key);
+                      if(scrollRef.current)scrollRef.current.scrollTop=0;
+                    }else{
+                      onToggle(item.key);
+                      onFurnitureSelect?.(item.key);
+                    }
                   }}
                   aria-pressed={active}
                   className={`w-full rounded-lg border px-3 py-2.5 text-left transition-all hover:bg-neutral-900/70 ${
@@ -424,7 +435,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                   <div className="mt-2 flex items-center justify-end border-t border-neutral-800/60 pt-2">
                     <span className={`flex items-center gap-1 text-xs font-bold ${active ? 'text-emerald-400' : 'text-neutral-300'}`}>
                       {active ? <CheckCircle2 size={12} /> : <Lightbulb size={12} />}
-                      {active ? '移除' : '加入'}
+                      {active ? '編輯' : '加入'}
                     </span>
                   </div>
                 </button>

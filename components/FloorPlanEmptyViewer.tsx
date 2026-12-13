@@ -1,3 +1,5 @@
+import { doorCount, furnitureSize, kindOf, wardrobeBase, type SizePreview } from '../services/furnitureSize';
+import type { FurnitureSizes, FurnitureSize } from '../types';
 import { modelPoint } from '../services/planRecognition';
 import { traceRooms, insidePolygon, isolatedRooms } from '../services/planRooms';
 import { Walkthrough, type WalkRig } from './Walkthrough';
@@ -10,6 +12,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { DesignStyle, EmptyRoomFurnishingKey, EmptySpaceLayout, RoomFurniture, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
 
 interface FloorPlanEmptyViewerProps {
+  onMeasurements?: (sizes:FurnitureSizes)=>void;
+  sizePreview?: SizePreview|null;
   layout: EmptySpaceLayout;
   heightCm: number;
   onPlacementWarnings: (warnings: string[]) => void;
@@ -200,8 +204,17 @@ const addFurnitureToScene = (
   }
 
   if (has('wardrobe')) {
-    addBox(group, [1.28, 2.05, 0.42], [xAt(0.17), 1.03, zAt(0.37)], woodMat);
-    addBox(group, [0.02, 1.6, 0.03], [xAt(0.17), 1.05, zAt(0.37) + 0.215], metalMat);
+    const size=furnitureSize(wardrobeBase,transform);
+    const w=size.width/100,d=size.depth/100,h=size.height/100;
+    const x=xAt(0.17), z=zAt(0.37), count=doorCount(size.width);
+    const panel=Math.min(.018,d/4), gap=Math.min(.003,w/10,h/10);
+    addBox(group,[w,h,d-panel],[x,h/2,z-panel/2],darkMat);
+    for(let i=0;i<count;i++){
+      const cx=x-w/2+(i+.5)*w/count;
+      addBox(group,[w/count-gap,h-gap,panel],[cx,h/2,z+d/2-panel/2],woodMat);
+      const handleX=cx+(i%2?-1:1)*w/count*.38;
+      addBox(group,[Math.min(.012,w/10),Math.min(.26,h*.4),panel/3],[handleX,h/2,z+d/2-panel/6],metalMat);
+    }
   }
 
   if (has('bookcase')) {
@@ -295,22 +308,24 @@ const addFurnitureToScene = (
     const at = transform?.planCenterPx
       ? modelPoint(layout, transform.planCenterPx)
       : { x: center.x*100, y: center.z*100 };
-    const itemScale = Math.max(0.6, Math.min(1.4, transform?.scale ?? 1));
-    // Keep the initial reference stable when editing an existing manual layout.
-    const fitScale = transform?.planCenterPx ? itemScale : 1;
-    const swap = transform?.planCenterPx && transform.rotationDeg % 180 !== 0;
-    const halfX = (bounds.max.x-bounds.min.x)*50*fitScale;
-    const halfY = (bounds.max.z-bounds.min.z)*50*fitScale;
-    const anchor = grounded && targetRoom
-      ? fitInitialPosition(layout,targetRoom.id,at.x,at.y,swap ? halfY : halfX,swap ? halfX : halfY)
-      : at;
+    const span=bounds.getSize(new THREE.Vector3()).multiplyScalar(100);
+    const base=has('wardrobe') ? wardrobeBase : {width:span.x,depth:span.z,height:span.y};
+    const size=furnitureSize(base,transform);
+    group.userData={base,size};
+    const swap = (transform?.rotationDeg ?? 0) % 180 !== 0;
+    const halfX = (swap ? size.depth : size.width)/2;
+    const halfY = (swap ? size.width : size.depth)/2;
+    const anchor = transform?.originCm ?? (grounded
+      ? fitInitialPosition(layout,targetRoom?.id??null,at.x,at.y,halfX,halfY)
+      : at);
     group.position.set(
       (anchor.x + (transform?.offsetXcm ?? 0))/100,
       grounded ? 0 : center.y,
       (anchor.y + (transform?.offsetZcm ?? 0))/100,
     );
     group.rotation.y = THREE.MathUtils.degToRad(transform?.rotationDeg ?? 0);
-    group.scale.setScalar(itemScale);
+    group.scale.set(size.width/span.x,size.height ? size.height/span.y : 1,size.depth/span.z);
+    group.userData.savedScale=group.scale.toArray();
   }
   return group;
 };
@@ -318,7 +333,7 @@ const addFurnitureToScene = (
 export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   layout,
   heightCm,
-  onPlacementWarnings,
+  onPlacementWarnings, onMeasurements, sizePreview,
   onCalibrate,
   roomFurniture,
   style = DesignStyle.MODERN,
@@ -699,17 +714,27 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const roomId = scope === 'whole' ? null : scope;
       if (roomId && !layout.rooms.some(room=>room.id===roomId)) return [];
       return furniture.items.flatMap(key=>{
-        const group = addFurnitureToScene(scene,layout,[key],style,roomId,furniture.transforms[key]);
+        const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key]);
         if (!group) return [];
-        group.userData = {furnishingKey:key,roomId};
+        Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId});
         group.name = roomId ? roomId+'-'+key : key;
         return [group];
       });
     });
 
+    const measured:FurnitureSizes={};
+    const tooTall:string[]=[];
     const placements = furnitureGroupsRef.current.flatMap(group => {
       if (group.userData.roomId!==targetRoomId) return [];
-      const key = group.userData.furnishingKey;
+      const key = group.userData.kind;
+      const id=group.userData.furnishingKey as EmptyRoomFurnishingKey;
+      const label=(FLOOR_PLAN_FURNISHING_ITEMS.find(item=>item.key===key)?.name??key)
+        +(id.includes('#')?' '+id.split('#')[1]:'');
+      const box=new THREE.Box3().setFromObject(group);
+      measured[id]={...group.userData.base,footprint:{
+        minX:box.min.x*100,maxX:box.max.x*100,minY:box.min.z*100,maxY:box.max.z*100
+      }};
+      if(box.max.y*100>heightCm+.01) tooTall.push(label+'超過牆高');
       if (['area_rug','curtains','table_lamp','wall_art','mirror','vase','diffuser'].includes(key)) return [];
       group.updateMatrixWorld(true);
       // Keep separate parts so the empty space between two bedside stands stays usable.
@@ -718,15 +743,34 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const { min, max } = new THREE.Box3().setFromObject(child);
         return [{ minX: min.x*100, maxX: max.x*100, minY: min.z*100, maxY: max.z*100 }];
       });
-      return [{ label: FLOOR_PLAN_FURNISHING_ITEMS.find(item => item.key === key)?.name ?? key, parts }];
+      return [{ label, parts }];
     });
-    onPlacementWarnings(checkPlacements(layout, targetRoomId, placements));
+    onMeasurements?.(measured);
+    onPlacementWarnings([...tooTall,...checkPlacements(layout, targetRoomId, placements)]);
 
     return () => {
       furnitureGroupsRef.current.forEach(disposeGroup);
       furnitureGroupsRef.current = [];
     };
   }, [roomFurniture, furnitureTransforms, layout, style, targetRoomId, heightCm, onPlacementWarnings]);
+
+  // A drag changes only the visible mesh. Release commits one undoable edit.
+  React.useLayoutEffect(()=>{
+    if(!sizePreview)return;
+    const group=furnitureGroupsRef.current.find(g=>g.userData.roomId===targetRoomId && g.userData.furnishingKey===sizePreview.key);
+    if(!group)return;
+    const size: FurnitureSize=group.userData.size;
+    const next=sizePreview.size;
+    group.scale.fromArray(group.userData.savedScale).multiply(new THREE.Vector3(
+      next.width/size.width, size.height ? next.height/size.height : 1, next.depth/size.depth));
+    selectionHelperRef.current?.update();
+    invalidate.current();
+    return ()=>{
+      group.scale.fromArray(group.userData.savedScale);
+      selectionHelperRef.current?.update();
+      invalidate.current();
+    };
+  },[sizePreview,targetRoomId,roomFurniture]);
 
   useEffect(() => {
     const scene = sceneRef.current;

@@ -1,3 +1,4 @@
+import { kindOf } from '../services/furnitureSize';
 import React, { useEffect, useRef, useState } from 'react';
 import { ScanLine, Sparkles, X } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
@@ -124,7 +125,7 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
     return {
       id: room.id,
       use: canLabel(layout, room) ? (choices[room.id] ?? match?.use) || undefined : undefined,
-      items: (match?.items ?? []).filter((item) => !furniture[room.id]?.items.includes(item.key)),
+      items: (match?.items ?? []).filter((item) => !furniture[room.id]?.items.some(key=>kindOf(key)===item.key)),
     };
   });
   const selected = rows.map((row) => ({

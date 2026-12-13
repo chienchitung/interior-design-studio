@@ -1,3 +1,4 @@
+import { traceRooms } from './planRooms.ts';
 import type { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall } from '../types';
 
 // All path distances are in cm. Cut along the wall path, including across bends.
@@ -100,7 +101,7 @@ function crosses(box: Footprint, a: {x:number; y:number}, b: {x:number; y:number
 }
 
 function placementGeometry(layout:EmptySpaceLayout,roomId:string|null) {
-  const polygon = layout.rooms.find(room => room.id === roomId)?.polygon;
+  const polygon = roomId ? layout.rooms.find(room => room.id === roomId)?.polygon : traceRooms(layout.walls).outline;
   const walls = layout.walls.flatMap(wall => wallPath(wall).segments.map(s => ({
     a: { x: s.x, y: s.y },
     b: { x: s.x + s.ux*(s.end-s.start), y: s.y + s.uy*(s.end-s.start) },
@@ -125,14 +126,15 @@ function placementGeometry(layout:EmptySpaceLayout,roomId:string|null) {
 
 // Pick the nearest viable starting position once in room-local coordinates.
 // The user’s explicit offsets are added afterwards and are never clamped.
-export function fitInitialPosition(layout:EmptySpaceLayout,roomId:string,x:number,y:number,halfX:number,halfY:number) {
+export function fitInitialPosition(layout:EmptySpaceLayout,roomId:string|null,x:number,y:number,halfX:number,halfY:number,occupied:Footprint[]=[]) {
   const {outside,walls}=placementGeometry(layout,roomId);
   const fits=(cx:number,cy:number)=>{
     const box={minX:cx-halfX,maxX:cx+halfX,minY:cy-halfY,maxY:cy+halfY};
-    return !outside(box) && !walls.some(w=>crosses(box,w.a,w.b,w.padding+2));
+    return !outside(box) && !occupied.some(b=>box.maxX+3>b.minX && box.minX-3<b.maxX &&
+      box.maxY+3>b.minY && box.minY-3<b.maxY) && !walls.some(w=>crosses(box,w.a,w.b,w.padding+2));
   };
   if (fits(x,y)) return {x,y};
-  for(let ring=1;ring<=30;ring++){
+  for(let ring=1;ring<=(roomId && !occupied.length ? 30 : 60);ring++){
     for(let i=0;i<=ring;i++) for(const sign of [-1,1]) for(const other of [-1,1]) {
       for(const [dx,dy] of [[i*sign,ring*other],[ring*other,i*sign]]) {
         const cx=x+dx*5,cy=y+dy*5;

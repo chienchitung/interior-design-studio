@@ -45,7 +45,7 @@ export function Walkthrough({rig, model, layout, heightCm, style, exit}: Props) 
     const {camera,renderer,scene,render} = active;
     const canvas = renderer.domElement;
     const obstacles = scene.children.flatMap(group => {
-      if (!group.userData.furnishingKey || group.userData.furnishingKey === 'area_rug') return [];
+      if (!group.userData.furnishingKey || group.userData.kind === 'area_rug') return [];
       group.updateMatrixWorld(true);
       return group.children.flatMap(child => {
         if (!(child instanceof THREE.Mesh)) return [];

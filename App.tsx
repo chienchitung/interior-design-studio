@@ -1,3 +1,5 @@
+import { duplicateFurniture, type SizePreview } from './services/furnitureSize';
+import type { FurnitureSizes } from './types';
 import { selectedModel, MODEL_SETTING, TEXT_MODELS, IMAGE_MODEL } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
@@ -354,6 +356,8 @@ const App: React.FC = () => {
   const [floorPlanLayoutError, setFloorPlanLayoutError] = useState<string | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
   const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
+  const [measurements,setMeasurements]=useState<FurnitureSizes>({});
+  const [sizePreview,setSizePreview]=useState<SizePreview|null>(null);
   const [roomFurniture, setRoomFurniture] = useState<RoomFurniture>({});
   const [selectedFloorPlanFurnitureKey, setSelectedFloorPlanFurnitureKey] = useState<EmptyRoomFurnishingKey | null>(null);
   const [selectedFloorPlanRoomId, setSelectedFloorPlanRoomId] = useState<string | null>(null);
@@ -2036,6 +2040,8 @@ const App: React.FC = () => {
                               </div>
                             }>
                               <FloorPlanEmptyViewer
+                                onMeasurements={setMeasurements}
+                                sizePreview={showFloorPlanFurnishingPanel ? sizePreview : null}
                                 onPlacementWarnings={setFloorPlanPlacementWarnings}
                                 onCalibrate={handleCalibrateFloorPlanScale}
                                 heightCm={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
@@ -2055,6 +2061,13 @@ const App: React.FC = () => {
                             </Suspense>
                             {showFloorPlanFurnishingPanel && (
                               <FloorPlanFurnishingPanel
+                                measurements={measurements}
+                                onPreview={setSizePreview}
+                                onDuplicate={key=>{
+                                  const {id,room}=duplicateFurniture(currentFurniture,key,measurements,floorPlanLayout,activeRoom?.id??null);
+                                  setRoomFurniture(prev=>({...prev,[furnitureScope]:room}));
+                                  setSelectedFloorPlanFurnitureKey(id);
+                                }}
                                 selected={floorPlanFurnishings}
                                 style={config.style}
                                 wallCount={floorPlanLayout.walls.length}

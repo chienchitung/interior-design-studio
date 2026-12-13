@@ -205,7 +205,7 @@ export interface EmptySpaceLayout {
   };
 }
 
-export type EmptyRoomFurnishingKey =
+export type FurnitureKind =
   | 'living_sofa'
   | 'living_coffee_table'
   | 'living_tv_console'
@@ -225,7 +225,14 @@ export type EmptyRoomFurnishingKey =
   | 'vase'
   | 'diffuser';
 
+export type EmptyRoomFurnishingKey = FurnitureKind | `${FurnitureKind}#${number}`;
+export type FurnitureSize = { width: number; depth: number; height: number };
+export type FurnitureSizes = Partial<Record<EmptyRoomFurnishingKey,FurnitureSize & { footprint: EmptySpaceLayout['bounds'] }>>;
+
 export interface FloorPlanFurnitureTransform {
+  originCm?: Point2D;
+  dimensions?: Partial<FurnitureSize>;
+  sizeLocked?: boolean;
   planCenterPx?: Point2D;
   offsetXcm: number;
   offsetZcm: number;
