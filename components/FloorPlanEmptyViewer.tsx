@@ -17,8 +17,10 @@ import {
   createWoodFurnitureMaterial,
   FLOOR_FINISH_PRESETS,
   LIGHTING_PRESETS,
+  WALL_FINISH_PRESETS,
   type FloorFinishPreset,
   type SceneLightingPreset,
+  type WallFinishPreset,
 } from '../services/pbrMaterials';
 import {
   disposeCustomGlbGroup,
@@ -555,6 +557,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const [walking, setWalking] = useState(false);
   const [lightingPreset, setLightingPreset] = useState<SceneLightingPreset>('daylight');
   const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('oak');
+  const [wallFinish, setWallFinish] = useState<WallFinishPreset>('warm_white');
   const [wallSnapEnabled, setWallSnapEnabled] = useState(true);
   const wallSnapRef = useRef(wallSnapEnabled);
   wallSnapRef.current = wallSnapEnabled;
@@ -655,6 +658,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   lightingPresetRef.current = lightingPreset;
   const floorFinishRef = useRef<FloorFinishPreset>(floorFinish);
   floorFinishRef.current = floorFinish;
+  const wallFinishRef = useRef<WallFinishPreset>(wallFinish);
+  wallFinishRef.current = wallFinish;
   const sceneRigRef = useRef<{
     renderer: THREE.WebGLRenderer;
     ambient: THREE.AmbientLight;
@@ -663,6 +668,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     rimLight: THREE.DirectionalLight;
     interiorLights: THREE.PointLight[];
     floor: THREE.Mesh;
+    wallMat: THREE.MeshStandardMaterial;
     isShapeFloor: boolean;
     widthM: number;
     depthM: number;
@@ -1064,7 +1070,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     seams.visible = false;
     scene.add(seams);
 
-    const wallMat = createPlasterWallMaterial(0xede9e1);
+    const wallMat = createPlasterWallMaterial(WALL_FINISH_PRESETS[wallFinishRef.current].colorHex);
     const capMat = new THREE.MeshStandardMaterial({
       color: 0xc8c2b7,
       roughness: 0.72,
@@ -1139,6 +1145,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       rimLight,
       interiorLights,
       floor,
+      wallMat,
       isShapeFloor,
       widthM,
       depthM,
@@ -1393,6 +1400,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     oldMat.dispose();
     invalidate.current();
   }, [floorFinish]);
+
+  useEffect(() => {
+    const rig = sceneRigRef.current;
+    if (!rig) return;
+    rig.wallMat.color.setHex(WALL_FINISH_PRESETS[wallFinish].colorHex);
+    invalidate.current();
+  }, [wallFinish]);
 
   useEffect(() => {
     invalidate.current();
@@ -1852,7 +1866,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </button>
 
           {openMenu === 'scene' && (
-            <div className="absolute bottom-full left-1/2 z-30 mb-3 w-72 -translate-x-1/2 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3 shadow-2xl backdrop-blur-xl">
+            <div className="absolute bottom-full left-1/2 z-30 mb-3 w-76 -translate-x-1/2 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3 shadow-2xl backdrop-blur-xl">
               <div>
                 <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">光線氛圍</p>
                 <div className="grid grid-cols-3 gap-1" role="group" aria-label="光線氛圍">
@@ -1874,7 +1888,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               </div>
               <div className="mt-3 border-t border-neutral-800 pt-2.5">
                 <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">地板材質</p>
-                <div className="grid grid-cols-2 gap-1" role="group" aria-label="地板材質">
+                <div className="grid grid-cols-3 gap-1" role="group" aria-label="地板材質">
                   {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
                     <button
                       type="button"
@@ -1887,6 +1901,29 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                       }`}
                     >
                       {FLOOR_FINISH_PRESETS[key].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-3 border-t border-neutral-800 pt-2.5">
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">牆面色調</p>
+                <div className="grid grid-cols-2 gap-1" role="group" aria-label="牆面色調">
+                  {(Object.keys(WALL_FINISH_PRESETS) as WallFinishPreset[]).map(key => (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => setWallFinish(key)}
+                      className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                        wallFinish === key
+                          ? 'bg-white text-black'
+                          : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white'
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 flex-shrink-0 rounded-full border border-black/20"
+                        style={{ backgroundColor: WALL_FINISH_PRESETS[key].swatchHex }}
+                      />
+                      <span>{WALL_FINISH_PRESETS[key].label}</span>
                     </button>
                   ))}
                 </div>

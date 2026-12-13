@@ -292,14 +292,17 @@ export async function createSampleApartmentFloorPlanFile(layout: EmptySpaceLayou
       ctx.restore();
     }
 
-    // Overall dimension callouts
+    // Overall dimension callouts derived from layout bounds
+    const totalW = Math.round(layout.bounds.maxX - layout.bounds.minX);
+    const totalH = Math.round(layout.bounds.maxY - layout.bounds.minY);
+    const { drawingBoundsPx } = layout.sourceImage;
     ctx.fillStyle = '#334155';
     ctx.font = 'bold 14px monospace';
-    ctx.fillText('840 cm', cx, cy - 375);
+    ctx.fillText(`${totalW} cm`, cx, Math.max(20, drawingBoundsPx.minY - 22));
     ctx.save();
-    ctx.translate(cx - 448, cy);
+    ctx.translate(Math.max(20, drawingBoundsPx.minX - 24), cy);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText('700 cm', 0, 0);
+    ctx.fillText(`${totalH} cm`, 0, 0);
     ctx.restore();
   }
 

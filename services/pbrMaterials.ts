@@ -3,7 +3,42 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { EmptySpaceLayout } from '../types';
 
 export type SceneLightingPreset = 'daylight' | 'warm' | 'evening';
-export type FloorFinishPreset = 'oak' | 'walnut' | 'ash' | 'terrazzo';
+export type FloorFinishPreset = 'oak' | 'herringbone' | 'ash' | 'walnut' | 'terrazzo' | 'marble';
+export type WallFinishPreset = 'warm_white' | 'wabi_beige' | 'sage_green' | 'slate_gray';
+
+export interface WallFinishConfig {
+  id: WallFinishPreset;
+  label: string;
+  colorHex: number;
+  swatchHex: string;
+}
+
+export const WALL_FINISH_PRESETS: Record<WallFinishPreset, WallFinishConfig> = {
+  warm_white: {
+    id: 'warm_white',
+    label: '極簡暖白',
+    colorHex: 0xede9e1,
+    swatchHex: '#ede9e1',
+  },
+  wabi_beige: {
+    id: 'wabi_beige',
+    label: '侘寂米褐',
+    colorHex: 0xd8c8b0,
+    swatchHex: '#d8c8b0',
+  },
+  sage_green: {
+    id: 'sage_green',
+    label: '鼠尾草綠',
+    colorHex: 0x9aa48c,
+    swatchHex: '#9aa48c',
+  },
+  slate_gray: {
+    id: 'slate_gray',
+    label: '岩石灰調',
+    colorHex: 0x5c6470,
+    swatchHex: '#5c6470',
+  },
+};
 
 export interface LightingPresetConfig {
   id: SceneLightingPreset;
@@ -102,7 +137,7 @@ export interface FloorFinishConfig {
   roughness: number;
   metalness: number;
   tileMeters: number;
-  kind: 'wood' | 'terrazzo';
+  kind: 'wood' | 'herringbone' | 'terrazzo' | 'marble';
 }
 
 export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> = {
@@ -116,6 +151,17 @@ export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> 
     metalness: 0.04,
     tileMeters: 1.65,
     kind: 'wood',
+  },
+  herringbone: {
+    id: 'herringbone',
+    label: '人字拼木',
+    baseHex: '#a57c54',
+    plankShades: ['#b2885f', '#9f754d', '#b99068', '#966c45', '#ab8158'],
+    groutHex: '#593d24',
+    roughness: 0.52,
+    metalness: 0.05,
+    tileMeters: 1.35,
+    kind: 'herringbone',
   },
   ash: {
     id: 'ash',
@@ -149,6 +195,17 @@ export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> 
     metalness: 0.05,
     tileMeters: 1.2,
     kind: 'terrazzo',
+  },
+  marble: {
+    id: 'marble',
+    label: '爵士白石',
+    baseHex: '#eae8e4',
+    plankShades: ['#efedea', '#e6e4e0', '#eceae6'],
+    groutHex: '#bdbab4',
+    roughness: 0.22,
+    metalness: 0.08,
+    tileMeters: 1.4,
+    kind: 'marble',
   },
 };
 
@@ -345,6 +402,48 @@ export function createFloorMaterial(
           }
         }
       }
+    } else if (preset.kind === 'herringbone') {
+      const step = 64;
+      for (let gy = -step; gy < size + step; gy += step) {
+        for (let gx = -step; gx < size + step; gx += step) {
+          const idx = Math.floor(seeded01(gx * 0.17 + gy * 0.31) * preset.plankShades.length);
+          ctx.fillStyle = preset.plankShades[idx % preset.plankShades.length];
+          const vertical = ((Math.floor(gx / step) + Math.floor(gy / step)) & 1) === 0;
+          if (vertical) {
+            ctx.fillRect(gx + 1.5, gy + 1.5, step - 3, step * 2 - 3);
+          } else {
+            ctx.fillRect(gx + 1.5, gy + 1.5, step * 2 - 3, step - 3);
+          }
+          ctx.strokeStyle = 'rgba(40,24,10,0.22)';
+          ctx.lineWidth = 1.4;
+          if (vertical) ctx.strokeRect(gx + 1.5, gy + 1.5, step - 3, step * 2 - 3);
+          else ctx.strokeRect(gx + 1.5, gy + 1.5, step * 2 - 3, step - 3);
+        }
+      }
+    } else if (preset.kind === 'marble') {
+      const tiles = 2;
+      const tileSize = size / tiles;
+      for (let ty = 0; ty < tiles; ty++) {
+        for (let tx = 0; tx < tiles; tx++) {
+          const x = tx * tileSize;
+          const y = ty * tileSize;
+          ctx.fillStyle = preset.plankShades[(tx + ty) % preset.plankShades.length];
+          ctx.fillRect(x + 1.5, y + 1.5, tileSize - 3, tileSize - 3);
+        }
+      }
+      // Subtle diagonal marble veining
+      for (let v = 0; v < 14; v++) {
+        ctx.strokeStyle = v % 3 === 0 ? 'rgba(130,136,146,0.18)' : 'rgba(165,160,152,0.12)';
+        ctx.lineWidth = 0.8 + seeded01(v * 7.3) * 2.4;
+        ctx.beginPath();
+        const startY = seeded01(v * 11.7) * size;
+        for (let x = 0; x <= size; x += 24) {
+          const y = (startY + x * 0.55 + Math.sin(x * 0.025 + v * 2.1) * 18) % size;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
     } else {
       const tiles = 2;
       const tileSize = size / tiles;
@@ -393,28 +492,29 @@ export function createFloorMaterial(
     color: clonedMap ? 0xffffff : new THREE.Color(preset.baseHex),
     map: clonedMap,
     bumpMap: clonedMap,
-    bumpScale: preset.kind === 'wood' ? 0.012 : 0.008,
+    bumpScale: preset.kind === 'wood' || preset.kind === 'herringbone' ? 0.012 : 0.007,
     roughness: preset.roughness,
     metalness: preset.metalness,
-    envMapIntensity: 0.75,
+    envMapIntensity: preset.kind === 'marble' ? 0.95 : 0.75,
   });
 }
 
 export function createPlasterWallMaterial(colorHex = 0xede9e1): THREE.MeshStandardMaterial {
-  const map = getOrCreateCanvasTexture(`wall:plaster:${colorHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
-    ctx.fillStyle = toHex(colorHex);
+  // Neutral white plaster grain map so material.color can be live-tinted to any wall color at zero cost.
+  const map = getOrCreateCanvasTexture('wall:plaster:neutral', 256, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 900; i++) {
       const x = seeded01(i * 5.71) * size;
       const y = seeded01(i * 9.13 + 3) * size;
       const w = 1 + seeded01(i * 2.3) * 3;
       const h = 1 + seeded01(i * 4.1) * 3;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(60,52,44,0.042)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(30,26,22,0.048)';
       ctx.fillRect(x, y, w, h);
     }
   });
   return new THREE.MeshStandardMaterial({
-    color: map ? 0xffffff : colorHex,
+    color: colorHex,
     map,
     bumpMap: map,
     bumpScale: 0.005,

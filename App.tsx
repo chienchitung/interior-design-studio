@@ -25,11 +25,8 @@ import { generateDesign, editDesignImage, extractSpatialContextForRendering, eva
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
 import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStorage';
 import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
+import { createSingleRoomLayout } from './services/singleRoomLayout';
 import type { PersistedCustomGlb } from './services/customGlbLoader';
-
-const ThreeRoomViewer = lazy(() =>
-  import('./components/ThreeRoomViewer').then(m => ({ default: m.ThreeRoomViewer }))
-);
 
 const FloorPlanEmptyViewer = lazy(() =>
   import('./components/FloorPlanEmptyViewer').then(m => ({ default: m.FloorPlanEmptyViewer }))
@@ -305,7 +302,7 @@ const App: React.FC = () => {
 
   // View mode & Refinement state for Solution A (3D Sandbox)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
-  const [threeDSpaceSource, setThreeDSpaceSource] = useState<'manual' | 'floor_plan' | null>(null);
+  const [threeDSpaceSource, setThreeDSpaceSource] = useState<'floor_plan' | null>(null);
   const [activeWorkflowStep, setActiveWorkflowStep] = useState<1 | 2 | 3 | 4>(1);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showTipsPopover, setShowTipsPopover] = useState(false);
@@ -331,12 +328,12 @@ const App: React.FC = () => {
 
   // Optional room dimensions injected into the render prompt
   const [roomDimensions, setRoomDimensions] = useState({ length: '', width: '', height: '' });
-  const handleThreeDimensionsChange = useCallback(({ width, length, height }: { width: number; length: number; height: number }) => {
-    setRoomDimensions(prev => {
-      const next = { width: String(width), length: String(length), height: String(height) };
-      return prev.width === next.width && prev.length === next.length && prev.height === next.height ? prev : next;
-    });
-  }, []);
+  const [singleRoomDraft, setSingleRoomDraft] = useState({
+    roomType: RoomType.LIVING_ROOM,
+    widthCm: '420',
+    lengthCm: '380',
+    heightCm: '280',
+  });
 
   // Synchronize activeWorkflowStep with viewMode and display state
   useEffect(() => {
@@ -767,6 +764,40 @@ const App: React.FC = () => {
     setRoomFurniture(sample.roomFurniture);
     setCustomGlbs([]);
     setSelectedFloorPlanRoomId('sample-living');
+    setSelectedFloorPlanFurnitureKey(null);
+    setFloorPlanLayoutError(null);
+    setShowFloorPlanFurnishingPanel(false);
+    setViewMode('3d');
+    setThreeDSpaceSource('floor_plan');
+    setWorkbenchTab('3d');
+    setIsSidebarCollapsed(true);
+  };
+
+  const handleCreateSingleRoom = async () => {
+    const widthCm = Number(singleRoomDraft.widthCm) || 420;
+    const lengthCm = Number(singleRoomDraft.lengthCm) || 380;
+    const heightCm = Number(singleRoomDraft.heightCm) || 280;
+    const built = createSingleRoomLayout({
+      roomType: singleRoomDraft.roomType,
+      widthCm,
+      lengthCm,
+      heightCm,
+    });
+    const floorPlanFile = await createSampleApartmentFloorPlanFile(built.layout);
+    setConfig(prev => ({
+      ...prev,
+      floorPlan: floorPlanFile,
+      roomType: singleRoomDraft.roomType,
+    }));
+    setRoomDimensions({
+      width: String(Math.round(built.layout.bounds.maxX - built.layout.bounds.minX)),
+      length: String(Math.round(built.layout.bounds.maxY - built.layout.bounds.minY)),
+      height: String(built.heightCm),
+    });
+    setFloorPlanLayout(built.layout);
+    setRoomFurniture(built.roomFurniture);
+    setCustomGlbs([]);
+    setSelectedFloorPlanRoomId(built.layout.rooms[0]?.id ?? null);
     setSelectedFloorPlanFurnitureKey(null);
     setFloorPlanLayoutError(null);
     setShowFloorPlanFurnishingPanel(false);
@@ -1809,15 +1840,6 @@ const App: React.FC = () => {
                 空間配置
               </button>
             </div>
-
-            {viewMode === '3d' && threeDSpaceSource === 'manual' && (
-              <button
-                onClick={() => setThreeDSpaceSource(null)}
-                className="px-2.5 py-1 text-[11px] rounded-full font-bold border border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700 transition-colors flex-shrink-0"
-              >
-                更換方式
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
@@ -1884,50 +1906,101 @@ const App: React.FC = () => {
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 {!threeDSpaceSource ? (
                   <div className="h-full w-full flex items-center justify-center p-4">
-                    <div className="w-full max-w-2xl rounded-2xl border border-neutral-800 bg-neutral-950/90 p-5 shadow-2xl shadow-black/40">
-                      <div className="mb-5 text-center">
-                        <p className="text-base font-bold text-white">選擇 3D 空間建模方式</p>
-                        <p className="mt-1 text-xs text-neutral-400">可從現有平面圖精準建立、直接輸入單房尺寸，或一鍵載入示範戶型體驗</p>
+                    <div className="w-full max-w-2xl rounded-2xl border border-neutral-800 bg-neutral-950/90 p-6 shadow-2xl shadow-black/40">
+                      <div className="mb-6 text-center">
+                        <p className="text-base font-bold text-white">建立 3D 空間模型</p>
+                        <p className="mt-1 text-xs text-neutral-400">兩種方式皆共用同一套 3D 引擎：支援滑順漫遊、AI 寫實化、靠牆磁吸與匯入寫實 GLB</p>
                       </div>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <button
-                          onClick={() => void handleLoadSampleApartment()}
-                          className="group flex min-h-32 flex-col items-start justify-between rounded-xl border border-indigo-500/40 bg-indigo-950/30 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-950/50"
-                        >
-                          <span className="flex items-center gap-2 text-indigo-200 group-hover:text-white transition-colors">
-                            <Home size={16} strokeWidth={1.9} />
-                            <span className="text-sm font-bold">體驗示範戶型</span>
-                          </span>
-                          <span className="text-xs leading-relaxed text-neutral-300">一鍵開啟 17.8 坪兩房一廳，直接體驗光影、漫遊與家具配置</span>
-                          <span className="mt-2 inline-block rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-200">新手推薦 · 免上傳</span>
-                        </button>
-                        <button
-                          onClick={openFloorPlanModel}
-                          className="group flex min-h-32 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
-                        >
-                          <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
-                            <ScanLine size={16} strokeWidth={1.9} />
-                            <span className="text-sm font-bold">從平面圖建立</span>
-                          </span>
-                          <span className="text-xs leading-relaxed text-neutral-400">上傳格局圖自動抓牆線，校正比例、匯入 .glb 模型並輸出規格表</span>
-                          <span className="mt-2 inline-block rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-300">多房實測精度</span>
-                        </button>
-                        <button
-                          onClick={() => setThreeDSpaceSource('manual')}
-                          className="group flex min-h-32 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
-                        >
-                          <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
-                            <Box size={16} strokeWidth={1.9} />
-                            <span className="text-sm font-bold">單房尺寸沙盒</span>
-                          </span>
-                          <span className="text-xs leading-relaxed text-neutral-400">輸入長寬高快速建立單一空間，自由測試軟裝與風格配色</span>
-                          <span className="mt-2 inline-block rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-300">快速構想</span>
-                        </button>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        {/* Path 1: Whole-home floor plan (+ sample apartment quick start) */}
+                        <div className="flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 text-left transition-colors hover:border-neutral-700">
+                          <div>
+                            <div className="mb-3 flex items-center justify-between">
+                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300">
+                                <ScanLine size={18} />
+                              </span>
+                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-[10px] font-bold text-neutral-300">多房實測精度</span>
+                            </div>
+                            <p className="text-sm font-bold text-white">整屋平面圖 3D</p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
+                              上傳格局圖自動擷取牆線與門窗、實測校正比例，並可輸出各室坪數與家具規格表。
+                            </p>
+                          </div>
+                          <div className="mt-5 space-y-2.5">
+                            <button
+                              type="button"
+                              onClick={openFloorPlanModel}
+                              className="w-full rounded-xl bg-white py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200"
+                            >
+                              {floorPlanLayout ? '繼續目前的平面圖 3D' : config.floorPlan ? '解析已上傳的平面圖' : '上傳平面圖建立 3D'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadSampleApartment()}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 py-2 text-[11px] font-bold text-indigo-200 transition-colors hover:border-indigo-400 hover:bg-indigo-500/20"
+                            >
+                              <Home size={13} />
+                              沒有圖？先體驗 17.8 坪示範戶型
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Path 2: Single-room quick parametric builder (no floor plan needed) */}
+                        <div className="flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 text-left transition-colors hover:border-neutral-700">
+                          <div>
+                            <div className="mb-3 flex items-center justify-between">
+                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+                                <Box size={18} />
+                              </span>
+                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-[10px] font-bold text-neutral-300">免平面圖</span>
+                            </div>
+                            <p className="text-sm font-bold text-white">單房尺寸建立</p>
+                            <p className="mt-1 text-xs leading-relaxed text-neutral-400">
+                              輸入單一空間長寬高，立即產生帶門窗與基礎家具的 3D 房間，可直接換牆色、地板並 AI 寫實化。
+                            </p>
+                            <div className="mt-3.5 space-y-2.5">
+                              <select
+                                aria-label="單房空間類型"
+                                value={singleRoomDraft.roomType}
+                                onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
+                                className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-neutral-500"
+                              >
+                                {ROOM_TYPES.map(t => <option key={t} value={t}>{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
+                              </select>
+                              <div className="grid grid-cols-3 gap-2">
+                                {([
+                                  { key: 'widthCm', label: '寬 cm' },
+                                  { key: 'lengthCm', label: '長 cm' },
+                                  { key: 'heightCm', label: '高 cm' },
+                                ] as const).map(field => (
+                                  <label key={field.key} className="space-y-0.5">
+                                    <span className="block text-[10px] text-neutral-500">{field.label}</span>
+                                    <input
+                                      type="number"
+                                      min="200"
+                                      max="1200"
+                                      step="10"
+                                      value={singleRoomDraft[field.key]}
+                                      onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, [field.key]: e.target.value }))}
+                                      className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs tabular-nums text-white outline-none focus:border-neutral-500"
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCreateSingleRoom()}
+                            className="mt-4 w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-bold text-white transition-colors hover:bg-indigo-500"
+                          >
+                            建立單房 3D 模型
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
-                ) : threeDSpaceSource === 'floor_plan' ? (
-                  floorPlanLayout ? (
+                ) : floorPlanLayout ? (
                     <div className="flex h-full w-full flex-col gap-2">
                       {isAnalyzingFloorPlan && <p role="status" className="text-xs text-indigo-200">重新解析中，完成後將更新格局…</p>}
                       {/* Unified single-row 3D studio toolbar */}
@@ -2099,10 +2172,11 @@ const App: React.FC = () => {
                           <div className={`relative grid h-full min-h-0 grid-cols-1 gap-3 ${
                             showFloorPlanFurnishingPanel ? 'grid-rows-2 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_340px]' : ''
                           }`}>
+                            <ThreeViewerErrorBoundary>
                             <Suspense fallback={
                               <div className="flex h-full min-h-[360px] items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 text-sm text-neutral-500">
                                 <div className="w-4 h-4 border-2 border-neutral-600 border-t-white rounded-full animate-spin" />
-                                載入空屋 3D...
+                                載入 3D 空間...
                               </div>
                             }>
                               <FloorPlanEmptyViewer
@@ -2129,7 +2203,7 @@ const App: React.FC = () => {
                                     prompt: `3D 漫遊視角寫實化（${styleLabel}）`,
                                     style: config.style,
                                     roomType: config.roomType,
-                                    changeReason: '由平面圖 3D 漫遊視角寫實化匯入',
+                                    changeReason: '由 3D 漫遊視角寫實化匯入',
                                     projectBrief: currentProjectBrief,
                                   });
                                   setHistory(prev => {
@@ -2147,6 +2221,7 @@ const App: React.FC = () => {
                                 onFurnitureTransformChange={handleFloorPlanFurnitureTransformChange}
                               />
                             </Suspense>
+                            </ThreeViewerErrorBoundary>
                             {showFloorPlanFurnishingPanel && (
                               <FloorPlanFurnishingPanel
                                 measurements={measurements}
@@ -2187,11 +2262,11 @@ const App: React.FC = () => {
                       <div className="w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-950/80 p-4 shadow-2xl shadow-black/30">
                         <div className="mb-4 flex items-start justify-between gap-4">
                           <div>
-                            <p className="text-sm font-bold text-white">平面圖空屋</p>
+                            <p className="text-sm font-bold text-white">上傳平面圖建立 3D</p>
                             <p className="mt-1 text-xs leading-relaxed text-neutral-500">
                               {config.floorPlan
-                                ? '已取得平面圖；先用自動解析建立第一版空屋。'
-                                : '上傳平面圖後，才會建立對應的空屋 3D。'}
+                                ? '已取得平面圖；先用本機自動解析建立第一版 3D 格局。'
+                                : '上傳平面圖或格局圖後，即可自動擷取牆線與門窗建立 3D。'}
                             </p>
                           </div>
                           <button
@@ -2204,7 +2279,7 @@ const App: React.FC = () => {
                         <ImageUpload
                           compact
                           label="平面圖或格局圖"
-                          description="上傳後進行空屋建立"
+                          description="上傳後自動建立 3D"
                           file={config.floorPlan}
                           onFileChange={handleFloorPlanFileChange}
                         />
@@ -2248,40 +2323,7 @@ const App: React.FC = () => {
                       </div>
                     </div>
                   )
-                ) : (
-                <div className="w-full h-full min-h-0">
-                <ThreeViewerErrorBoundary>
-                <Suspense fallback={
-                  <div className="flex items-center justify-center gap-3 text-neutral-500 text-sm">
-                    <div className="w-4 h-4 border-2 border-neutral-600 border-t-white rounded-full animate-spin" />
-                    載入 3D 場景中...
-                  </div>
-                }>
-                 <ThreeRoomViewer
-                    style={config.style} onRoomTypeChange={(newRoomType) => setConfig(prev => ({ ...prev, roomType: newRoomType }))} isSidebarCollapsed={isSidebarCollapsed}
-                    roomType={config.roomType}
-                    initialDimensionsCm={{
-                      width: Number(roomDimensions.width) || undefined,
-                      length: Number(roomDimensions.length) || undefined,
-                      height: Number(roomDimensions.height) || undefined,
-                    }}
-                    onDimensionsChange={handleThreeDimensionsChange}
-                    appliedRefinements={appliedRefinements}
-                    onApplyRefinement={(prompt, isToRemove) => {
-                       if (isToRemove) {
-                          setAppliedRefinements(prev => prev.filter(p => p !== prompt));
-                       } else {
-                          if (!appliedRefinements.includes(prompt)) {
-                             setAppliedRefinements(prev => [...prev, prompt]);
-                          }
-                       }
-                       setEditPrompt(prompt);
-                    }}
-                 />
-                </Suspense>
-                </ThreeViewerErrorBoundary>
-                </div>
-                )}
+                }
              </div>
           ) : displayImage ? (
              <div className="relative w-full h-full flex flex-col items-center justify-between gap-2.5 animate-in fade-in duration-300 min-h-0">
