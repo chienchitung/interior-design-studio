@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { EmptySpaceLayout } from '../types';
 
 export type SceneLightingPreset = 'daylight' | 'warm' | 'evening';
-export type FloorFinishPreset = 'oak' | 'herringbone' | 'ash' | 'walnut' | 'terrazzo' | 'marble';
+export type FloorFinishPreset = 'oak' | 'parquet_square' | 'ash' | 'herringbone' | 'walnut' | 'terrazzo' | 'marble';
 export type WallFinishPreset = 'warm_white' | 'wabi_beige' | 'sage_green' | 'slate_gray';
 
 export interface WallFinishConfig {
@@ -137,19 +137,41 @@ export interface FloorFinishConfig {
   roughness: number;
   metalness: number;
   tileMeters: number;
-  kind: 'wood' | 'herringbone' | 'terrazzo' | 'marble';
+  kind: 'wood' | 'parquet_square' | 'herringbone' | 'terrazzo' | 'marble';
 }
 
 export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> = {
   oak: {
     id: 'oak',
-    label: '自然橡木',
-    baseHex: '#b8946e',
-    plankShades: ['#c39f78', '#b7926b', '#ab855e', '#c8a57e', '#b18c64'],
-    groutHex: '#6e5237',
-    roughness: 0.58,
-    metalness: 0.04,
-    tileMeters: 1.65,
+    label: '寬版淺橡木',
+    baseHex: '#d2bc9e',
+    plankShades: ['#dac7ac', '#d0ba9c', '#dfd0b8', '#c8b08f', '#d5c1a4'],
+    groutHex: '#a38d72',
+    roughness: 0.66,
+    metalness: 0.02,
+    tileMeters: 1.56,
+    kind: 'wood',
+  },
+  parquet_square: {
+    id: 'parquet_square',
+    label: '田字拼橡木',
+    baseHex: '#c8a982',
+    plankShades: ['#d2b58f', '#c6a780', '#d8bd99', '#bc9c74', '#ceaf89', '#c1a27a'],
+    groutHex: '#7e6244',
+    roughness: 0.56,
+    metalness: 0.03,
+    tileMeters: 1.28,
+    kind: 'parquet_square',
+  },
+  ash: {
+    id: 'ash',
+    label: '淺白栓木',
+    baseHex: '#dfd5c6',
+    plankShades: ['#e5dccf', '#dcd2c2', '#d3c8b7', '#e8e0d4', '#d8cebe'],
+    groutHex: '#aea08d',
+    roughness: 0.68,
+    metalness: 0.02,
+    tileMeters: 1.6,
     kind: 'wood',
   },
   herringbone: {
@@ -162,17 +184,6 @@ export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> 
     metalness: 0.03,
     tileMeters: 1.45,
     kind: 'herringbone',
-  },
-  ash: {
-    id: 'ash',
-    label: '淺白栓木',
-    baseHex: '#d5c7b4',
-    plankShades: ['#ddd0be', '#d4c6b3', '#cabba7', '#e0d4c3', '#cfc1ae'],
-    groutHex: '#9c8c78',
-    roughness: 0.64,
-    metalness: 0.02,
-    tileMeters: 1.65,
-    kind: 'wood',
   },
   walnut: {
     id: 'walnut',
@@ -370,7 +381,8 @@ export function createFloorMaterial(
     ctx.fillRect(0, 0, size, size);
 
     if (preset.kind === 'wood') {
-      const rows = 8;
+      // Wide-plank Scandinavian timber (6 broad boards per tile, subtle matte micro-bevels)
+      const rows = 6;
       const rowH = size / rows;
       for (let row = 0; row < rows; row++) {
         const y = row * rowH;
@@ -379,27 +391,98 @@ export function createFloorMaterial(
           const plankW = 256;
           const idx = Math.floor(seeded01(row * 17 + x * 0.13) * preset.plankShades.length);
           ctx.fillStyle = preset.plankShades[idx % preset.plankShades.length];
-          ctx.fillRect(x + 1.5, y + 1.5, plankW - 3, rowH - 3);
+          ctx.fillRect(x + 1.1, y + 1.1, plankW - 2.2, rowH - 2.2);
 
           const grad = ctx.createLinearGradient(x, y, x, y + rowH);
-          grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+          grad.addColorStop(0, 'rgba(255,252,246,0.06)');
           grad.addColorStop(0.5, 'rgba(0,0,0,0)');
-          grad.addColorStop(1, 'rgba(0,0,0,0.09)');
+          grad.addColorStop(1, 'rgba(42,28,14,0.06)');
           ctx.fillStyle = grad;
-          ctx.fillRect(x + 1.5, y + 1.5, plankW - 3, rowH - 3);
+          ctx.fillRect(x + 1.1, y + 1.1, plankW - 2.2, rowH - 2.2);
 
           ctx.lineWidth = 1;
-          for (let g = 0; g < 6; g++) {
-            const gy = y + 5 + (g / 6) * (rowH - 10);
-            ctx.strokeStyle = g % 2 === 0 ? 'rgba(55,32,12,0.09)' : 'rgba(255,245,230,0.06)';
+          for (let g = 0; g < 7; g++) {
+            const gy = y + 6 + (g / 7) * (rowH - 12);
+            ctx.strokeStyle = g % 2 === 0 ? 'rgba(78,52,26,0.075)' : 'rgba(255,250,240,0.06)';
             ctx.beginPath();
             for (let gx = x + 2; gx <= x + plankW - 2; gx += 16) {
-              const wave = Math.sin(gx * 0.045 + row * 1.9 + g) * 2.2;
+              const wave = Math.sin(gx * 0.038 + row * 1.9 + g) * 2.4;
               if (gx === x + 2) ctx.moveTo(gx, gy + wave);
               else ctx.lineTo(gx, gy + wave);
             }
             ctx.stroke();
           }
+        }
+      }
+    } else if (preset.kind === 'parquet_square') {
+      // Classic Scandinavian square mosaic oak parquet (田字拼):
+      // 4x4 square tiles per 512px texture, each tile holds 5 parallel oak slats alternating 90 deg.
+      const tiles = 4;
+      const tileSize = size / tiles; // 128 px
+      const slats = 5;
+      const slatW = tileSize / slats;
+      for (let ty = 0; ty < tiles; ty++) {
+        for (let tx = 0; tx < tiles; tx++) {
+          const x0 = tx * tileSize;
+          const y0 = ty * tileSize;
+          const horizontal = ((tx + ty) & 1) === 0;
+
+          for (let s = 0; s < slats; s++) {
+            const seed = ty * 41 + tx * 17 + s * 7;
+            const shadeIdx = Math.floor(seeded01(seed * 11.3 + 2.7) * preset.plankShades.length);
+            ctx.fillStyle = preset.plankShades[shadeIdx % preset.plankShades.length];
+
+            if (horizontal) {
+              const sy = y0 + s * slatW;
+              ctx.fillRect(x0 + 1.4, sy + 1.0, tileSize - 2.8, slatW - 2.0);
+              const grad = ctx.createLinearGradient(x0, sy, x0, sy + slatW);
+              grad.addColorStop(0, 'rgba(255,250,242,0.10)');
+              grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+              grad.addColorStop(1, 'rgba(56,36,18,0.11)');
+              ctx.fillStyle = grad;
+              ctx.fillRect(x0 + 1.4, sy + 1.0, tileSize - 2.8, slatW - 2.0);
+
+              ctx.lineWidth = 0.85;
+              for (let g = 0; g < 3; g++) {
+                const gy = sy + 4 + (g / 2.6) * (slatW - 8);
+                ctx.strokeStyle = g % 2 === 0 ? 'rgba(72,46,22,0.11)' : 'rgba(255,248,236,0.08)';
+                ctx.beginPath();
+                for (let gx = x0 + 2; gx <= x0 + tileSize - 2; gx += 12) {
+                  const wave = Math.sin(gx * 0.06 + seed + g) * 1.2;
+                  if (gx === x0 + 2) ctx.moveTo(gx, gy + wave);
+                  else ctx.lineTo(gx, gy + wave);
+                }
+                ctx.stroke();
+              }
+            } else {
+              const sx = x0 + s * slatW;
+              ctx.fillRect(sx + 1.0, y0 + 1.4, slatW - 2.0, tileSize - 2.8);
+              const grad = ctx.createLinearGradient(sx, y0, sx + slatW, y0);
+              grad.addColorStop(0, 'rgba(255,250,242,0.10)');
+              grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+              grad.addColorStop(1, 'rgba(56,36,18,0.11)');
+              ctx.fillStyle = grad;
+              ctx.fillRect(sx + 1.0, y0 + 1.4, slatW - 2.0, tileSize - 2.8);
+
+              ctx.lineWidth = 0.85;
+              for (let g = 0; g < 3; g++) {
+                const gx = sx + 4 + (g / 2.6) * (slatW - 8);
+                ctx.strokeStyle = g % 2 === 0 ? 'rgba(72,46,22,0.11)' : 'rgba(255,248,236,0.08)';
+                ctx.beginPath();
+                for (let gy = y0 + 2; gy <= y0 + tileSize - 2; gy += 12) {
+                  const wave = Math.sin(gy * 0.06 + seed + g) * 1.2;
+                  if (gy === y0 + 2) ctx.moveTo(gx + wave, gy);
+                  else ctx.lineTo(gx + wave, gy);
+                }
+                ctx.stroke();
+              }
+            }
+          }
+
+          // Subtle architectural border framing each square parquet tile
+          ctx.strokeStyle = 'rgba(66,44,22,0.32)';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(x0 + 0.9, y0 + 0.9, tileSize - 1.8, tileSize - 1.8);
         }
       }
     } else if (preset.kind === 'herringbone') {
@@ -549,7 +632,7 @@ export function createFloorMaterial(
     color: clonedMap ? 0xffffff : new THREE.Color(preset.baseHex),
     map: clonedMap,
     bumpMap: clonedMap,
-    bumpScale: preset.kind === 'wood' || preset.kind === 'herringbone' ? 0.012 : 0.007,
+    bumpScale: preset.kind === 'wood' || preset.kind === 'parquet_square' || preset.kind === 'herringbone' ? 0.012 : 0.007,
     roughness: preset.roughness,
     metalness: preset.metalness,
     envMapIntensity: preset.kind === 'marble' ? 0.95 : 0.75,

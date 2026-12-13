@@ -651,7 +651,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
   const [walking, setWalking] = useState(false);
   const [lightingPreset, setLightingPreset] = useState<SceneLightingPreset>('daylight');
-  const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('herringbone');
+  const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('oak');
   const [wallFinish, setWallFinish] = useState<WallFinishPreset>('warm_white');
   const [wallSnapEnabled, setWallSnapEnabled] = useState(true);
   const wallSnapRef = useRef(wallSnapEnabled);
@@ -2032,19 +2032,19 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </button>
 
           {openMenu === 'scene' && (
-            <div className="absolute bottom-full left-1/2 z-30 mb-3 w-76 -translate-x-1/2 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3 shadow-2xl backdrop-blur-xl">
+            <div className="absolute bottom-full left-1/2 z-30 mb-3 w-80 -translate-x-1/2 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3.5 shadow-2xl backdrop-blur-xl">
               <div>
-                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">光線氛圍</p>
-                <div className="grid grid-cols-3 gap-1" role="group" aria-label="光線氛圍">
+                <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">光線氛圍</p>
+                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="光線氛圍">
                   {(Object.keys(LIGHTING_PRESETS) as SceneLightingPreset[]).map(key => (
                     <button
                       type="button"
                       key={key}
                       onClick={() => setLightingPreset(key)}
-                      className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                      className={`rounded-lg px-2 py-1.5 text-xs font-bold transition-colors ${
                         lightingPreset === key
                           ? 'bg-amber-400/90 text-black'
-                          : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white'
+                          : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
                       }`}
                     >
                       {LIGHTING_PRESETS[key].label}
@@ -2053,17 +2053,17 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 </div>
               </div>
               <div className="mt-3 border-t border-neutral-800 pt-2.5">
-                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">地板材質</p>
-                <div className="grid grid-cols-3 gap-1" role="group" aria-label="地板材質">
+                <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">地板材質</p>
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="地板材質">
                   {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
                     <button
                       type="button"
                       key={key}
                       onClick={() => setFloorFinish(key)}
-                      className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                         floorFinish === key
                           ? 'bg-white text-black'
-                          : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white'
+                          : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
                       }`}
                     >
                       {FLOOR_FINISH_PRESETS[key].label}

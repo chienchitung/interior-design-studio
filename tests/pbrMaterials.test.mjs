@@ -51,10 +51,14 @@ test('buildNeuralCameraPose outputs Nerfstudio-compatible intrinsics and 4x4 tra
 
 test('PBR material helpers work safely in headless environments and expose presets', () => {
   assert.deepEqual(Object.keys(LIGHTING_PRESETS).sort(), ['daylight', 'evening', 'warm']);
-  assert.deepEqual(Object.keys(FLOOR_FINISH_PRESETS).sort(), ['ash', 'herringbone', 'marble', 'oak', 'terrazzo', 'walnut']);
+  assert.deepEqual(
+    Object.keys(FLOOR_FINISH_PRESETS).sort(),
+    ['ash', 'herringbone', 'marble', 'oak', 'parquet_square', 'terrazzo', 'walnut'],
+  );
   assert.deepEqual(Object.keys(WALL_FINISH_PRESETS).sort(), ['sage_green', 'slate_gray', 'wabi_beige', 'warm_white']);
 
-  const floor = createFloorMaterial('herringbone', true, 6, 4);
+  const floor = createFloorMaterial('parquet_square', true, 6, 4);
+  const oak = createFloorMaterial('oak', true, 6, 4);
   const marble = createFloorMaterial('marble', false, 4, 4);
   const wall = createPlasterWallMaterial(WALL_FINISH_PRESETS.sage_green.colorHex);
   const wood = createWoodFurnitureMaterial(0x8b6b4c);
@@ -62,7 +66,7 @@ test('PBR material helpers work safely in headless environments and expose prese
   const rug = createRugMaterial(0xd9cbb5, 0x67755e);
   const glass = createWindowGlassMaterial();
 
-  assert.ok(floor.roughness > 0 && marble.roughness < 0.3 && wall.roughness > 0.8);
+  assert.ok(floor.roughness > 0 && oak.roughness > 0.6 && marble.roughness < 0.3 && wall.roughness > 0.8);
   assert.ok(wood.roughness > 0 && fabric.roughness > 0.8);
   assert.ok(rug.roughness > 0.9 && glass.transparent === true);
 });
