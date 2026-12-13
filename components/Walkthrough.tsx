@@ -1,7 +1,24 @@
 import { traceRooms } from '../services/planRooms';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, ChevronDown, Columns2, Download, Layers, LogOut, Save } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Camera,
+  ChevronDown,
+  Columns2,
+  Download,
+  Footprints,
+  Layers,
+  LogOut,
+  Map as MapIcon,
+  Minus,
+  Plus,
+  Save,
+  User,
+} from 'lucide-react';
 import { createWalkSpace, type Pose } from '../services/walkSpace';
 import type { buildFloorPlanModel } from '../services/floorPlanModel';
 import { hasAI, renderWalkView } from '../services/geminiService';
@@ -27,6 +44,23 @@ type Props = {
   exit: () => void;
 };
 
+type WalkSpeedLevel = 'slow' | 'normal' | 'fast';
+const WALK_SPEED_CM_S: Record<WalkSpeedLevel, { label: string; cmPerSec: number }> = {
+  slow: { label: '慢步', cmPerSec: 95 },
+  normal: { label: '標準', cmPerSec: 165 },
+  fast: { label: '快走', cmPerSec: 255 },
+};
+
+const MIN_FOV = 30;
+const MAX_FOV = 82;
+const DEFAULT_FOV = 58;
+
+// Convert vertical FOV (deg) to approximate 35mm full-frame equivalent focal length (mm)
+function fovToFocalMm(fovDeg: number): number {
+  const rad = THREE.MathUtils.degToRad(fovDeg);
+  return Math.round(12 / Math.tan(rad / 2));
+}
+
 export function Walkthrough({
   rig,
   model,
@@ -40,31 +74,55 @@ export function Walkthrough({
 }: Props) {
   const marker = useRef<SVGGElement>(null);
   const keys = useRef(new Set<string>());
-  const jump = useRef<(x:number,z:number) => void>(() => {});
+  const glideTo = useRef<(x: number, z: number) => void>(() => {});
   const poseRef = useRef<Pose | null>(null);
-  const [hint,setHint] = useState('');
-  const [capture,setCapture] = useState('');
+  const reticleRef = useRef<THREE.Mesh | null>(null);
+
+  const [hint, setHint] = useState('');
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [speedLevel, setSpeedLevel] = useState<WalkSpeedLevel>('normal');
+  const speedRef = useRef<WalkSpeedLevel>('normal');
+  speedRef.current = speedLevel;
+
+  const [seated, setSeated] = useState(false);
+  const eyeHeightRef = useRef<number>(Math.min(155, heightCm - 10));
+  const targetEyeCm = seated ? Math.min(112, heightCm - 15) : Math.min(155, heightCm - 10);
+  eyeHeightRef.current = targetEyeCm;
+
+  const [fovDeg, setFovDeg] = useState(DEFAULT_FOV);
+  const targetFovRef = useRef(DEFAULT_FOV);
+  targetFovRef.current = fovDeg;
+
+  const [capture, setCapture] = useState('');
   const [depthCapture, setDepthCapture] = useState('');
   const [capturePoseJson, setCapturePoseJson] = useState('');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [result,setResult] = useState('');
+  const [result, setResult] = useState('');
   const [showOriginal, setShowOriginal] = useState(false);
   const [useRealScenes, setUseRealScenes] = useState(false);
   const [savedToGallery, setSavedToGallery] = useState(false);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState('');
-  const [boxes,setBoxes] = useState<EmptySpaceLayout['bounds'][]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [boxes, setBoxes] = useState<EmptySpaceLayout['bounds'][]>([]);
   const paused = useRef(false);
+
   const b = layout.bounds;
-  const width = b.maxX-b.minX, depth = b.maxY-b.minY;
-  const {pieces} = model;
-  const outline=React.useMemo(()=>traceRooms(layout.walls).outline,[layout.walls]);
+  const width = b.maxX - b.minX;
+  const depth = b.maxY - b.minY;
+  const { pieces } = model;
+  const outline = React.useMemo(() => traceRooms(layout.walls).outline, [layout.walls]);
+
+  const adjustFov = (delta: number) => {
+    setFovDeg((prev) => THREE.MathUtils.clamp(Math.round(prev + delta), MIN_FOV, MAX_FOV));
+  };
 
   useEffect(() => {
     const active = rig.current;
     if (!active) return;
-    const {camera,renderer,scene,render} = active;
+    const { camera, renderer, scene, render } = active;
     const canvas = renderer.domElement;
+    const prevCameraFov = camera.fov;
+
     const obstacles = scene.children.flatMap(group => {
       const isParametric = Boolean(group.userData.furnishingKey && group.userData.kind !== 'area_rug');
       const isCustomGlb = Boolean(group.userData.customGlbId);
@@ -77,111 +135,348 @@ export function Walkthrough({
       }
       return group.children.flatMap(child => {
         if (!(child instanceof THREE.Mesh)) return [];
-        const {min,max} = new THREE.Box3().setFromObject(child);
+        const { min, max } = new THREE.Box3().setFromObject(child);
         if (min.y > 1.8 || max.y < 0.04) return [];
-        return [{minX:min.x*100,minY:min.z*100,maxX:max.x*100,maxY:max.z*100}];
+        return [{ minX: min.x * 100, minY: min.z * 100, maxX: max.x * 100, maxY: max.z * 100 }];
       });
     });
     setBoxes(obstacles);
-    const space = createWalkSpace(b, pieces, obstacles,outline);
+
+    const space = createWalkSpace(b, pieces, obstacles, outline);
     let pose: Pose | null = space.spawn();
     poseRef.current = pose;
     if (!pose) setHint('找不到可站立的位置，請點小地圖空白處或校正比例。');
-    const draw = () => {
+
+    // Matterport-style floor navigation target ring
+    const ringGeo = new THREE.RingGeometry(0.14, 0.21, 32);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const reticle = new THREE.Mesh(ringGeo, ringMat);
+    reticle.rotation.x = -Math.PI / 2;
+    reticle.position.y = 0.015;
+    reticle.visible = false;
+    scene.add(reticle);
+    reticleRef.current = reticle;
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    // Smoothed camera & locomotion state
+    let targetYaw = pose?.yaw ?? 0;
+    let targetPitch = pose?.pitch ?? -0.12;
+    let currentEyeCm = eyeHeightRef.current;
+    let currentFov = targetFovRef.current;
+    let vx = 0;
+    let vz = 0;
+    let glideTarget: { x: number; z: number } | null = null;
+    let needsRender = true;
+
+    camera.fov = currentFov;
+    camera.updateProjectionMatrix();
+
+    const applyPoseToCamera = () => {
       if (!pose) return;
       poseRef.current = pose;
-      camera.position.set(pose.x/100, Math.min(1.55, heightCm/100-0.1), pose.z/100);
-      camera.rotation.set(pose.pitch,pose.yaw,0,'YXZ');
-      marker.current?.setAttribute('transform', 'translate('+pose.x+' '+pose.z+') rotate('+(-pose.yaw*180/Math.PI)+')');
+      camera.position.set(pose.x / 100, currentEyeCm / 100, pose.z / 100);
+      camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+      marker.current?.setAttribute(
+        'transform',
+        'translate(' + pose.x + ' ' + pose.z + ') rotate(' + (-pose.yaw * 180 / Math.PI) + ')',
+      );
       render();
     };
-    jump.current = (x,z) => {
-      if (!space.clear(x,z)) { setHint('這裡太靠近牆或家具，請點選空地。'); return; }
-      pose = {x,z,yaw:pose?.yaw ?? 0,pitch:-0.18};
+
+    glideTo.current = (x, z) => {
+      if (!space.clear(x, z)) {
+        setHint('這裡太靠近牆或家具，請點選空地。');
+        return;
+      }
+      if (!pose) {
+        pose = { x, z, yaw: 0, pitch: -0.14 };
+        targetYaw = pose.yaw;
+        targetPitch = pose.pitch;
+        glideTarget = null;
+      } else {
+        glideTarget = { x, z };
+      }
       setHint('');
-      draw();
+      needsRender = true;
     };
-    draw();
-    let drag: { id:number; x:number; y:number } | null = null;
-    const down = (e:PointerEvent) => {
-      if (paused.current || drag) return;
-      canvas.focus({preventScroll:true});
+
+    applyPoseToCamera();
+
+    const raycastFloor = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointerNdc.set(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hit = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(floorPlane, hit)) return null;
+      // Only accept points in front of camera within reasonable indoor distance (18 m)
+      const camToHit = hit.clone().sub(camera.position);
+      if (camToHit.length() > 18) return null;
+      return { xCm: hit.x * 100, zCm: hit.z * 100 };
+    };
+
+    let drag: { id: number; startX: number; startY: number; x: number; y: number; moved: boolean } | null = null;
+
+    const down = (e: PointerEvent) => {
+      if (paused.current || drag || e.button !== 0) return;
+      canvas.focus({ preventScroll: true });
       canvas.setPointerCapture(e.pointerId);
-      drag = {id:e.pointerId,x:e.clientX,y:e.clientY};
+      drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+      canvas.style.cursor = 'grabbing';
     };
-    const look = (e:PointerEvent) => {
-      if (!pose || !drag || e.pointerId !== drag.id) return;
-      pose.yaw -= (e.clientX-drag.x)*0.005;
-      pose.pitch = THREE.MathUtils.clamp(pose.pitch-(e.clientY-drag.y)*0.005,-1.25,1.25);
-      drag.x=e.clientX; drag.y=e.clientY;
-      draw();
+
+    const movePointer = (e: PointerEvent) => {
+      if (paused.current) return;
+      if (drag && e.pointerId === drag.id && pose) {
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 5) {
+          drag.moved = true;
+        }
+        if (drag.moved) {
+          // Natural drag-to-look sensitivity scaled slightly by FOV (finer when zoomed in)
+          const sensitivity = 0.0042 * (currentFov / DEFAULT_FOV);
+          targetYaw -= dx * sensitivity;
+          targetPitch = THREE.MathUtils.clamp(targetPitch - dy * sensitivity, -1.25, 1.25);
+          reticle.visible = false;
+          needsRender = true;
+        }
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        return;
+      }
+
+      // Hover floor reticle preview (Matterport style)
+      const hit = raycastFloor(e.clientX, e.clientY);
+      if (hit) {
+        const walkable = space.clear(hit.xCm, hit.zCm);
+        reticle.position.set(hit.xCm / 100, 0.015, hit.zCm / 100);
+        ringMat.color.setHex(walkable ? 0xffffff : 0xf59e0b);
+        ringMat.opacity = walkable ? 0.68 : 0.35;
+        reticle.visible = true;
+        canvas.style.cursor = walkable ? 'pointer' : 'grab';
+      } else {
+        reticle.visible = false;
+        canvas.style.cursor = 'grab';
+      }
+      needsRender = true;
     };
-    const up = () => { drag = null; };
-    const held = keys.current;
-    const keyDown = (e:KeyboardEvent) => {
-      if (e.key === 'Escape' && paused.current) return;
-      if (paused.current || e.ctrlKey || e.altKey || e.metaKey ||
-          (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog]'))) return;
-      if (e.key === 'Escape') { exit(); return; }
-      if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) {
-        e.preventDefault(); held.add(e.code);
+
+    const up = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const wasClick = !drag.moved;
+      drag = null;
+      canvas.style.cursor = 'grab';
+      if (wasClick && !paused.current) {
+        const hit = raycastFloor(e.clientX, e.clientY);
+        if (hit) glideTo.current(hit.xCm, hit.zCm);
       }
     };
-    const keyUp = (e:KeyboardEvent) => { held.delete(e.code); };
-    const reset = () => { held.clear(); up(); };
-    let last = performance.now(), frame = 0;
-    const pressed = (...names:string[]) => Number(names.some(n => held.has(n)));
-    const tick = (now:number) => {
-      frame = requestAnimationFrame(tick);
-      const dt = Math.min(0.05,(now-last)/1000);
-      last = now;
-      if (!pose || !held.size || paused.current) return;
-      const forward = pressed('KeyW','ArrowUp') - pressed('KeyS','ArrowDown');
-      const side = pressed('KeyD','ArrowRight') - pressed('KeyA','ArrowLeft');
-      const step = 140*dt / Math.max(1, Math.hypot(forward,side));
-      const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
-      space.move(pose, step*(side*cos-forward*sin), step*(-forward*cos-side*sin));
-      draw();
+
+    const leaveCanvas = () => {
+      if (!drag && reticle.visible) {
+        reticle.visible = false;
+        needsRender = true;
+      }
     };
+
+    const onWheel = (e: WheelEvent) => {
+      if (paused.current) return;
+      e.preventDefault();
+      // Smooth focal-length zoom (scroll up = zoom in / narrower FOV, scroll down = wider view)
+      const delta = Math.sign(e.deltaY) * Math.min(6, Math.max(2, Math.abs(e.deltaY) * 0.04));
+      setFovDeg((prev) => THREE.MathUtils.clamp(prev + delta, MIN_FOV, MAX_FOV));
+      needsRender = true;
+    };
+
+    const held = keys.current;
+    const keyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && paused.current) return;
+      if (
+        paused.current ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog]'))
+      ) return;
+      if (e.key === 'Escape') { exit(); return; }
+      if (e.key === '=' || e.key === '+') { e.preventDefault(); adjustFov(-6); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); adjustFov(6); return; }
+      if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|ShiftLeft|ShiftRight)$/.test(e.code)) {
+        if (!e.code.startsWith('Shift')) {
+          e.preventDefault();
+          glideTarget = null; // Manual movement immediately overrides click-glide
+        }
+        held.add(e.code);
+      }
+    };
+    const keyUp = (e: KeyboardEvent) => { held.delete(e.code); };
+    const reset = () => { held.clear(); drag = null; vx = 0; vz = 0; glideTarget = null; };
+
+    let last = performance.now();
+    let frame = 0;
+    const pressed = (...names: string[]) => Number(names.some(n => held.has(n)));
+
+    const tick = (now: number) => {
+      frame = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      if (!pose || paused.current) return;
+
+      let changed = needsRender;
+      needsRender = false;
+
+      // 1. Smoothly damp look angles (yaw & pitch)
+      const lookAlpha = 1 - Math.exp(-18 * dt);
+      if (Math.abs(targetYaw - pose.yaw) > 0.0002 || Math.abs(targetPitch - pose.pitch) > 0.0002) {
+        pose.yaw += (targetYaw - pose.yaw) * lookAlpha;
+        pose.pitch += (targetPitch - pose.pitch) * lookAlpha;
+        changed = true;
+      }
+
+      // 2. Smoothly damp eye height (standing <-> seated)
+      const desiredEye = eyeHeightRef.current;
+      if (Math.abs(desiredEye - currentEyeCm) > 0.08) {
+        currentEyeCm += (desiredEye - currentEyeCm) * (1 - Math.exp(-10 * dt));
+        changed = true;
+      }
+
+      // 3. Smoothly damp camera lens zoom (FOV)
+      const desiredFov = targetFovRef.current;
+      if (Math.abs(desiredFov - currentFov) > 0.04) {
+        currentFov += (desiredFov - currentFov) * (1 - Math.exp(-12 * dt));
+        camera.fov = currentFov;
+        camera.updateProjectionMatrix();
+        changed = true;
+      }
+
+      // 4. Smooth locomotion: keyboard inertia OR click-on-floor glide
+      const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown');
+      const side = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft');
+      const sprintBoost = pressed('ShiftLeft', 'ShiftRight') ? 1.5 : 1;
+      const baseSpeed = WALK_SPEED_CM_S[speedRef.current].cmPerSec * sprintBoost;
+
+      if (forward !== 0 || side !== 0) {
+        const norm = Math.hypot(forward, side);
+        const sin = Math.sin(pose.yaw);
+        const cos = Math.cos(pose.yaw);
+        const targetVx = ((side * cos - forward * sin) / norm) * baseSpeed;
+        const targetVz = ((-forward * cos - side * sin) / norm) * baseSpeed;
+        const accel = 1 - Math.exp(-11 * dt);
+        vx += (targetVx - vx) * accel;
+        vz += (targetVz - vz) * accel;
+      } else if (glideTarget) {
+        const dx = glideTarget.x - pose.x;
+        const dz = glideTarget.z - pose.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 4) {
+          glideTarget = null;
+          vx = 0;
+          vz = 0;
+        } else {
+          // Smooth ease-out glide speed proportional to remaining distance
+          const glideSpeed = Math.min(Math.max(dist * 4.2, 65), 340);
+          vx = (dx / dist) * glideSpeed;
+          vz = (dz / dist) * glideSpeed;
+        }
+      } else {
+        // Gentle inertial deceleration when keys released
+        const damp = Math.exp(-11 * dt);
+        vx *= damp;
+        vz *= damp;
+        if (Math.hypot(vx, vz) < 1.5) {
+          vx = 0;
+          vz = 0;
+        }
+      }
+
+      if (Math.hypot(vx, vz) > 0.5) {
+        const prevX = pose.x;
+        const prevZ = pose.z;
+        space.move(pose, vx * dt, vz * dt);
+        // Cancel glide cleanly if blocked by wall/furniture along the path
+        if (glideTarget && Math.hypot(pose.x - prevX, pose.z - prevZ) < 0.15) {
+          glideTarget = null;
+          vx = 0;
+          vz = 0;
+        }
+        changed = true;
+      }
+
+      if (changed) applyPoseToCamera();
+    };
+
     canvas.tabIndex = 0;
     canvas.style.cursor = 'grab';
-    canvas.focus({preventScroll:true});
-    canvas.addEventListener('pointerdown',down);
-    canvas.addEventListener('pointermove',look);
-    canvas.addEventListener('lostpointercapture',up);
-    window.addEventListener('keydown',keyDown);
-    window.addEventListener('keyup',keyUp);
-    window.addEventListener('blur',reset);
+    canvas.focus({ preventScroll: true });
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', movePointer);
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('pointerleave', leaveCanvas);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', reset);
     frame = requestAnimationFrame(tick);
+
     return () => {
       cancelAnimationFrame(frame);
       reset();
+      scene.remove(reticle);
+      ringGeo.dispose();
+      ringMat.dispose();
+      reticleRef.current = null;
+      camera.fov = prevCameraFov;
+      camera.updateProjectionMatrix();
       canvas.style.cursor = '';
-      canvas.removeEventListener('pointerdown',down);
-      canvas.removeEventListener('pointermove',look);
-      canvas.removeEventListener('lostpointercapture',up);
-      window.removeEventListener('keydown',keyDown);
-      window.removeEventListener('keyup',keyUp);
-      window.removeEventListener('blur',reset);
+      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointermove', movePointer);
+      canvas.removeEventListener('pointerup', up);
+      canvas.removeEventListener('pointercancel', up);
+      canvas.removeEventListener('pointerleave', leaveCanvas);
+      canvas.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', reset);
     };
-  }, [rig, pieces, b, heightCm, exit,outline]);
+  }, [rig, pieces, b, heightCm, exit, outline]);
 
   useEffect(() => {
     if (!capture || busy) return;
-    const close = (e:KeyboardEvent) => {
+    const close = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { paused.current = false; setCapture(''); }
     };
-    window.addEventListener('keydown',close);
-    return () => window.removeEventListener('keydown',close);
-  }, [capture,busy]);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [capture, busy]);
 
   const snapshot = () => {
     const active = rig.current;
     if (!active) return;
     paused.current = true;
     keys.current.clear();
+
+    // Hide floor hover reticle so screenshots and depth maps stay 100% clean
+    const reticle = reticleRef.current;
+    const prevReticleVisible = reticle?.visible ?? false;
+    if (reticle) reticle.visible = false;
+
     active.renderer.render(active.scene, active.camera);
-    setCapture(active.renderer.domElement.toDataURL('image/jpeg',0.93));
+    setCapture(active.renderer.domElement.toDataURL('image/jpeg', 0.93));
 
     // Render an offscreen grayscale Depth Map (ControlNet Depth / ComfyUI compatible: near=bright, far=dark)
     const prevOverride = active.scene.overrideMaterial;
@@ -210,13 +505,14 @@ export function Walkthrough({
       active.camera.far = prevFar;
       active.camera.updateProjectionMatrix();
       depthMat.dispose();
+      if (reticle) reticle.visible = prevReticleVisible;
       active.renderer.render(active.scene, active.camera);
     }
 
     if (poseRef.current) {
       const poseData = buildNeuralCameraPose({
         xCm: poseRef.current.x,
-        yCm: Math.min(155, heightCm - 10),
+        yCm: targetEyeCm,
         zCm: poseRef.current.z,
         yawRad: poseRef.current.yaw,
         pitchRad: poseRef.current.pitch,
@@ -259,51 +555,180 @@ export function Walkthrough({
       });
       setResult(rendered);
       setShowOriginal(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '圖片生成失敗');
+    } finally {
+      setBusy(false);
     }
-    catch (e) { setError(e instanceof Error ? e.message : '圖片生成失敗'); }
-    finally { setBusy(false); }
   };
 
-  const button = 'rounded-xl border border-white/20 bg-neutral-950/90 px-3 py-2 text-xs font-bold text-white shadow-lg hover:bg-neutral-800';
+  const button = 'rounded-xl border border-white/15 bg-neutral-950/85 px-3 py-2 text-xs font-bold text-white shadow-lg backdrop-blur-md transition-colors hover:bg-neutral-800';
+  const cycleSpeed = () => {
+    setSpeedLevel((prev) => (prev === 'slow' ? 'normal' : prev === 'normal' ? 'fast' : 'slow'));
+  };
+
   return <div className="pointer-events-none absolute inset-0 text-white">
-    <div className="pointer-events-auto absolute left-3 top-3 rounded-xl bg-neutral-950/90 p-2 shadow-xl">
-      <svg className="block w-28 cursor-crosshair rounded bg-stone-200 sm:w-40" style={{height:Math.max(65,Math.min(136,160*depth/width))}}
-        aria-label="點選小地圖移動" viewBox={[b.minX,b.minY,width,depth].join(' ')}
-        onClick={e => {
-          const matrix = e.currentTarget.getScreenCTM();
-          if (!matrix) return;
-          const point = new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
-          jump.current(point.x,point.y);
-        }}>
-        {outline.length>0 && <>
-          <rect x={b.minX} y={b.minY} width={width} height={depth} fill="#57534e"/>
-          <polygon points={outline.map(p=>p.x+','+p.y).join(' ')} fill="#e7e5e4"/>
-        </>}
-        {boxes.map((r,i)=><rect key={i} x={r.minX} y={r.minY} width={r.maxX-r.minX} height={r.maxY-r.minY} fill="#a39b91"/>)}
-        {pieces.map((p,i)=>p.opening?.type === 'door' ? null :
-          <rect key={i} x={-p.length/2} y={-p.thickness/2} width={p.length} height={p.thickness}
-            transform={`translate(${p.x} ${p.z}) rotate(${-p.angle*180/Math.PI})`} fill={p.opening?'#0284c7':'#292524'}/>)}
-        <g ref={marker}><g transform={'scale('+Math.max(width,depth)/155+')'}>
-          <path d="M0 -12 L7 5 L0 2 L-7 5 Z" fill="#4f46e5" stroke="white" strokeWidth="1.5"/>
-        </g></g>
-      </svg>
-      <p className="pt-1 text-center text-[11px]">點地圖換位置</p>
+    {/* Top-Left: Collapsible Minimap */}
+    <div className="pointer-events-auto absolute left-3 top-3 flex flex-col items-start gap-1.5">
+      {showMinimap ? (
+        <div className="rounded-2xl border border-white/10 bg-neutral-950/85 p-2 shadow-2xl backdrop-blur-md">
+          <svg
+            className="block w-28 cursor-crosshair rounded-lg bg-stone-200 sm:w-36"
+            style={{ height: Math.max(64, Math.min(132, 144 * depth / width)) }}
+            aria-label="點選小地圖滑動移動"
+            viewBox={[b.minX, b.minY, width, depth].join(' ')}
+            onClick={e => {
+              const matrix = e.currentTarget.getScreenCTM();
+              if (!matrix) return;
+              const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+              glideTo.current(point.x, point.y);
+            }}
+          >
+            {outline.length > 0 && <>
+              <rect x={b.minX} y={b.minY} width={width} height={depth} fill="#57534e" />
+              <polygon points={outline.map(p => p.x + ',' + p.y).join(' ')} fill="#e7e5e4" />
+            </>}
+            {boxes.map((r, i) => <rect key={i} x={r.minX} y={r.minY} width={r.maxX - r.minX} height={r.maxY - r.minY} fill="#a39b91" />)}
+            {pieces.map((p, i) => p.opening?.type === 'door' ? null :
+              <rect
+                key={i}
+                x={-p.length / 2}
+                y={-p.thickness / 2}
+                width={p.length}
+                height={p.thickness}
+                transform={`translate(${p.x} ${p.z}) rotate(${-p.angle * 180 / Math.PI})`}
+                fill={p.opening ? '#0284c7' : '#292524'}
+              />)}
+            <g ref={marker}>
+              <g transform={'scale(' + Math.max(width, depth) / 155 + ')'}>
+                <path d="M0 -12 L7 5 L0 2 L-7 5 Z" fill="#4f46e5" stroke="white" strokeWidth="1.5" />
+              </g>
+            </g>
+          </svg>
+          <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] text-neutral-400">
+            <span>點地圖或地板移動</span>
+            <button
+              type="button"
+              onClick={() => setShowMinimap(false)}
+              className="text-neutral-500 hover:text-white"
+              title="收合小地圖"
+            >
+              收合
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className={button} onClick={() => setShowMinimap(true)}>
+          <MapIcon className="mr-1.5 inline" size={14} />小地圖
+        </button>
+      )}
     </div>
-    <div className="pointer-events-auto absolute right-3 top-3 flex flex-col gap-2">
-      <button className={button} disabled={Boolean(capture)} onClick={exit}><LogOut className="mr-1 inline" size={15}/>退出漫遊</button>
-      <button className={button} disabled={Boolean(capture)} onClick={snapshot}><Camera className="mr-1 inline" size={15}/>拍下視角</button>
+
+    {/* Top-Right: Calm 2-button pair */}
+    <div className="pointer-events-auto absolute right-3 top-3 flex items-center gap-2">
+      <button
+        type="button"
+        className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-950/50 transition-colors hover:bg-indigo-500 disabled:opacity-50"
+        disabled={Boolean(capture)}
+        onClick={snapshot}
+      >
+        <Camera className="mr-1.5 inline" size={14} />拍下視角
+      </button>
+      <button type="button" className={button} disabled={Boolean(capture)} onClick={exit}>
+        <LogOut className="mr-1 inline" size={14} />退出
+      </button>
     </div>
-    <div className="pointer-events-auto absolute bottom-3 left-3 grid touch-none select-none grid-cols-3 gap-1">
-      {([['KeyW','向前',ArrowUp],['KeyA','向左',ArrowLeft],['KeyS','向後',ArrowDown],['KeyD','向右',ArrowRight]] as const)
-        .map(([code,label,Icon],i)=><button key={code} aria-label={label} className={button+(i===0?' col-start-2':i===1?' col-start-1':'')}
-          onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId); keys.current.add(code);}}
-          onLostPointerCapture={()=>keys.current.delete(code)}
-          onContextMenu={e=>e.preventDefault()}><Icon size={18}/></button>)}
+
+    {/* Touch / Mobile D-Pad only on small screens */}
+    <div className="pointer-events-auto absolute bottom-20 left-3 grid touch-none select-none grid-cols-3 gap-1 sm:hidden">
+      {([['KeyW', '向前', ArrowUp], ['KeyA', '向左', ArrowLeft], ['KeyS', '向後', ArrowDown], ['KeyD', '向右', ArrowRight]] as const)
+        .map(([code, label, Icon], i) => (
+          <button
+            key={code}
+            aria-label={label}
+            className={button + (i === 0 ? ' col-start-2' : i === 1 ? ' col-start-1' : '')}
+            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); keys.current.add(code); }}
+            onLostPointerCapture={() => keys.current.delete(code)}
+            onContextMenu={e => e.preventDefault()}
+          >
+            <Icon size={16} />
+          </button>
+        ))}
     </div>
-    <div className="absolute bottom-3 right-3 max-w-[48%] rounded-xl bg-neutral-950/85 px-3 py-2 text-xs leading-relaxed">
-      {hint || '拖曳環顧 · WASD 或方向鍵移動'}
-      <p className="text-neutral-300">{layout.scale.confidence==='estimated'?'估算比例':'已校正'} · 視高 {Math.min(155,heightCm-10)} cm · {LIGHTING_PRESETS[lightingPreset].label}</p>
+
+    {/* Subtle warning toast if blocked */}
+    {hint && (
+      <div className="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/30 bg-neutral-950/90 px-3.5 py-1.5 text-xs text-amber-200 shadow-xl backdrop-blur-md">
+        {hint}
+      </div>
+    )}
+
+    {/* Bottom-Center: Matterport-style Camera & Walk Dock */}
+    <div className="pointer-events-auto absolute bottom-4 left-1/2 flex max-w-[96%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-neutral-950/88 px-2.5 py-1.5 text-xs shadow-2xl backdrop-blur-xl">
+      {/* Lens Zoom (Focal Length) */}
+      <div className="flex items-center gap-1" role="group" aria-label="鏡頭縮放">
+        <button
+          type="button"
+          onClick={() => adjustFov(8)}
+          disabled={fovDeg >= MAX_FOV}
+          className="rounded-lg p-1.5 text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-30"
+          title="拉遠廣角（滾輪向下 / -）"
+        >
+          <Minus size={13} />
+        </button>
+        <button
+          type="button"
+          onClick={() => setFovDeg(DEFAULT_FOV)}
+          className="min-w-[60px] rounded-lg px-2 py-1 text-center font-bold tabular-nums text-white hover:bg-neutral-800"
+          title="點擊重設為自然人眼鏡頭（亦可用滑鼠滾輪縮放）"
+        >
+          {fovToFocalMm(fovDeg)}mm
+        </button>
+        <button
+          type="button"
+          onClick={() => adjustFov(-8)}
+          disabled={fovDeg <= MIN_FOV}
+          className="rounded-lg p-1.5 text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-30"
+          title="拉近特寫（滾輪向上 / +）"
+        >
+          <Plus size={13} />
+        </button>
+      </div>
+
+      <div className="h-4 w-px bg-neutral-800" />
+
+      {/* Eye Height (Standing vs Seated) */}
+      <button
+        type="button"
+        onClick={() => setSeated((s) => !s)}
+        className={`flex items-center gap-1 rounded-xl px-2.5 py-1 font-bold transition-colors ${
+          seated ? 'bg-indigo-500/20 text-indigo-200' : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
+        }`}
+        title="切換站姿與坐姿視角高度"
+      >
+        <User size={12} />
+        <span>{seated ? `坐姿 ${targetEyeCm}cm` : `站姿 ${targetEyeCm}cm`}</span>
+      </button>
+
+      <div className="h-4 w-px bg-neutral-800" />
+
+      {/* Walk Speed */}
+      <button
+        type="button"
+        onClick={cycleSpeed}
+        className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-bold text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white"
+        title="切換移動步速（按住 Shift 可加速）"
+      >
+        <Footprints size={12} />
+        <span>{WALK_SPEED_CM_S[speedLevel].label}</span>
+      </button>
+
+      <span className="hidden border-l border-neutral-800 pl-2 text-[11px] text-neutral-500 md:inline">
+        點地板滑移 · 拖曳環顧 · 滾輪縮放 · WASD
+      </span>
     </div>
+
+    {/* Snapshot & AI Render Dialog */}
     {capture && <div role="dialog" aria-label="室內視角" className="pointer-events-auto absolute inset-0 overflow-auto bg-neutral-950/95 p-4" onClick={() => setExportMenuOpen(false)}>
       <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 text-xs" onClick={e => e.stopPropagation()}>
         <div className="relative">
@@ -321,7 +746,7 @@ export function Walkthrough({
         <p className="text-center text-neutral-300">
           {result
             ? 'AI 示意圖可能微調細節，結構尺寸請以 3D 配置為準。'
-            : `本機 3D 截圖（${LIGHTING_PRESETS[lightingPreset].label}）。點擊「AI 寫實化」會傳送此視角給 Google 生成真實質感圖。`}
+            : `本機 3D 截圖（${LIGHTING_PRESETS[lightingPreset].label} · ${fovToFocalMm(fovDeg)}mm）。點擊「AI 寫實化」會傳送此視角給 Google 生成真實質感圖。`}
         </p>
         {!result && realScenes.length > 0 && (
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/80 px-3 py-2 text-neutral-200">
@@ -349,16 +774,16 @@ export function Walkthrough({
                   }}
                   className="rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-60"
                 >
-                  <Save className="mr-1 inline" size={14}/>{savedToGallery ? '已存至設計版本' : '存為設計版本'}
+                  <Save className="mr-1 inline" size={14} />{savedToGallery ? '已存至設計版本' : '存為設計版本'}
                 </button>
               )}
               <button type="button" className={button} onClick={() => setShowOriginal(prev => !prev)}>
-                <Columns2 className="mr-1 inline" size={14}/>{showOriginal ? '看 AI 寫實圖' : '對照 3D 原圖'}
+                <Columns2 className="mr-1 inline" size={14} />{showOriginal ? '看 AI 寫實圖' : '對照 3D 原圖'}
               </button>
-              <a className={button} href={result} download="roomwise-ai.png"><Download className="mr-1 inline" size={14}/>下載 AI 圖</a>
+              <a className={button} href={result} download="roomwise-ai.png"><Download className="mr-1 inline" size={14} />下載 AI 圖</a>
             </>
           ) : (
-            <button className="rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white shadow-lg hover:bg-indigo-500 disabled:opacity-50" disabled={busy||!hasAI()} onClick={generate}>
+            <button className="rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white shadow-lg hover:bg-indigo-500 disabled:opacity-50" disabled={busy || !hasAI()} onClick={generate}>
               {busy ? '生成中…' : 'AI 寫實化'}
             </button>
           )}
@@ -369,7 +794,7 @@ export function Walkthrough({
               onClick={() => setExportMenuOpen((open) => !open)}
               aria-expanded={exportMenuOpen}
             >
-              <Download className="mr-1 inline" size={14}/>
+              <Download className="mr-1 inline" size={14} />
               匯出素材
               <ChevronDown className="ml-1 inline" size={13} />
             </button>
@@ -420,7 +845,7 @@ export function Walkthrough({
               </div>
             )}
           </div>
-          <button className={button} disabled={busy} onClick={()=>{paused.current=false; setCapture(''); setExportMenuOpen(false);}}>返回漫遊</button>
+          <button className={button} disabled={busy} onClick={() => { paused.current = false; setCapture(''); setExportMenuOpen(false); }}>返回漫遊</button>
         </div>
       </div>
     </div>}

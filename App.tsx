@@ -10,7 +10,7 @@ import {
 } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush } from 'lucide-react';
+import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
@@ -68,60 +68,60 @@ class ThreeViewerErrorBoundary extends React.Component<
 
 const REFINE_PRESETS_BY_ROOM: Record<string, { label: string; prompt: string }[]> = {
   [RoomType.LIVING_ROOM]: [
-    { label: "🛋️ 頂級皮革沙發", prompt: "將主沙發更換為溫潤色澤的頂級棕色皮革沙發，增添空間沉穩感與奢華質感" },
-    { label: "🪵 北歐拼木地板", prompt: "將地板全數鋪設為溫暖質樸的北歐橡木人字拼木地板，提升自然層次" },
-    { label: "💡 溫馨落日氣氛燈", prompt: "在角落或天花板邊緣導入柔和的暖黃色落日落地燈與隱藏式線性光源" },
-    { label: "🪴 琴葉榕室內綠植", prompt: "在房間光照良好的角落佈置高大的琴葉榕盆栽與部分蔓綠絨垂吊綠植，營造生命氣息" },
-    { label: "🎨 現代幾何抽象畫", prompt: "在主牆面懸掛一幅以黑、白、金為主軸的現代極簡手繪幾何抽象藝術畫作" },
-    { label: "🧱 清水混凝土背景", prompt: "將電視迎光面的背牆材質改為乾淨、優雅的清水混凝土模板牆，呈現侘寂風格" },
+    { label: "換棕色皮革沙發", prompt: "將主沙發更換為溫潤色澤的頂級棕色皮革沙發，增添空間沉穩感與奢華質感" },
+    { label: "改人字拼木地板", prompt: "將地板全數鋪設為溫暖質樸的北歐橡木人字拼木地板，提升自然層次" },
+    { label: "加柔和暖光氣氛", prompt: "在角落或天花板邊緣導入柔和的暖黃色落日落地燈與隱藏式線性光源" },
+    { label: "增角落綠植", prompt: "在房間光照良好的角落佈置高大的琴葉榕盆栽與部分蔓綠絨垂吊綠植，營造生命氣息" },
+    { label: "牆面掛極簡畫作", prompt: "在主牆面懸掛一幅以黑、白、金為主軸的現代極簡手繪幾何抽象藝術畫作" },
+    { label: "電視牆改清水模", prompt: "將電視迎光面的背牆材質改為乾淨、優雅的清水混凝土模板牆，呈現侘寂風格" },
   ],
   [RoomType.BEDROOM]: [
-    { label: "🛏️ 亞麻質感床頭板", prompt: "將床頭板更換為柔軟圓弧形的亞麻布包覆床頭板，增添臥室溫柔層次" },
-    { label: "🪟 雪紡飄逸窗簾", prompt: "將窗簾更換為半透明白色雪紡飄逸窗簾，讓晨光柔和灑入空間" },
-    { label: "🕯️ 北歐原木床邊燈", prompt: "在床的兩側各擺放一盞線條簡約的北歐原木床頭燈，增添暖意" },
-    { label: "🎀 奶油色系寢具", prompt: "將床組更換為奶油白亞麻質感被套與抱枕組合，提升整體清新質感" },
-    { label: "🖼️ 療癒系水彩掛畫", prompt: "在床頭牆面掛上一組粉彩水彩風格的植物或山水插畫，增添臥室療癒感" },
-    { label: "🪴 空氣鳳梨擺設", prompt: "在窗台或床頭櫃上佈置幾株無土小型植物與苔球，自然清新" },
+    { label: "亞麻圓弧床頭板", prompt: "將床頭板更換為柔軟圓弧形的亞麻布包覆床頭板，增添臥室溫柔層次" },
+    { label: "半透明白色紗簾", prompt: "將窗簾更換為半透明白色雪紡飄逸窗簾，讓晨光柔和灑入空間" },
+    { label: "北歐原木床邊燈", prompt: "在床的兩側各擺放一盞線條簡約的北歐原木床頭燈，增添暖意" },
+    { label: "奶油色亞麻寢具", prompt: "將床組更換為奶油白亞麻質感被套與抱枕組合，提升整體清新質感" },
+    { label: "床頭水彩掛畫", prompt: "在床頭牆面掛上一組粉彩水彩風格的植物或山水插畫，增添臥室療癒感" },
+    { label: "窗台植栽點綴", prompt: "在窗台或床頭櫃上佈置幾株無土小型植物與苔球，自然清新" },
   ],
   [RoomType.KITCHEN]: [
-    { label: "🏺 義式花磚牆面", prompt: "將廚房料理台上方牆面貼上鮮豔對比的義式手繪幾何花磚，提升視覺焦點" },
-    { label: "🔆 黃銅吊掛燈具", prompt: "在廚房中島或料理台上方加入一排復古黃銅吊燈，增添輕奢氛圍" },
-    { label: "🪨 深色石材檯面", prompt: "將廚房檯面更換為沉穩低調的深灰色石英石或大理石材，提升高級質感" },
-    { label: "🔩 黑色霧面五金", prompt: "將所有把手、水龍頭更換為統一的黑色霧面金屬五金，現代感倍增" },
-    { label: "🗃️ 玻璃門吊櫃", prompt: "將部分上吊櫃門更換為透明玻璃門，展示精美器皿並讓空間更通透" },
-    { label: "🌿 香草植物小花園", prompt: "在窗台旁設置羅勒、迷迭香等香草植物小盆栽牆，實用且充滿生活感" },
+    { label: "幾何花磚防濺牆", prompt: "將廚房料理台上方牆面貼上鮮豔對比的義式手繪幾何花磚，提升視覺焦點" },
+    { label: "中島黃銅吊燈", prompt: "在廚房中島或料理台上方加入一排復古黃銅吊燈，增添輕奢氛圍" },
+    { label: "深灰石英石檯面", prompt: "將廚房檯面更換為沉穩低調的深灰色石英石或大理石材，提升高級質感" },
+    { label: "霧面黑色五金", prompt: "將所有把手、水龍頭更換為統一的黑色霧面金屬五金，現代感倍增" },
+    { label: "玻璃門吊櫃", prompt: "將部分上吊櫃門更換為透明玻璃門，展示精美器皿並讓空間更通透" },
+    { label: "窗台香草盆栽", prompt: "在窗台旁設置羅勒、迷迭香等香草植物小盆栽牆，實用且充滿生活感" },
   ],
   [RoomType.BATHROOM]: [
-    { label: "🛁 獨立式浴缸", prompt: "在浴室角落或窗邊加入一個白色橢圓形獨立浴缸，提升奢華感" },
-    { label: "🪨 天然石材牆面", prompt: "將淋浴區牆面更換為米白色天然大理石磚，呈現高端 spa 質感" },
-    { label: "🔆 鏡前暖白燈帶", prompt: "在洗手台鏡子四周加入柔和的暖白色 LED 燈帶，提供均勻美妝照明" },
-    { label: "🧴 黃銅水龍頭升級", prompt: "將所有水龍頭更換為優雅復古的拉絲黃銅款式，提升整體精緻度" },
-    { label: "🌱 浴室綠植佈置", prompt: "在浴室窗邊擺放喜濕的蕨類植物與白鶴芋盆栽，增添自然氣息" },
-    { label: "🪥 木質置物架", prompt: "加入一組竹製或橡木製的壁掛置物架，收納毛巾與保養品兼具美觀" },
+    { label: "獨立式橢圓浴缸", prompt: "在浴室角落或窗邊加入一個白色橢圓形獨立浴缸，提升奢華感" },
+    { label: "米白大理石牆面", prompt: "將淋浴區牆面更換為米白色天然大理石磚，呈現高端 spa 質感" },
+    { label: "鏡前暖白燈帶", prompt: "在洗手台鏡子四周加入柔和的暖白色 LED 燈帶，提供均勻美妝照明" },
+    { label: "拉絲黃銅五金", prompt: "將所有水龍頭更換為優雅復古的拉絲黃銅款式，提升整體精緻度" },
+    { label: "耐濕蕨類綠植", prompt: "在浴室窗邊擺放喜濕的蕨類植物與白鶴芋盆栽，增添自然氣息" },
+    { label: "橡木壁掛置物架", prompt: "加入一組竹製或橡木製的壁掛置物架，收納毛巾與保養品兼具美觀" },
   ],
   [RoomType.DINING_ROOM]: [
-    { label: "🪑 天鵝絨坐墊餐椅", prompt: "將餐椅更換為北歐風格原木椅腳搭配天鵝絨坐墊，色彩可跳色對比" },
-    { label: "🕯️ 幾何感吊燈", prompt: "在餐桌正上方加入一盞造型獨特的幾何鐵件吊燈，成為視覺焦點" },
-    { label: "🌺 鮮花中心擺設", prompt: "在餐桌中央置入一個插著新鮮花卉的極簡花器作為餐桌中心擺件" },
-    { label: "🪞 大型裝飾掛鏡", prompt: "在餐廳側牆加入一面大型圓形或方形裝飾鏡，視覺放大空間感" },
-    { label: "🍷 酒架展示牆", prompt: "在餐廳背牆設計一組木質開放式酒瓶展示架，兼具展示與收納功能" },
-    { label: "🎨 大型主題壁畫", prompt: "在主要牆面貼上一幅大型風景或抽象手繪壁畫，豐富空間層次" },
+    { label: "原木絨布餐椅", prompt: "將餐椅更換為北歐風格原木椅腳搭配天鵝絨坐墊，色彩可跳色對比" },
+    { label: "餐桌幾何吊燈", prompt: "在餐桌正上方加入一盞造型獨特的幾何鐵件吊燈，成為視覺焦點" },
+    { label: "極簡花藝擺件", prompt: "在餐桌中央置入一個插著新鮮花卉的極簡花器作為餐桌中心擺件" },
+    { label: "側牆放大掛鏡", prompt: "在餐廳側牆加入一面大型圓形或方形裝飾鏡，視覺放大空間感" },
+    { label: "木質酒櫃展示牆", prompt: "在餐廳背牆設計一組木質開放式酒瓶展示架，兼具展示與收納功能" },
+    { label: "主牆藝術壁畫", prompt: "在主要牆面貼上一幅大型風景或抽象手繪壁畫，豐富空間層次" },
   ],
   [RoomType.OFFICE]: [
-    { label: "📚 頂天立地書牆", prompt: "沿辦公室主牆設計一整面頂天立地的開放式書架，展示書籍與收藏品" },
-    { label: "💡 護眼工作檯燈", prompt: "在書桌角落加入一盞可調色溫的設計感北歐風工作檯燈，兼具美感與功能" },
-    { label: "🪴 大型垂吊綠植", prompt: "在辦公區角落吊掛多盆垂吊綠植如黃金葛或鐵線蕨，增加自然活力" },
-    { label: "🎨 激勵系手寫板牆", prompt: "在工作區一面牆改為黑板漆牆，方便記錄靈感與日程" },
-    { label: "🖼️ 藝術掛畫牆", prompt: "在辦公室牆面設計一組多幅不同尺寸的藝術裝飾畫組合，提升空間品味" },
-    { label: "🪑 人體工學椅升級", prompt: "將辦公椅更換為符合人體工學設計的高背皮質辦公椅，提升舒適度" },
+    { label: "頂天立地書牆", prompt: "沿辦公室主牆設計一整面頂天立地的開放式書架，展示書籍與收藏品" },
+    { label: "北歐護眼檯燈", prompt: "在書桌角落加入一盞可調色溫的設計感北歐風工作檯燈，兼具美感與功能" },
+    { label: "角落垂吊綠植", prompt: "在辦公區角落吊掛多盆垂吊綠植如黃金葛或鐵線蕨，增加自然活力" },
+    { label: "黑板靈感牆", prompt: "在工作區一面牆改為黑板漆牆，方便記錄靈感與日程" },
+    { label: "組合藝術掛畫", prompt: "在辦公室牆面設計一組多幅不同尺寸的藝術裝飾畫組合，提升空間品味" },
+    { label: "高背人體工學椅", prompt: "將辦公椅更換為符合人體工學設計的高背皮質辦公椅，提升舒適度" },
   ],
   [RoomType.STUDIO]: [
-    { label: "🛋️ 模組化沙發床", prompt: "將主臥區沙發更換為可折疊展開的高質感模組化沙發床，兼顧睡眠與起居" },
-    { label: "📐 玻璃隔屏分區", prompt: "加入一組半透明鐵件玻璃隔屏，在不阻隔光線的前提下區分睡眠與客廳空間" },
-    { label: "🪵 懸浮牆面收納", prompt: "沿主牆設計一排懸浮式木質層板與收納格，提升垂直空間利用率" },
-    { label: "🪞 大型落地鏡", prompt: "在靠近門口的牆面加入一面全身落地鏡，視覺放大整體空間感" },
-    { label: "💡 軌道燈彈性照明", prompt: "天花板導入可旋轉調向的黑色軌道燈組，靈活照亮不同生活區域" },
-    { label: "🌿 角落植栽牆", prompt: "在窗邊或角落設計一組多層次的植栽展示架，引入自然生命感" },
+    { label: "模組化沙發床", prompt: "將主臥區沙發更換為可折疊展開的高質感模組化沙發床，兼顧睡眠與起居" },
+    { label: "鐵件玻璃隔屏", prompt: "加入一組半透明鐵件玻璃隔屏，在不阻隔光線的前提下區分睡眠與客廳空間" },
+    { label: "懸浮木質層板", prompt: "沿主牆設計一排懸浮式木質層板與收納格，提升垂直空間利用率" },
+    { label: "玄關落地全身鏡", prompt: "在靠近門口的牆面加入一面全身落地鏡，視覺放大整體空間感" },
+    { label: "黑色軌道燈照明", prompt: "天花板導入可旋轉調向的黑色軌道燈組，靈活照亮不同生活區域" },
+    { label: "窗邊植栽展示架", prompt: "在窗邊或角落設計一組多層次的植栽展示架，引入自然生命感" },
   ],
 };
 
@@ -309,6 +309,8 @@ const App: React.FC = () => {
   const [activeWorkflowStep, setActiveWorkflowStep] = useState<1 | 2 | 3 | 4>(1);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showTipsPopover, setShowTipsPopover] = useState(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [showResultDetails, setShowResultDetails] = useState(false);
   const [resultInfoTab, setResultInfoTab] = useState<'version' | 'check'>('check');
   const [appliedRefinements, setAppliedRefinements] = useState<string[]>([]);
 
@@ -1481,34 +1483,27 @@ const App: React.FC = () => {
       <aside className={`flex-shrink-0 bg-neutral-900/95 flex flex-col overflow-y-auto z-10 transition-all duration-300 ${
         isSidebarCollapsed
           ? 'w-full lg:w-0 h-0 lg:h-full opacity-0 pointer-events-none border-b-0 lg:border-r-0 overflow-hidden'
-          : 'w-full lg:w-[380px] xl:w-[400px] h-[40%] lg:h-full border-b lg:border-b-0 lg:border-r border-neutral-800 opacity-100'
+          : 'w-full lg:w-[340px] xl:w-[360px] h-[42%] lg:h-full border-b lg:border-b-0 lg:border-r border-neutral-800/80 opacity-100'
       }`}>
-	        <div className="p-6 border-b border-neutral-800 sticky top-0 bg-neutral-900/95 backdrop-blur-md z-10">
-	          <div className="flex items-center gap-3 mb-1">
+	        <div className="px-5 py-4 border-b border-neutral-800/80 sticky top-0 bg-neutral-900/95 backdrop-blur-md z-10">
+	          <div className="flex items-center justify-between gap-2">
 	            <BrandLogo className="brand-logo--sidebar" />
 	          </div>
 	          {/* Mode toggle */}
-	          <div className="flex items-center gap-1 mt-3 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
+	          <div className="flex items-center gap-1 mt-3 bg-neutral-950 p-1 rounded-xl border border-neutral-800/90">
 	            <button
 	              onClick={() => setSidebarMode('manual')}
 	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${sidebarMode === 'manual' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'}`}
 	            >
 	              <SlidersHorizontal size={12} />
-	              需求資料
+	              空間設定
 	            </button>
 	            <button
 	              onClick={() => setSidebarMode('ai')}
 	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${sidebarMode === 'ai' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'}`}
 	            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="6" width="18" height="14" rx="3"/>
-                <circle cx="8.5" cy="13" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="15.5" cy="13" r="1.5" fill="currentColor" stroke="none"/>
-                <path d="M9 17h6"/>
-                <path d="M12 6V3.5"/>
-                <circle cx="12" cy="2.5" r="1" fill="currentColor" stroke="none"/>
-              </svg>
-	              AI 協助
+              <Sparkles size={12} />
+	              AI 顧問
 	            </button>
 	          </div>
 	        </div>
@@ -1587,387 +1582,301 @@ const App: React.FC = () => {
             />
           </div>
 
-	        {/* Manual mode */}
-	        <div className={`p-6 space-y-6 pb-8 flex-1 ${sidebarMode === 'manual' ? '' : 'hidden'}`}>
+	        {/* Manual mode — calm, clean, progressive disclosure */}
+	        <div className={`px-5 py-5 space-y-5 flex-1 flex flex-col ${sidebarMode === 'manual' ? '' : 'hidden'}`}>
 
-          {/* Section 0: Import Existing */}
-          <div className="space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500 flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-              已有圖片可直接開始
-            </h2>
+	          {/* Step 1: Space Assets */}
+	          <div className="space-y-3">
+	            <div className="flex items-center justify-between">
+	              <h2 className="text-[11px] font-bold tracking-wider text-neutral-400">空間素材</h2>
+	              <label className="cursor-pointer text-[11px] text-neutral-500 transition-colors hover:text-white">
+	                匯入既有設計圖
+	                <input
+	                  type="file"
+	                  accept="image/png, image/jpeg, image/webp"
+	                  className="hidden"
+	                  onChange={(e) => {
+	                    const picked = e.target.files?.[0] ?? null;
+	                    if (picked) handleImportDesign(picked);
+	                    e.target.value = '';
+	                  }}
+	                />
+	              </label>
+	            </div>
+
 	            <ImageUpload
-	              label="匯入設計圖"
-	              description="有舊圖或參考圖時使用"
-                  compact
-	              file={null} // Keep null so it acts as a permanent upload button
-              onFileChange={handleImportDesign}
-            />
-          </div>
-
-          <div className="h-px bg-neutral-800" />
-
-	          {/* Section 1: Inputs */}
-	          <div className="space-y-4">
-	            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500 flex items-center gap-2">
-	              <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
-	              1. 上傳現況
-	            </h2>
-	            <ImageUpload
-	              label="平面圖或格局圖"
-	              description="有尺寸最好，沒有也可以先上傳"
+	              label="平面圖"
+	              description="選填"
 	              file={config.floorPlan}
 	              onFileChange={handleFloorPlanFileChange}
 	            />
+
 	            {config.floorPlan && (
-                <button onClick={openFloorPlanModel} className="w-full rounded-lg bg-white py-2 text-xs font-bold text-black hover:bg-neutral-200">
-                  {floorPlanLayout ? '開啟平面圖 3D 模型' : '從平面圖直接建立 3D 草稿'}
-                </button>
-              )}
-              <ImageUpload
+	              <button
+	                onClick={openFloorPlanModel}
+	                className="w-full rounded-xl border border-neutral-700 bg-neutral-800/80 py-2 text-xs font-bold text-white transition-colors hover:border-neutral-500 hover:bg-neutral-800"
+	              >
+	                {floorPlanLayout ? '開啟 3D 空間配置' : '從平面圖建立 3D 模型'}
+	              </button>
+	            )}
+
+	            <ImageUpload
 	              label="現場照片"
-	              description="建議拍門口、窗邊、主要牆面，最多 3 張"
-              multiple={true}
-              maxFiles={3}
-              files={config.realScenes}
-              onFilesChange={(files) => setConfig(prev => ({ ...prev, realScenes: files }))}
-            />
+	              description="選填 · 最多 3 張"
+	              compact={config.realScenes.length === 0}
+	              multiple={true}
+	              maxFiles={3}
+	              files={config.realScenes}
+	              onFilesChange={(files) => setConfig(prev => ({ ...prev, realScenes: files }))}
+	            />
 	          </div>
 
-          <div className="h-px bg-neutral-800" />
+	          <div className="h-px bg-neutral-800/70" />
 
-	          {/* Section 2: Config */}
-	          <div className="space-y-5">
-	            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500 flex items-center gap-2">
-	              <span className="w-1.5 h-1.5 rounded-full bg-neutral-400"></span>
-	              2. 選擇想看的方案方向
-	            </h2>
+	          {/* Step 2: Style & Needs */}
+	          <div className="space-y-3.5">
+	            <h2 className="text-[11px] font-bold tracking-wider text-neutral-400">風格與需求</h2>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-	                <label className="text-xs font-medium text-neutral-400">想先看哪個空間</label>
-                <select
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-2 focus:ring-white/20 focus:border-white/50 outline-none transition-all"
-                  value={config.roomType}
-                  onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
-                >
-                  {ROOM_TYPES.map(t => <option key={t} value={t}>{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
-                </select>
-              </div>
+	            <div className="grid grid-cols-2 gap-2.5">
+	              <div className="space-y-1">
+	                <label className="text-[11px] text-neutral-400">空間</label>
+	                <select
+	                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-2 text-xs font-medium text-white focus:border-neutral-500 outline-none transition-colors"
+	                  value={config.roomType}
+	                  onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
+	                >
+	                  {ROOM_TYPES.map(t => <option key={t} value={t}>{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
+	                </select>
+	              </div>
 
-              <div className="space-y-1.5">
-	                <label className="text-xs font-medium text-neutral-400">喜歡的風格</label>
-                <select
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-2 focus:ring-white/20 focus:border-white/50 outline-none transition-all"
-                  value={config.style}
-                  onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
-                >
-                  {DESIGN_STYLES.map(s => <option key={s} value={s}>{DESIGN_STYLE_LABELS[s as DesignStyle] || s}</option>)}
-                </select>
-              </div>
-            </div>
+	              <div className="space-y-1">
+	                <label className="text-[11px] text-neutral-400">風格</label>
+	                <select
+	                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-2 text-xs font-medium text-white focus:border-neutral-500 outline-none transition-colors"
+	                  value={config.style}
+	                  onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
+	                >
+	                  {DESIGN_STYLES.map(s => <option key={s} value={s}>{DESIGN_STYLE_LABELS[s as DesignStyle] || s}</option>)}
+	                </select>
+	              </div>
+	            </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-neutral-400">設計需求</label>
-              </div>
-              <textarea
-                className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-2 focus:ring-white/20 focus:border-white/50 outline-none min-h-[100px] resize-y placeholder:text-neutral-600 transition-all"
-                placeholder="補充需求，例如：明亮、收納多、不要深色、預算有限..."
-                value={config.prompt}
-                onChange={(e) => setConfig(prev => ({ ...prev, prompt: e.target.value }))}
-              />
-            </div>
-          </div>
+	            <textarea
+	              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2.5 text-xs text-white focus:border-neutral-500 outline-none min-h-[76px] resize-y placeholder:text-neutral-600 transition-colors leading-relaxed"
+	              placeholder="補充想法（選填），例如：明亮、淺木色、收納充足…"
+	              value={config.prompt}
+	              onChange={(e) => setConfig(prev => ({ ...prev, prompt: e.target.value }))}
+	            />
 
-	          {/* Optional room dimensions */}
-	          <div className="space-y-1.5">
-	            <label className="text-xs font-medium text-neutral-400">補充尺寸 <span className="text-neutral-600 font-normal">(選填・公分)</span></label>
-            <div className="grid grid-cols-3 gap-2">
-              {(['length', 'width', 'height'] as const).map((dim, i) => (
-                <div key={dim} className="space-y-0.5">
-                  <span className="text-[9px] text-neutral-600">{['長', '寬', '天花高'][i]}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="10"
-                    placeholder={['500', '400', '280'][i]}
-                    value={roomDimensions[dim]}
-                    onChange={e => setRoomDimensions(prev => ({ ...prev, [dim]: e.target.value }))}
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-2 py-1.5 text-xs text-white placeholder:text-neutral-600 focus:ring-1 focus:ring-white/20 outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
+	            {/* Collapsible Advanced: Dimensions + Lighting */}
+	            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/60">
+	              <button
+	                type="button"
+	                onClick={() => setShowAdvancedOptions(v => !v)}
+	                aria-expanded={showAdvancedOptions}
+	                className="flex w-full items-center justify-between px-3 py-2 text-[11px] text-neutral-400 transition-colors hover:text-white"
+	              >
+	                <span className="truncate">
+	                  尺寸與光線 ·{' '}
+	                  <span className="text-neutral-300">
+	                    {roomDimensions.length && roomDimensions.width
+	                      ? `${roomDimensions.length}×${roomDimensions.width}cm`
+	                      : '自動'}
+	                    {' · '}
+	                    {LIGHTING_OPTIONS.find(o => o.key === lightingTime)?.label}
+	                  </span>
+	                </span>
+	                <ChevronDown size={13} className={`flex-shrink-0 transition-transform ${showAdvancedOptions ? 'rotate-180' : ''}`} />
+	              </button>
 
-	          {/* Lighting time-of-day selector */}
-	          <div className="space-y-2">
-	            <label className="text-xs font-medium text-neutral-400">希望呈現的光線</label>
-            <div className="flex gap-1.5">
-              {LIGHTING_OPTIONS.map(o => (
-                <button
-                  key={o.key}
-                  onClick={() => setLightingTime(o.key)}
-                  className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold border transition-all ${
-                    lightingTime === o.key
-                      ? 'bg-white text-black border-white'
-                      : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:text-white hover:border-neutral-500'
-                  }`}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
-          </div>
+	              {showAdvancedOptions && (
+	                <div className="space-y-3 border-t border-neutral-800/80 px-3 py-3">
+	                  <div className="space-y-1">
+	                    <label className="text-[11px] text-neutral-400">空間尺寸（選填・cm）</label>
+	                    <div className="grid grid-cols-3 gap-2">
+	                      {(['length', 'width', 'height'] as const).map((dim, i) => (
+	                        <div key={dim} className="space-y-0.5">
+	                          <span className="text-[10px] text-neutral-500">{['長', '寬', '高'][i]}</span>
+	                          <input
+	                            type="number"
+	                            min="0"
+	                            step="10"
+	                            placeholder={['500', '400', '280'][i]}
+	                            value={roomDimensions[dim]}
+	                            onChange={e => setRoomDimensions(prev => ({ ...prev, [dim]: e.target.value }))}
+	                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder:text-neutral-600 focus:border-neutral-500 outline-none"
+	                          />
+	                        </div>
+	                      ))}
+	                    </div>
+	                  </div>
 
-	          {/* Action Section - Inline & Focused (No longer a full width footer) */}
-	          <div className="sticky bottom-0 z-20 -mx-2 mt-6 border-t border-neutral-800/80 bg-neutral-900/95 px-2 pb-2 pt-4 backdrop-blur-md flex flex-col items-center justify-center">
+	                  <div className="space-y-1.5">
+	                    <label className="text-[11px] text-neutral-400">光線時段</label>
+	                    <div className="grid grid-cols-3 gap-1.5">
+	                      {LIGHTING_OPTIONS.map(o => (
+	                        <button
+	                          key={o.key}
+	                          type="button"
+	                          onClick={() => setLightingTime(o.key)}
+	                          className={`py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+	                            lightingTime === o.key
+	                              ? 'bg-white text-black'
+	                              : 'bg-neutral-900 text-neutral-400 hover:text-white'
+	                          }`}
+	                        >
+	                          {o.label}
+	                        </button>
+	                      ))}
+	                    </div>
+	                  </div>
+	                </div>
+	              )}
+	            </div>
+	          </div>
+
+	          {/* Primary CTA */}
+	          <div className="sticky bottom-0 z-20 mt-auto -mx-5 border-t border-neutral-800/80 bg-neutral-900/95 px-5 pb-4 pt-3.5 backdrop-blur-md">
 	            {error && (
-	              <div className="w-full mb-4 p-3 bg-red-950/40 border border-red-900/50 rounded-lg text-xs text-red-100">
+	              <div className="w-full mb-3 p-2.5 bg-red-950/40 border border-red-900/50 rounded-xl text-xs text-red-100">
 	                {error}
-              </div>
-            )}
-            <button
-              onClick={() => hasAI() ? handleGenerate() : handleSelectKey()}
-              disabled={isGenerating}
-              className="group relative w-full overflow-hidden py-3.5 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-700 hover:from-indigo-500 hover:to-violet-600 disabled:from-neutral-700 disabled:to-neutral-700 disabled:text-neutral-400 text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-indigo-950/60 hover:shadow-xl hover:shadow-indigo-900/40 hover:-translate-y-0.5 active:scale-[0.98] active:translate-y-0 transition-all duration-200 border border-indigo-400/20 select-none"
-            >
-              <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
-              {isGenerating ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin flex-shrink-0" />
-                  生成渲染中...
-                </>
-              ) : (
-                <>
-                  <Sparkles size={15} className="flex-shrink-0" />
-                  {hasAI() ? 'AI 產生第一版方案' : '設定 AI 以產生風格圖'}
-                </>
-              )}
-            </button>
-            <p className="mt-2 text-center text-[11px] text-neutral-400">AI 會傳送參考資料給 Google，分析與產圖可能分別計費。</p>
-          </div>
-        </div>
+	              </div>
+	            )}
+	            <button
+	              onClick={() => hasAI() ? handleGenerate() : handleSelectKey()}
+	              disabled={isGenerating}
+	              className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-neutral-800 disabled:text-neutral-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99] select-none"
+	            >
+	              {isGenerating ? (
+	                <>
+	                  <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin flex-shrink-0" />
+	                  產生方案中…
+	                </>
+	              ) : (
+	                <>
+	                  <Sparkles size={14} className="flex-shrink-0" />
+	                  {hasAI() ? (displayImage ? '重新產生方案' : '產生風格提案') : '設定 AI 金鑰以產圖'}
+	                </>
+	              )}
+	            </button>
+	          </div>
+	        </div>
       </aside>
 
       {/* Main Workspace / Preview */}
       <main className="flex-1 bg-neutral-950 relative overflow-hidden flex flex-col">
-        {/* Background Grid Pattern */}
-        <div className="absolute inset-0 opacity-[0.03]"
+        {/* Quiet Architectural Grid Background */}
+        <div className="absolute inset-0 opacity-[0.018]"
              style={{
                backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
-               backgroundSize: '40px 40px'
+               backgroundSize: '48px 48px'
              }}>
         </div>
 
-        {/* Header/Toolbar */}
-        <div className="h-16 flex-shrink-0 border-b border-neutral-850 flex items-center justify-between px-6 bg-neutral-900/60 backdrop-blur-md z-15 relative gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-                 <span className="text-sm font-semibold tracking-wider text-neutral-300 hidden md:inline flex-shrink-0">方案預覽</span>
+        {/* Single Calm Studio Header (52px) */}
+        <header className="h-[52px] flex-shrink-0 border-b border-neutral-800/80 flex items-center justify-between px-4 md:px-5 bg-neutral-950/90 backdrop-blur-md z-15 relative gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800/80 transition-colors cursor-pointer"
+              title={isSidebarCollapsed ? "展開左側面板" : "收合左側面板"}
+              aria-label={isSidebarCollapsed ? "展開左側面板" : "收合左側面板"}
+            >
+              {isSidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            </button>
 
-                 {/* Collapse/Expand Sidebar Trigger Button */}
-                 <button
-                   onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                   className="p-1.5 px-2.5 rounded-lg border border-neutral-800 hover:border-neutral-700 bg-neutral-900 hover:bg-neutral-850 text-neutral-300 hover:text-white flex items-center gap-1.5 transition-all text-xs font-medium cursor-pointer"
-                   title={isSidebarCollapsed ? "展開左側面板" : "收合左側面板"}
-                 >
-                   <ChevronRight size={13} className={`transform transition-transform duration-300 ${isSidebarCollapsed ? '' : 'rotate-180'}`} />
-                   <span>{isSidebarCollapsed ? "顯示左側資料" : "收合左側資料"}</span>
-                 </button>
+            <div className="h-4 w-px bg-neutral-800" />
 
-                 <div className="h-4 w-[1px] bg-neutral-800 hidden md:block"></div>
-
-                 {/* 2D vs 3D Mode Tab Selector */}
-                 <div className="flex items-center bg-neutral-950 p-1 rounded-full border border-neutral-800/80 shadow-inner scale-95 origin-left flex-shrink-0">
-                   <button
-                     onClick={() => setViewMode('2d')}
-                     className={`px-2.5 py-1.5 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all duration-300 ${viewMode === '2d' ? 'bg-white text-black shadow-md' : 'text-neutral-400 hover:text-white'}`}
-                   >
-                     <Eye size={12} />
-                     風格提案
-                   </button>
-                   <button
-                     onClick={() => setViewMode('3d')}
-                     className={`px-2.5 py-1.5 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all duration-300 ${viewMode === '3d' ? 'bg-white text-black shadow-md' : 'text-neutral-400 hover:text-white'}`}
-                   >
-                     <Box size={12} />
-                     空間配置
-                   </button>
-                 </div>
-
-                 {viewMode === '3d' && threeDSpaceSource === 'manual' && (
-                   <button
-                     onClick={() => setThreeDSpaceSource(null)}
-                     className="px-2.5 py-1 text-[11px] rounded-full font-bold border border-neutral-800 text-neutral-500 hover:text-white hover:border-neutral-700 transition-colors flex-shrink-0"
-                   >
-                     更換方式
-                   </button>
-                 )}
-
-                 {displayImage && (
-                    <div className="flex items-center gap-2 min-w-0 xs:flex">
-                        <span className="px-2 py-0.5 rounded-full bg-green-500/10 text-green-400 text-[10px] border border-green-500/20 flex items-center gap-1 flex-shrink-0">
-                            <CheckCircle2 size={10} />
-                            <span className="hidden sm:inline">空間渲染完成</span>
-                            <span className="sm:hidden">已完成</span>
-                        </span>
-                        <div className="h-3 w-px bg-neutral-800 flex-shrink-0 hidden xs:block"></div>
-                        <span className="text-[10px] text-neutral-500 flex items-center gap-1 truncate flex-shrink-0 hidden xs:flex">
-                             <History size={11} />
-                             V{historyIndex + 1}/{history.length}
-                        </span>
-                    </div>
-                 )}
-            </div>
-
-            <div className="flex items-center gap-2 flex-shrink-0">
-                <span
-                    className={`hidden sm:inline-flex items-center gap-1.5 text-xs ${
-                      projectSaveStatus === 'error' ? 'text-amber-400' : 'text-neutral-500'
-                    }`}
-                    title={projectSaveStatus === 'error' ? '瀏覽器無法使用本機專案儲存' : '需求、附件、格局與方案會保存在此瀏覽器'}
-                >
-                    <span className={`w-1.5 h-1.5 rounded-full ${
-                      projectSaveStatus === 'saving' || projectSaveStatus === 'loading'
-                        ? 'bg-indigo-400 animate-pulse'
-                        : projectSaveStatus === 'error'
-                          ? 'bg-amber-400'
-                          : 'bg-emerald-500'
-                    }`} />
-                    {projectSaveStatus === 'loading'
-                      ? '載入專案'
-                      : projectSaveStatus === 'saving'
-                        ? '儲存中'
-                        : projectSaveStatus === 'error'
-                          ? '無法自動儲存'
-                          : lastSavedAt
-                            ? `已儲存 ${lastSavedAt.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`
-                            : '已自動儲存'}
-                </span>
-                <Button
-                    variant="outline"
-                    className="!py-1 !px-2.5 !text-[11px] !border-neutral-700 flex items-center gap-1.5"
-                    onClick={handleSelectKey}
-                    title="設定 Gemini API 金鑰與模型"
-                >
-                    <Key size={11} />
-                    AI 設定
-                </Button>
-                {displayImage && (
-	                    <Button
-	                        variant="ghost"
-	                        onClick={clearDesignHistory}
-	                        title="清除本次結果"
-                        className="!py-1 !px-2.5"
-                    >
-                        <RefreshCw size={14} />
-                    </Button>
-                )}
-            </div>
-        </div>
-
-          {/* Homeowner-friendly planning steps (hidden inside full 3D floor-plan workbench to maximize canvas height) */}
-          {!(viewMode === '3d' && threeDSpaceSource === 'floor_plan' && floorPlanLayout) && (
-          <div className="bg-neutral-900/80 border-b border-neutral-850 p-2 px-4 md:px-6 flex items-center justify-between gap-4 select-none flex-shrink-0 z-35 shadow-sm relative backdrop-blur-sm">
-          <div className="flex items-center gap-3 flex-shrink-0 relative">
-            <div className="flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
-              <span className="text-[10px] font-bold tracking-[0.12em] text-neutral-400 uppercase flex items-center gap-1">
-                居家規劃
-              </span>
-            </div>
-
-            {/* Interactive Designer Popover Trigger */}
-            <div className="relative">
+            {/* Core 2-Mode Switcher */}
+            <div className="flex items-center bg-neutral-900 p-0.5 rounded-full border border-neutral-800/90 flex-shrink-0">
               <button
-                onClick={() => setShowTipsPopover(true)}
-                className="flex items-center gap-1 bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-800/50 hover:border-indigo-700/80 px-2.5 py-1 rounded-full text-[10px] text-indigo-300 font-bold cursor-pointer transition-all leading-none shadow-md active:scale-95 select-none"
+                onClick={() => setViewMode('2d')}
+                className={`px-3 py-1 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all ${
+                  viewMode === '2d' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'
+                }`}
               >
-                <Lightbulb size={10} className="text-indigo-400" />
-                <span>目前：{nextStepGuide.title}</span>
+                <Eye size={12} />
+                風格提案
+              </button>
+              <button
+                onClick={() => setViewMode('3d')}
+                className={`px-3 py-1 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all ${
+                  viewMode === '3d' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Box size={12} />
+                空間配置
               </button>
             </div>
+
+            {viewMode === '3d' && threeDSpaceSource === 'manual' && (
+              <button
+                onClick={() => setThreeDSpaceSource(null)}
+                className="px-2.5 py-1 text-[11px] rounded-full font-bold border border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700 transition-colors flex-shrink-0"
+              >
+                更換方式
+              </button>
+            )}
           </div>
 
-          {/* Connected homeowner steps */}
-          <div className="flex flex-1 items-center justify-end md:justify-center gap-2 xl:gap-4 overflow-x-auto scrollbar-none py-1">
-            {([
-              {
-                step: 1 as const,
-                title: "空間資料",
-                subtitle: "平面圖與照片",
-                active: activeWorkflowStep === 1,
-                done: !!config.floorPlan || config.realScenes.length > 0
-              },
-              {
-                step: 2 as const,
-                title: "生活需求",
-                subtitle: "生活需求與預算",
-                active: activeWorkflowStep === 2,
-                done: hasBrief
-              },
-              {
-                step: 3 as const,
-                title: "設計方案",
-                subtitle: "風格與氛圍",
-                active: activeWorkflowStep === 3,
-                done: !!displayImage
-              },
-              {
-                step: 4 as const,
-                title: "配置確認",
-                subtitle: "家具大小與走道",
-                active: activeWorkflowStep === 4,
-                done: Boolean(
-                  threeDSpaceSource === 'floor_plan'
-                    ? floorPlanLayout && floorPlanLayout.scale.confidence === 'calibrated' && floorPlanLayout.rooms.length > 0 && floorPlanFurnishings.length > 0
-                    : threeDSpaceSource === 'manual' && roomDimensions.width && roomDimensions.length && roomDimensions.height
-                )
-              }
-            ]).map((s, i, arr) => (
-              <React.Fragment key={s.step}>
-                <button
-                  onClick={() => {
-                    setActiveWorkflowStep(s.step);
-                    if (s.step === 1 || s.step === 3) {
-                      setViewMode('2d');
-                      if (s.step === 1) {
-                        setSidebarMode('manual');
-                        setIsSidebarCollapsed(false);
-                      }
-                    } else if (s.step === 2) {
-                      setViewMode('2d');
-                      setSidebarMode('ai');
-                      setIsSidebarCollapsed(false);
-                    } else if (s.step === 4) {
-                      setViewMode('3d');
-                    }
-                  }}
-                  className={`flex items-center gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-left transition-all duration-300 flex-shrink-0 cursor-pointer ${
-                    s.active
-                      ? 'bg-neutral-850 border-neutral-600 text-white font-semibold shadow-md shadow-neutral-950/20'
-                      : 'bg-neutral-900/30 border-transparent text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800/30'
-                  }`}
-                >
-                  {s.done ? (
-                    <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[9px] bg-emerald-500 rounded-full flex items-center justify-center text-black font-semibold select-none flex-shrink-0">✓</span>
-                  ) : (
-                    <span className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-[9px] sm:text-[10px] rounded-full flex items-center justify-center select-none flex-shrink-0 ${s.active ? 'bg-indigo-500 text-white font-bold' : 'bg-neutral-855 text-neutral-500 border border-neutral-800'}`}>{s.step}</span>
-                  )}
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-xs leading-tight font-bold tracking-wide">{s.title}</span>
-                    <span className={`text-[10px] text-neutral-500 font-medium leading-normal whitespace-nowrap ${isSidebarCollapsed ? 'hidden sm:block' : 'hidden xl:block'}`}>{s.subtitle}</span>
-                  </div>
-                </button>
-                {i < arr.length - 1 && (
-                  <ChevronRight size={11} className="text-neutral-800 flex-shrink-0 hidden md:block" />
-                )}
-              </React.Fragment>
-            ))}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] ${
+                projectSaveStatus === 'error' ? 'text-amber-400' : 'text-neutral-500'
+              }`}
+              title={projectSaveStatus === 'error' ? '瀏覽器無法使用本機專案儲存' : '需求、附件、格局與方案會自動保存在此瀏覽器'}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${
+                projectSaveStatus === 'saving' || projectSaveStatus === 'loading'
+                  ? 'bg-indigo-400 animate-pulse'
+                  : projectSaveStatus === 'error'
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-500/80'
+              }`} />
+              {projectSaveStatus === 'loading'
+                ? '載入中'
+                : projectSaveStatus === 'saving'
+                  ? '儲存中'
+                  : projectSaveStatus === 'error'
+                    ? '無法自動儲存'
+                    : lastSavedAt
+                      ? `已儲存 ${lastSavedAt.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`
+                      : '已自動儲存'}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setShowTipsPopover(true)}
+              className="p-1.5 rounded-lg text-neutral-500 hover:text-white hover:bg-neutral-800/80 transition-colors"
+              title={`操作指引：${nextStepGuide.title}`}
+              aria-label="操作指引"
+            >
+              <Lightbulb size={15} />
+            </button>
+
+            <Button
+              variant="outline"
+              className="!py-1 !px-2.5 !text-[11px] !border-neutral-800 !bg-neutral-900/80 flex items-center gap-1.5"
+              onClick={handleSelectKey}
+              title="設定 Gemini API 金鑰與模型"
+            >
+              <Key size={11} />
+              AI 設定
+            </Button>
+
+            {displayImage && (
+              <Button
+                variant="ghost"
+                onClick={clearDesignHistory}
+                title="清除本次設計結果"
+                className="!py-1 !px-2 text-neutral-500 hover:text-white"
+              >
+                <RefreshCw size={13} />
+              </Button>
+            )}
           </div>
-        </div>
-          )}
+        </header>
 
         {/* Canvas Area */}
         <div className="flex-1 flex flex-col items-center justify-center p-2.5 md:p-4 overflow-hidden relative min-h-0 min-w-0">
@@ -2375,109 +2284,116 @@ const App: React.FC = () => {
                 )}
              </div>
           ) : displayImage ? (
-             <div className="relative w-full h-full flex flex-col items-center justify-start animate-in fade-in zoom-in duration-500 min-h-0">
+             <div className="relative w-full h-full flex flex-col items-center justify-between gap-2.5 animate-in fade-in duration-300 min-h-0">
 
-                {/* Refine bar — label removed, undo/redo inline with input */}
-                <div className="mb-2 w-full max-w-2xl animate-in slide-in-from-top-4 fade-in duration-700 flex flex-col gap-1.5 z-20 flex-shrink-0 px-2">
+                {/* Top Floating Refine Bar + Quiet Text Suggestions */}
+                <div className="w-full max-w-2xl flex flex-col items-center gap-1.5 z-20 flex-shrink-0 px-2">
+                  <div className="w-full bg-neutral-900/90 backdrop-blur-xl border border-neutral-800 rounded-full p-1 flex items-center shadow-xl transition-all focus-within:border-neutral-600">
+                    <div className="pl-3 pr-2 text-neutral-500 flex-shrink-0">
+                      <Wand2 size={14} />
+                    </div>
+                    <input
+                      type="text"
+                      value={editPrompt}
+                      onChange={(e) => setEditPrompt(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleMagicEdit()}
+                      placeholder={maskDataUrl ? "已塗抹區域！輸入想修改的內容（僅改動塗抹範圍）…" : "輸入局部微調指令，例如：沙發改淺米色、地面改木地板…"}
+                      className="flex-1 bg-transparent border-none text-white placeholder:text-neutral-500 focus:outline-none focus:ring-0 text-xs sm:text-sm py-1.5 min-w-0"
+                      disabled={isEditing}
+                    />
+                    {/* Local Brush Mask Toggle */}
+                    {compareVersionIndex === null && (
+                      <button
+                        type="button"
+                        onClick={() => setMaskEditMode(v => !v)}
+                        disabled={isEditing}
+                        className={`relative flex items-center gap-1 rounded-full px-2.5 py-1 mr-1 text-[11px] font-bold transition-colors flex-shrink-0 ${
+                          maskEditMode
+                            ? 'bg-indigo-600 text-white'
+                            : maskDataUrl
+                              ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40'
+                              : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+                        }`}
+                        title="在圖上塗抹指定區域，AI 只修改塗抹範圍並鎖定其餘空間"
+                      >
+                        <Brush size={12} />
+                        <span className="hidden sm:inline">{maskEditMode ? '塗抹中' : maskDataUrl ? '已標記' : '局部塗抹'}</span>
+                      </button>
+                    )}
+                    {historyIndex > 0 && (
+                      <button
+                        onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setIsComparing(true); }}
+                        onPointerUp={event => { event.currentTarget.releasePointerCapture(event.pointerId); setIsComparing(false); }}
+                        onPointerCancel={() => setIsComparing(false)}
+                        onPointerLeave={() => setIsComparing(false)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' || event.key === ' ') setIsComparing(true);
+                        }}
+                        onKeyUp={() => setIsComparing(false)}
+                        className={`p-1.5 rounded-full mr-0.5 transition-colors flex-shrink-0 ${isComparing ? 'text-indigo-400' : 'text-neutral-500 hover:text-neutral-200'}`}
+                        title="按住對比上一版"
+                      >
+                        {isComparing ? <Eye size={13} /> : <EyeOff size={13} />}
+                      </button>
+                    )}
+                    <button
+                      onClick={handleUndo}
+                      disabled={historyIndex <= 0 || isEditing}
+                      className="p-1.5 text-neutral-500 hover:text-neutral-200 disabled:opacity-25 transition-colors rounded-full flex-shrink-0"
+                      title="上一版"
+                    >
+                      <Undo2 size={13} />
+                    </button>
+                    <button
+                      onClick={handleRedo}
+                      disabled={historyIndex >= history.length - 1 || isEditing}
+                      className="p-1.5 text-neutral-500 hover:text-neutral-200 disabled:opacity-25 transition-colors rounded-full flex-shrink-0 mr-0.5"
+                      title="下一版"
+                    >
+                      <Redo2 size={13} />
+                    </button>
+                    <button
+                      onClick={handleMagicEdit}
+                      disabled={!editPrompt.trim() || isEditing}
+                      className="bg-white hover:bg-neutral-200 disabled:bg-neutral-800 disabled:text-neutral-600 text-black p-2 rounded-full transition-colors flex-shrink-0"
+                      title="套用微調"
+                    >
+                      <Send size={13} />
+                    </button>
+                  </div>
 
-                     {/* Input bar with mask brush & undo/redo inline */}
-                     <div className="bg-neutral-900/80 backdrop-blur-xl border border-neutral-700/80 rounded-full p-1 flex items-center shadow-2xl transition-all focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/40 focus-within:ring-offset-2 focus-within:ring-offset-neutral-950">
-                        <div className="pl-3 pr-2 text-neutral-400 flex-shrink-0">
-                            <Wand2 size={15} />
-                        </div>
-                        <input
-                            type="text"
-                            value={editPrompt}
-                            onChange={(e) => setEditPrompt(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleMagicEdit()}
-                            placeholder={maskDataUrl ? "已塗抹區域！輸入想修改的內容（僅改動塗抹範圍）..." : "想調整哪裡？例如：沙發改小一點、牆面改暖白、增加收納櫃..."}
-                            className="flex-1 bg-transparent border-none text-white placeholder:text-neutral-500 focus:outline-none focus:ring-0 text-xs sm:text-sm py-1.5 min-w-0"
-                            disabled={isEditing}
-                        />
-                        {/* Local Brush Mask Toggle */}
-                        {compareVersionIndex === null && (
-                          <button
-                            type="button"
-                            onClick={() => setMaskEditMode(v => !v)}
-                            disabled={isEditing}
-                            className={`relative flex items-center gap-1 rounded-full px-2.5 py-1 mr-1 text-[11px] font-bold transition-colors flex-shrink-0 ${
-                              maskEditMode
-                                ? 'bg-indigo-600 text-white shadow'
-                                : maskDataUrl
-                                  ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
-                                  : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
-                            }`}
-                            title="在圖上塗抹指定區域，AI 只修改塗抹範圍並鎖定其餘空間"
-                          >
-                            <Brush size={12} />
-                            <span className="hidden sm:inline">{maskEditMode ? '塗抹中' : maskDataUrl ? '已標記' : '局部塗抹'}</span>
-                          </button>
-                        )}
-                        {/* Compare — only when history exists */}
-                        {historyIndex > 0 && (
-                          <button
-                            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setIsComparing(true); }}
-                            onPointerUp={event => { event.currentTarget.releasePointerCapture(event.pointerId); setIsComparing(false); }}
-                            onPointerCancel={() => setIsComparing(false)}
-                            onPointerLeave={() => setIsComparing(false)}
-                            onKeyDown={event => {
-                              if (event.key === 'Enter' || event.key === ' ') setIsComparing(true);
-                            }}
-                            onKeyUp={() => setIsComparing(false)}
-                            className={`p-1.5 rounded-full mr-0.5 transition-colors flex-shrink-0 ${isComparing ? 'text-indigo-400' : 'text-neutral-600 hover:text-neutral-300'}`}
-                            title="按住對比原始版本"
-                          >
-                            {isComparing ? <Eye size={13} /> : <EyeOff size={13} />}
-                          </button>
-                        )}
-                        {/* Undo / Redo — small icon buttons */}
-                        <button onClick={handleUndo} disabled={historyIndex <= 0 || isEditing}
-                          className="p-1.5 text-neutral-600 hover:text-neutral-300 disabled:opacity-25 transition-colors rounded-full flex-shrink-0" title="還原">
-                          <Undo2 size={13} />
-                        </button>
-                        <button onClick={handleRedo} disabled={historyIndex >= history.length - 1 || isEditing}
-                          className="p-1.5 text-neutral-600 hover:text-neutral-300 disabled:opacity-25 transition-colors rounded-full flex-shrink-0 mr-0.5" title="重做">
-                          <Redo2 size={13} />
-                        </button>
-                        <button
-                            onClick={handleMagicEdit}
-                            disabled={!editPrompt.trim() || isEditing}
-                            className="bg-white hover:bg-neutral-200 disabled:bg-neutral-800 disabled:text-neutral-600 text-black p-2 rounded-full transition-all flex-shrink-0"
-                        >
-                            <Send size={13} />
-                        </button>
-                     </div>
-
-                     {/* Refine preset chips */}
-                     <div className="flex items-center gap-1.5 mt-1 px-1 max-w-full overflow-x-auto select-none pb-1 flex-shrink-0 scrollbar-none whitespace-nowrap scroll-smooth">
-                         {(REFINE_PRESETS_BY_ROOM[config.roomType] ?? REFINE_PRESETS_BY_ROOM[RoomType.LIVING_ROOM]).map((p, i) => (
-                             <button
-                                 key={i}
-                                 onClick={() => setEditPrompt(p.prompt)}
-                                 className="text-[9px] sm:text-[10px] bg-neutral-900 border border-neutral-800/80 hover:border-indigo-500/50 hover:bg-neutral-800 text-neutral-400 hover:text-white px-2.5 py-0.5 rounded-full transition-all duration-300 cursor-pointer active:scale-95 disabled:opacity-50 flex-shrink-0 inline-block"
-                                 disabled={isEditing}
-                             >
-                                  {p.label}
-                             </button>
-                         ))}
-                     </div>
+                  {/* Whisper-quiet text-only quick suggestions (no heavy boxes or distracting emojis) */}
+                  <div className="flex items-center justify-center gap-3 px-2 max-w-full overflow-x-auto select-none scrollbar-none whitespace-nowrap">
+                    {(REFINE_PRESETS_BY_ROOM[config.roomType] ?? REFINE_PRESETS_BY_ROOM[RoomType.LIVING_ROOM]).slice(0, 4).map((p, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setEditPrompt(p.prompt)}
+                        className="text-[11px] text-neutral-500 hover:text-neutral-200 transition-colors cursor-pointer disabled:opacity-40 flex-shrink-0"
+                        disabled={isEditing}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
+                {/* Compact Version Switcher Strip — only when multiple versions exist */}
                 {history.length > 1 && (
-                  <div className="mb-1 flex w-full max-w-5xl flex-shrink-0 items-center gap-2 overflow-x-auto px-2 pb-1 scrollbar-none" aria-label="方案版本">
+                  <div className="flex w-full max-w-5xl flex-shrink-0 items-center justify-center gap-2 overflow-x-auto px-2 scrollbar-none" aria-label="方案版本">
                     {versionRecords.map((version, index) => {
                       const selected = index === historyIndex;
                       const comparing = index === compareVersionIndex;
                       return (
-                        <div key={version.id} className={`flex flex-shrink-0 items-center gap-1 rounded-lg border p-1 ${selected ? 'border-indigo-400 bg-indigo-500/10' : comparing ? 'border-amber-400/70 bg-amber-500/10' : 'border-neutral-800 bg-neutral-900/80'}`}>
+                        <div key={version.id} className={`flex flex-shrink-0 items-center gap-1 rounded-lg border p-1 transition-colors ${selected ? 'border-white/50 bg-neutral-900' : comparing ? 'border-amber-400/60 bg-amber-500/10' : 'border-neutral-800/80 bg-neutral-900/50 hover:border-neutral-700'}`}>
                           <button
                             type="button"
                             onClick={() => { setHistoryIndex(index); if (compareVersionIndex === index) setCompareVersionIndex(null); }}
-                            className="group/version flex items-center gap-2 text-left"
+                            className="flex items-center gap-2 text-left"
                             title={`切換至 V${index + 1}：${version.title}`}
                           >
-                            <img src={history[index]} alt="" className="h-10 w-14 rounded object-cover" />
-                            <span className="max-w-24 pr-1">
+                            <img src={history[index]} alt="" className="h-8 w-11 rounded object-cover" />
+                            <span className="max-w-20 pr-1">
                               <span className="block text-[10px] font-bold text-neutral-200">V{index + 1}{version.favorite ? ' ★' : ''}</span>
                               <span className="block truncate text-[9px] text-neutral-500">{version.title}</span>
                             </span>
@@ -2486,10 +2402,10 @@ const App: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setCompareVersionIndex(comparing ? null : index)}
-                              className={`rounded-md p-1.5 ${comparing ? 'bg-amber-400 text-black' : 'text-neutral-500 hover:bg-neutral-800 hover:text-white'}`}
-                              title={comparing ? '結束並排比較' : `與目前 V${historyIndex + 1} 並排比較`}
+                              className={`rounded-md p-1 ${comparing ? 'bg-amber-400 text-black' : 'text-neutral-500 hover:bg-neutral-800 hover:text-white'}`}
+                              title={comparing ? '結束並排比較' : `與 V${historyIndex + 1} 並排比較`}
                             >
-                              <Columns2 size={12} />
+                              <Columns2 size={11} />
                             </button>
                           )}
                         </div>
@@ -2498,225 +2414,217 @@ const App: React.FC = () => {
                   </div>
                 )}
 
-                {/* Image Container with precise responsive calculation limit so that it never leaks out of the viewport bounds */}
-	                <div className="relative flex-1 min-h-0 w-full max-w-5xl flex items-center justify-center p-1 md:p-1.5">
-	                    <div className="relative rounded-xl overflow-hidden shadow-2xl shadow-black/60 border border-neutral-800/90 max-h-full max-w-full flex items-center justify-center bg-neutral-900 group">
-                        {compareVersionIndex !== null && compareVersionIndex !== historyIndex ? (
-                          <div className="grid max-h-full w-full grid-cols-2 gap-px bg-neutral-800">
-                            {[
-                              { index: historyIndex, label: `目前 V${historyIndex + 1}` },
-                              { index: compareVersionIndex, label: `比較 V${compareVersionIndex + 1}` },
-                            ].map(item => (
-                              <figure key={item.index} className="relative flex min-w-0 items-center justify-center bg-neutral-950">
-                                <img src={history[item.index]} alt={item.label} className="max-h-[calc(100vh-260px)] w-full object-contain" />
-                                <figcaption className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-1 text-[10px] font-bold text-white backdrop-blur">{item.label}</figcaption>
-                              </figure>
-                            ))}
-                            <button type="button" onClick={() => setCompareVersionIndex(null)} className="absolute right-2 top-2 rounded-full bg-black/70 p-1.5 text-white hover:bg-black" title="結束並排比較"><X size={13} /></button>
+                {/* Hero Artwork Frame */}
+                <div className="relative flex-1 min-h-0 w-full max-w-5xl flex items-center justify-center px-1">
+                  <div className="relative rounded-2xl overflow-hidden shadow-2xl shadow-black/70 ring-1 ring-white/10 max-h-full max-w-full flex items-center justify-center bg-neutral-900 group">
+                    {compareVersionIndex !== null && compareVersionIndex !== historyIndex ? (
+                      <div className="grid max-h-full w-full grid-cols-2 gap-px bg-neutral-800">
+                        {[
+                          { index: historyIndex, label: `目前 V${historyIndex + 1}` },
+                          { index: compareVersionIndex, label: `比較 V${compareVersionIndex + 1}` },
+                        ].map(item => (
+                          <figure key={item.index} className="relative flex min-w-0 items-center justify-center bg-neutral-950">
+                            <img src={history[item.index]} alt={item.label} className="max-h-[calc(100vh-220px)] w-full object-contain" />
+                            <figcaption className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur">{item.label}</figcaption>
+                          </figure>
+                        ))}
+                        <button type="button" onClick={() => setCompareVersionIndex(null)} className="absolute right-3 top-3 rounded-full bg-black/70 p-1.5 text-white hover:bg-black" title="結束並排比較"><X size={13} /></button>
+                      </div>
+                    ) : (
+                      <>
+                        <img
+                          src={displayImage}
+                          alt="Generated Interior Design"
+                          className={`w-auto max-w-full object-contain select-none transition-all duration-300 ${
+                            showResultDetails
+                              ? 'max-h-[calc(100vh-310px)]'
+                              : 'max-h-[calc(100vh-190px)]'
+                          }`}
+                        />
+                        <MaskCanvasOverlay
+                          active={maskEditMode}
+                          brushSizePx={maskBrushSizePx}
+                          onBrushSizeChange={setMaskBrushSizePx}
+                          onMaskChange={setMaskDataUrl}
+                          onClose={() => setMaskEditMode(false)}
+                          clearTrigger={maskClearTrigger}
+                        />
+                      </>
+                    )}
+
+                    {isComparing && (
+                      <div className="absolute top-4 left-4 bg-black/75 text-white text-xs px-3 py-1.5 rounded-full backdrop-blur-md shadow-lg font-medium pointer-events-none">
+                        正在看上一版
+                      </div>
+                    )}
+
+                    {isEditing && (
+                      <div className="absolute inset-0 bg-neutral-950/80 backdrop-blur-sm flex items-center justify-center z-20 animate-in fade-in duration-300">
+                        <div className="text-center space-y-3">
+                          <div className="w-12 h-12 mx-auto rounded-full bg-neutral-900 border border-neutral-700 flex items-center justify-center">
+                            <Sparkles className="animate-pulse text-indigo-400" size={22} />
                           </div>
-                        ) : (
-                          <>
-                            <img
-                                src={displayImage}
-                                alt="Generated Interior Design"
-                                className="max-h-[calc(100vh-210px)] md:max-h-[calc(100vh-220px)] lg:max-h-[calc(100vh-165px)] w-auto max-w-full object-contain select-none transition-transform duration-300 shadow-inner"
-                            />
-                            <MaskCanvasOverlay
-                              active={maskEditMode}
-                              brushSizePx={maskBrushSizePx}
-                              onBrushSizeChange={setMaskBrushSizePx}
-                              onMaskChange={setMaskDataUrl}
-                              onClose={() => setMaskEditMode(false)}
-                              clearTrigger={maskClearTrigger}
-                            />
-                          </>
-                        )}
-                         {/* Comparison Indicator Overlay */}
-                         {isComparing && (
-                           <div className="absolute top-4 left-4 bg-indigo-600/90 text-white text-xs px-3 py-1.5 rounded-full backdrop-blur-md shadow-lg font-medium animate-pulse pointer-events-none">
-                              正在看上一版
-                           </div>
-                         )}
-
-                         {/* Loading Overlay for Edit */}
-                        {isEditing && (
-                            <div className="absolute inset-0 bg-neutral-950/80 backdrop-blur-sm flex items-center justify-center z-20 animate-in fade-in duration-300">
-                                <div className="text-center space-y-4">
-                                    <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
-                                        {/* Spinning dashed glow ring */}
-                                        <div className="absolute inset-0 rounded-full border border-dashed border-indigo-500/40 animate-[spin_6s_linear_infinite]" />
-                                        <div className="absolute inset-2 rounded-full border border-dotted border-purple-500/50 animate-[spin_4s_linear_infinite_reverse]" />
-                                        <div className="absolute inset-3 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center shadow-[0_0_25px_rgba(99,102,241,0.25)]">
-                                            <Sparkles className="animate-pulse text-indigo-400" size={32} />
-                                        </div>
-                                    </div>
-	                                    <p className="text-neutral-200 text-xs sm:text-sm font-medium tracking-wide">正在幫你修改這張圖...</p>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Overlay Actions */}
-                        {!maskEditMode && (
-                        <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                            <button
-                                onClick={() => setShowLightbox(true)}
-                                className="p-2 bg-black/60 hover:bg-black/80 text-white rounded-lg backdrop-blur-md transition-colors"
-                                title="全螢幕檢視"
-                            >
-                                <Maximize2 size={18} />
-                            </button>
-                            <button
-                                onClick={downloadImage}
-                                className="p-2 bg-white hover:bg-neutral-200 text-black rounded-lg shadow-lg transition-colors"
-                                title="下載圖片"
-                            >
-                                <Download size={18} />
-                            </button>
+                          <p className="text-neutral-200 text-xs sm:text-sm font-medium">正在微調畫面…</p>
                         </div>
-                        )}
-	                    </div>
-	                </div>
+                      </div>
+                    )}
 
-                <div className="flex w-full max-w-5xl flex-shrink-0 flex-wrap items-center justify-center gap-2 px-1 md:px-1.5">
-                  <button
-                    type="button"
-                    onClick={() => document.querySelector<HTMLInputElement>('input[placeholder^="想調整哪裡"], input[placeholder^="已塗抹區域"]')?.focus()}
-                    className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200"
-                  >
-                    調整這個方案
-                  </button>
-                  {history.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setCompareVersionIndex(compareVersionIndex === null ? Math.max(0, historyIndex - 1) : null)}
-                      className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-bold text-neutral-200 transition-colors hover:border-neutral-500 hover:text-white"
-                    >
-                      {compareVersionIndex === null ? '比較其他版本' : '結束版本比較'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('3d')}
-                    className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-bold text-indigo-200 transition-colors hover:border-indigo-400 hover:bg-indigo-500/20"
-                  >
-                    進入空間配置
-                  </button>
+                    {!maskEditMode && (
+                      <div className="absolute top-3 right-3 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                        <button
+                          onClick={() => setShowLightbox(true)}
+                          className="p-2 bg-black/65 hover:bg-black/85 text-white rounded-xl backdrop-blur-md transition-colors"
+                          title="全螢幕檢視"
+                        >
+                          <Maximize2 size={16} />
+                        </button>
+                        <button
+                          onClick={downloadImage}
+                          className="p-2 bg-white hover:bg-neutral-200 text-black rounded-xl shadow-lg transition-colors"
+                          title="下載圖片"
+                        >
+                          <Download size={16} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
+                {/* Minimal 1-Line Collapsible Info & Checklist Footer */}
                 {currentVersion && (
-                  <div className="w-full max-w-5xl px-1 md:px-1.5 pb-1 flex-shrink-0">
-                    <div className="bg-neutral-900/85 border border-neutral-800 rounded-xl px-3 py-2 min-w-0">
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center bg-neutral-950 p-1 rounded-lg border border-neutral-800">
-                          {[
-                            { key: 'version' as const, label: '版本紀錄', icon: History },
-                            { key: 'check' as const, label: '好住檢查', icon: ClipboardCheck },
-                          ].map(tab => {
-                            const Icon = tab.icon;
-                            return (
-                              <button
-                                key={tab.key}
-                                onClick={() => setResultInfoTab(tab.key)}
-                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold transition-all ${
-                                  resultInfoTab === tab.key
-                                    ? 'bg-white text-black'
-                                    : 'text-neutral-500 hover:text-neutral-200'
-                                }`}
-                              >
-                                <Icon size={11} />
-                                {tab.label}
-                              </button>
-                            );
-                          })}
+                  <div className="w-full max-w-5xl px-1 flex-shrink-0">
+                    <div className="rounded-xl border border-neutral-800/80 bg-neutral-900/60 backdrop-blur-md">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                        {/* Left: Editable Version Title + Star */}
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="rounded-md bg-neutral-800 px-1.5 py-0.5 text-[10px] font-bold text-neutral-300">
+                            V{displayedVersionIndex + 1}
+                          </span>
+                          <input
+                            value={currentVersion.title}
+                            onChange={event => setVersionRecords(prev => prev.map(item => item.id === currentVersion.id ? { ...item, title: event.target.value } : item))}
+                            aria-label="方案名稱"
+                            className="w-32 sm:w-44 truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-xs font-medium text-neutral-200 outline-none hover:border-neutral-700 focus:border-neutral-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setVersionRecords(prev => prev.map(item => item.id === currentVersion.id ? { ...item, favorite: !item.favorite } : item))}
+                            className={currentVersion.favorite ? 'text-amber-400' : 'text-neutral-600 hover:text-amber-300'}
+                            title={currentVersion.favorite ? '取消收藏' : '收藏此方案'}
+                          >
+                            <Star size={13} fill={currentVersion.favorite ? 'currentColor' : 'none'} />
+                          </button>
                         </div>
-                        <span className="text-[9px] text-neutral-500 flex-shrink-0">
-                          {sourceLabels[currentVersion.source]} · V{displayedVersionIndex + 1}
-                        </span>
+
+                        {/* Right: On-demand Checklist Toggle + Export */}
+                        <div className="flex items-center gap-2">
+                          {history.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setCompareVersionIndex(compareVersionIndex === null ? Math.max(0, historyIndex - 1) : null)}
+                              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors"
+                            >
+                              <Columns2 size={12} />
+                              {compareVersionIndex === null ? '比較版本' : '結束比較'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={exportProjectSummary}
+                            className="rounded-lg px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors"
+                            title="匯出 Markdown 專案摘要"
+                          >
+                            匯出摘要
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResultInfoTab('check');
+                              setShowResultDetails(v => !v);
+                            }}
+                            aria-expanded={showResultDetails}
+                            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              showResultDetails
+                                ? 'border-neutral-600 bg-neutral-800 text-white'
+                                : 'border-neutral-800 bg-neutral-950/70 text-neutral-300 hover:border-neutral-700 hover:text-white'
+                            }`}
+                          >
+                            <ClipboardCheck size={12} className="text-emerald-400" />
+                            <span>
+                              好住檢查
+                              {currentVersion.checklistStatus === 'checking'
+                                ? ' · 分析中'
+                                : currentVersion.checklist
+                                  ? ` · ${currentVersion.checklist.filter(i => i.status === 'warning' || i.status === 'fail').length} 項提醒`
+                                  : ''}
+                            </span>
+                            <ChevronDown size={12} className={`transition-transform ${showResultDetails ? 'rotate-180' : ''}`} />
+                          </button>
+                        </div>
                       </div>
 
-                      {resultInfoTab === 'version' && (
-                        <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 mb-1">
-                            <History size={12} className="text-indigo-400 flex-shrink-0" />
-                            <input
-                              value={currentVersion.title}
-                              onChange={event => setVersionRecords(prev => prev.map(item => item.id === currentVersion.id ? { ...item, title: event.target.value } : item))}
-                              aria-label="方案名稱"
-                              className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-[10px] font-bold text-neutral-200 outline-none hover:border-neutral-700 focus:border-indigo-600"
-                            />
-                            <button
-                              onClick={() => setVersionRecords(prev => prev.map(item => item.id === currentVersion.id ? { ...item, favorite: !item.favorite } : item))}
-                              className={currentVersion.favorite ? 'text-amber-400' : 'text-neutral-600 hover:text-amber-300'}
-                              title={currentVersion.favorite ? '取消收藏' : '收藏此方案'}
-                            >
-                              <Star size={12} fill={currentVersion.favorite ? 'currentColor' : 'none'} />
-                            </button>
-                            <button onClick={exportProjectSummary} className="text-[9px] text-neutral-500 hover:text-white" title="匯出專案摘要">
-                              匯出摘要
-                            </button>
-                          </div>
-                          <p className="text-[10px] text-neutral-400 leading-relaxed line-clamp-2">{currentVersion.changeReason}</p>
-                          {(currentVersion.aiSummary || currentVersion.projectBrief?.summary) && (
-                            <p className="mt-1 text-[9px] text-neutral-600 truncate">
-                              摘要：{currentVersion.aiSummary || currentVersion.projectBrief?.summary}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {resultInfoTab === 'check' && (
-                        <div className="min-w-0">
-                          <div className="flex items-center justify-between gap-2 mb-2">
-                            <div className="flex items-center gap-1.5">
-                              <ClipboardCheck size={12} className="text-emerald-400" />
-                              <span className="text-[10px] font-bold text-neutral-200">AI 圖面風險提示</span>
+                      {/* Expandable Drawer (Hidden by Default for Visual Calmness) */}
+                      {showResultDetails && (
+                        <div className="border-t border-neutral-800/80 px-3 py-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => setResultInfoTab('check')}
+                                className={`rounded-md px-2 py-0.5 font-bold ${resultInfoTab === 'check' ? 'bg-neutral-800 text-white' : 'text-neutral-500 hover:text-neutral-300'}`}
+                              >
+                                AI 圖面風險提示
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setResultInfoTab('version')}
+                                className={`rounded-md px-2 py-0.5 font-bold ${resultInfoTab === 'version' ? 'bg-neutral-800 text-white' : 'text-neutral-500 hover:text-neutral-300'}`}
+                              >
+                                修改紀錄
+                              </button>
                             </div>
-                            <span className="text-[9px] text-neutral-600">
-                              {currentVersion.checklistStatus === 'checking'
-                                ? '檢核中'
-                                : currentVersion.checklistStatus === 'done'
-                                  ? '已初步判讀'
-                                  : currentVersion.checklistStatus === 'error'
-                                    ? '需人工複核'
-                                    : '等待檢核'}
+                            <span className="text-[10px] text-neutral-500">
+                              {sourceLabels[currentVersion.source]} · 僅供初步討論參考
                             </span>
                           </div>
 
-                          {currentVersion.checklistStatus === 'checking' && (
-                            <div className="flex items-center gap-2 text-[10px] text-neutral-500">
-                              <CircleDashed size={12} className="animate-spin text-neutral-500" />
-                              正在從圖面初步辨識動線、比例與濕區風險...
-                            </div>
-                          )}
-
-                          {currentVersion.checklistStatus !== 'checking' && currentVersion.checklist && (
-                            <>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-1.5">
+                          {resultInfoTab === 'check' ? (
+                            currentVersion.checklistStatus === 'checking' ? (
+                              <div className="flex items-center gap-2 py-1 text-[11px] text-neutral-400">
+                                <CircleDashed size={12} className="animate-spin" />
+                                正在初步辨識動線、比例與濕區風險…
+                              </div>
+                            ) : currentVersion.checklist ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
                                 {currentVersion.checklist.map(item => {
-                                const tone =
-                                  item.status === 'pass'
-                                    ? 'border-emerald-800/50 bg-emerald-950/20 text-emerald-300'
-                                    : item.status === 'fail'
-                                      ? 'border-red-800/50 bg-red-950/20 text-red-300'
-                                      : item.status === 'warning'
-                                        ? 'border-amber-800/50 bg-amber-950/20 text-amber-300'
-                                        : 'border-neutral-800 bg-neutral-950/40 text-neutral-400';
-                                const Icon = item.status === 'pass' ? CheckCircle2 : item.status === 'unknown' ? CircleDashed : AlertTriangle;
-                                return (
-                                  <div key={item.key} className={`rounded-lg border px-2 py-1.5 min-w-0 ${tone}`}>
-                                    <div className="flex items-center gap-1 min-w-0 mb-0.5">
-                                      <Icon size={10} className="flex-shrink-0" />
-                                      <span className="text-[9px] font-bold truncate">{item.label}</span>
+                                  const accent =
+                                    item.status === 'pass'
+                                      ? 'text-emerald-400'
+                                      : item.status === 'fail'
+                                        ? 'text-red-400'
+                                        : item.status === 'warning'
+                                          ? 'text-amber-300'
+                                          : 'text-neutral-400';
+                                  const Icon = item.status === 'pass' ? CheckCircle2 : item.status === 'unknown' ? CircleDashed : AlertTriangle;
+                                  return (
+                                    <div key={item.key} className="rounded-lg bg-neutral-950/70 px-2.5 py-2 min-w-0">
+                                      <div className={`flex items-center gap-1.5 mb-0.5 ${accent}`}>
+                                        <Icon size={11} className="flex-shrink-0" />
+                                        <span className="text-[11px] font-bold truncate">{item.label}</span>
+                                      </div>
+                                      <p className="text-[10px] leading-relaxed text-neutral-400 line-clamp-2">{item.note}</p>
                                     </div>
-                                    <p className="text-[9px] leading-snug text-neutral-400 line-clamp-2">{item.note}</p>
-                                  </div>
-                                );
+                                  );
                                 })}
                               </div>
-                              <p className="mt-1.5 text-[9px] leading-snug text-neutral-600">
-                                僅依目前圖片與需求初判；尺寸、動線淨寬、管線及防水仍需以現場實測與專業圖說確認。
-                              </p>
-                            </>
+                            ) : null
+                          ) : (
+                            <div className="space-y-1 text-[11px] text-neutral-400">
+                              <p>{currentVersion.changeReason}</p>
+                              {(currentVersion.aiSummary || currentVersion.projectBrief?.summary) && (
+                                <p className="text-neutral-500">需求摘要：{currentVersion.aiSummary || currentVersion.projectBrief?.summary}</p>
+                              )}
+                            </div>
                           )}
                         </div>
                       )}
@@ -2724,7 +2632,7 @@ const App: React.FC = () => {
                   </div>
                 )}
 
-	             </div>
+             </div>
           ) : (
             <div className={`flex flex-col items-center justify-center text-center ${isGenerating ? 'max-w-md text-neutral-600' : 'w-full max-w-3xl px-2'}`}>
                  {isGenerating ? (
