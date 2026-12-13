@@ -33,7 +33,7 @@ import {
   type ClearanceSegment,
   type FootprintRect,
 } from '../services/snapGuides';
-import { buildSpaceSummaryReport } from '../services/spaceSummary';
+import { buildSpaceSummaryReport, type ModelSizesByRoom } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
 import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Sun, Trash2, Upload, Wrench } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -671,7 +671,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const glbInputRef = useRef<HTMLInputElement | null>(null);
   const customGlbsRef = useRef<CustomGlbAsset[]>([]);
   customGlbsRef.current = customGlbs;
-  const measuredCacheRef = useRef<FurnitureSizes>({});
+  const [modelSizes, setModelSizes] = useState<ModelSizesByRoom>(() => new Map());
 
   const emitPersistedGlbs = useCallback((assets: CustomGlbAsset[]) => {
     onCustomGlbsChangeRef.current?.(
@@ -1401,12 +1401,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     };
 
     furnitureGroupsRef.current.forEach(disposeGroup);
+    const nextSizes: ModelSizesByRoom = new Map();
     furnitureGroupsRef.current = Object.entries(roomFurniture).flatMap(([scope, furniture]) => {
       const roomId = scope === 'whole' ? null : scope;
       if (roomId && !layout.rooms.some(room=>room.id===roomId)) return [];
+      const sizes: Partial<Record<EmptyRoomFurnishingKey, FurnitureSize>> = {};
+      nextSizes.set(scope, sizes);
       return furniture.items.flatMap(key=>{
         const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key]);
         if (!group) return [];
+        sizes[key] = group.userData.size;
         Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId});
         group.name = roomId ? roomId+'-'+key : key;
         return [group];
@@ -1436,7 +1440,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
       return [{ label, parts }];
     });
-    measuredCacheRef.current = measured;
+    setModelSizes(nextSizes);
     onMeasurements?.(measured);
     onPlacementWarnings([...tooTall,...checkPlacements(layout, targetRoomId, placements)]);
 
@@ -1444,7 +1448,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       furnitureGroupsRef.current.forEach(disposeGroup);
       furnitureGroupsRef.current = [];
     };
-  }, [roomFurniture, furnitureTransforms, layout, style, targetRoomId, heightCm, onPlacementWarnings]);
+  }, [roomFurniture, layout, style, targetRoomId, heightCm, onMeasurements, onPlacementWarnings]);
 
   // A drag changes only the visible mesh. Release commits one undoable edit.
   React.useLayoutEffect(()=>{
@@ -1646,7 +1650,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         layout,
         heightCm,
         roomFurniture,
-        measuredCacheRef.current,
+        modelSizes,
         customGlbs.map((asset) => ({
           id: asset.id,
           name: asset.name,
@@ -1655,7 +1659,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           heightCm: asset.baseHeightCm * asset.scale,
         })),
       ),
-    [layout, heightCm, roomFurniture, customGlbs],
+    [layout, heightCm, roomFurniture, modelSizes, customGlbs],
   );
 
   const hudWarnings = React.useMemo(() => {

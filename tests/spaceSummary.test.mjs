@@ -39,7 +39,7 @@ test('sample apartment has zero opening warnings, reachable rooms, and valid wal
   const spawn = walk.spawn();
   assert.ok(spawn !== null, 'expected a valid walkthrough spawn inside sample apartment');
 
-  const report = buildSpaceSummaryReport(layout, heightCm, roomFurniture, {}, [
+  const report = buildSpaceSummaryReport(layout, heightCm, roomFurniture, new Map(), [
     { id: 'glb-1', name: 'Nordic Lounge Chair', widthCm: 82, depthCm: 78, heightCm: 76 },
   ]);
   assert.equal(report.calibrated, true);
@@ -67,4 +67,27 @@ test('computeGlbNormalizationScale normalizes mm, cm, tiny, and meter assets', (
   assert.equal(computeGlbNormalizationScale({ x: 220, y: 85, z: 90 }), 0.01);
   assert.equal(computeGlbNormalizationScale({ x: 2.2, y: 0.85, z: 0.9 }), 1);
   assert.equal(computeGlbNormalizationScale({ x: 0.05, y: 0.02, z: 0.02 }), 20);
+});
+
+test('spec sheet uses final local dimensions per room once and ignores orphaned furniture', () => {
+  const {layout, heightCm} = createSampleApartmentData();
+  const furniture = {
+    'sample-living': { items: ['plant'], transforms: {} },
+    'sample-master': { items: ['plant'], transforms: { plant: {scale: 0.9} } },
+    'whole': {items: ['wardrobe#2'], transforms: {}},
+    'removed': {items: ['bookcase'], transforms: {}},
+  };
+  const sizes = new Map([
+    ['sample-living', {plant: {width: 63, depth: 58, height: 89}}],
+    ['sample-master', {plant: {width: 56.7, depth: 52.2, height: 80.1}}],
+    ['whole', {'wardrobe#2': {width: 120, depth: 60, height: 238.5}}],
+  ]);
+  const report = buildSpaceSummaryReport(layout, heightCm, furniture, sizes);
+  assert.deepEqual(report.furnitureRows.map(r => [r.roomName, r.widthCm, r.depthCm, r.heightCm]), [
+    ['客餐廳', 63, 58, 89],
+    ['主臥室', 56.7, 52.2, 80.1],
+    ['全屋配置', 120, 60, 238.5],
+  ]);
+  assert.ok(formatSpaceSummaryCsv(report).includes('"238.5"'));
+  assert.ok(formatSpaceSummaryMarkdown(report).includes('238.5'));
 });

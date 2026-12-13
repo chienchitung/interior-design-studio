@@ -1,7 +1,7 @@
 import type {
   EmptyRoomFurnishingKey,
   EmptySpaceLayout,
-  FurnitureSizes,
+  FurnitureSize,
   Point2D,
   RoomFurniture,
 } from '../types';
@@ -110,11 +110,17 @@ const FALLBACK_BASE_SIZES: Record<string, { width: number; depth: number; height
   bath_tub: { width: 152, depth: 76, height: 60 },
 };
 
+// A key such as "curtains" can occur in multiple rooms with different geometry.
+// Store local dimensions after scaling, before rotation, as shown in the editor.
+export type ModelSizesByRoom = Map<string, Partial<Record<EmptyRoomFurnishingKey, FurnitureSize>>>;
+
+const cm = (value: number) => Math.round(value * 10) / 10;
+
 export function buildSpaceSummaryReport(
   layout: EmptySpaceLayout,
   heightCm: number,
   roomFurniture: RoomFurniture,
-  measured: FurnitureSizes = {},
+  sizesByRoom: ModelSizesByRoom = new Map(),
   customGlbs: CustomGlbSpec[] = [],
 ): SpaceSummaryReport {
   const { outline } = traceRooms(layout.walls);
@@ -140,24 +146,23 @@ export function buildSpaceSummaryReport(
 
   const furnitureRows: FurnitureBomRow[] = [];
   for (const [scope, bundle] of Object.entries(roomFurniture)) {
-    const roomName =
-      scope === 'whole'
-        ? '全屋配置'
-        : layout.rooms.find((r) => r.id === scope)?.name ?? '未命名空間';
+    const roomName = scope === 'whole' ? '全屋配置' : layout.rooms.find((r) => r.id === scope)?.name;
+    // Match the viewer when loading an older project with removed rooms.
+    if (roomName === undefined) continue;
     for (const key of bundle.items) {
       const kind = kindOf(key);
-      const base =
-        measured[key] ??
-        FALLBACK_BASE_SIZES[kind] ?? { width: 100, depth: 60, height: 80 };
-      const dim = furnitureSize(base, bundle.transforms[key]);
+      const dim = sizesByRoom.get(scope)?.[key] ?? furnitureSize(
+        FALLBACK_BASE_SIZES[kind] ?? { width: 100, depth: 60, height: 80 },
+        bundle.transforms[key],
+      );
       const suffix = key.includes('#') ? ` #${key.split('#')[1]}` : '';
       furnitureRows.push({
         roomName,
         key,
         label: (DEFAULT_LABELS[kind] ?? kind) + suffix,
-        widthCm: Math.round(dim.width),
-        depthCm: Math.round(dim.depth),
-        heightCm: Math.round(dim.height),
+        widthCm: cm(dim.width),
+        depthCm: cm(dim.depth),
+        heightCm: cm(dim.height),
         source: 'parametric',
       });
     }
@@ -168,9 +173,9 @@ export function buildSpaceSummaryReport(
       roomName: '匯入寫實模型',
       key: glb.id,
       label: glb.name,
-      widthCm: Math.round(glb.widthCm),
-      depthCm: Math.round(glb.depthCm),
-      heightCm: Math.round(glb.heightCm),
+      widthCm: cm(glb.widthCm),
+      depthCm: cm(glb.depthCm),
+      heightCm: cm(glb.heightCm),
       source: 'custom_glb',
     });
   }
