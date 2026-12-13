@@ -6,6 +6,28 @@ import { Walkthrough, type WalkRig } from './Walkthrough';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { FLOOR_PLAN_FURNISHING_ITEMS } from './FloorPlanFurnishingPanel';
 import { buildFloorPlanModel, checkPlacements, fitInitialPosition } from '../services/floorPlanModel';
+import {
+  applyPhotorealisticRenderer,
+  computeShadowCameraConfig,
+  createFabricFurnitureMaterial,
+  createFloorMaterial,
+  createPlasterWallMaterial,
+  createRugMaterial,
+  createWindowGlassMaterial,
+  createWoodFurnitureMaterial,
+  FLOOR_FINISH_PRESETS,
+  LIGHTING_PRESETS,
+  type FloorFinishPreset,
+  type SceneLightingPreset,
+} from '../services/pbrMaterials';
+import {
+  disposeCustomGlbGroup,
+  loadCustomGlbFile,
+  type CustomGlbAsset,
+} from '../services/customGlbLoader';
+import { buildSpaceSummaryReport } from '../services/spaceSummary';
+import { SpaceSpecModal } from './SpaceSpecModal';
+import { FileSpreadsheet, RotateCw, Trash2, Upload } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -25,23 +47,25 @@ interface FloorPlanEmptyViewerProps {
   selectedFurnishing?: EmptyRoomFurnishingKey | null;
   onSelectFurnishing?: (key: EmptyRoomFurnishingKey, roomId:string|null) => void;
   onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => void;
+  realScenes?: File[];
+  onSaveWalkCapture?: (imageDataUrl: string, styleLabel: string) => void;
 }
 
 const getFurnishingPalette = (style: DesignStyle) => {
   switch (style) {
     case DesignStyle.SCANDINAVIAN:
     case DesignStyle.JAPANDI:
-      return { fabric: 0xd6c7ae, wood: 0xb88b5f, accent: 0x66735b, metal: 0xd8c39f };
+      return { fabric: 0xd9cbb5, wood: 0xb98d62, accent: 0x67755e, metal: 0xcfb68e };
     case DesignStyle.INDUSTRIAL:
-      return { fabric: 0x4b4f55, wood: 0x6b503b, accent: 0xb56a3c, metal: 0x32363a };
+      return { fabric: 0x4f545c, wood: 0x6b4e38, accent: 0xb56a3c, metal: 0x2d3136 };
     case DesignStyle.LUXURY:
-      return { fabric: 0xddd2c4, wood: 0x5d4638, accent: 0x28415f, metal: 0xc6a45f };
+      return { fabric: 0xe0d6c8, wood: 0x574133, accent: 0x26415e, metal: 0xd4b26a };
     case DesignStyle.BOHEMIAN:
-      return { fabric: 0xc27c5a, wood: 0x8f6846, accent: 0x3f7b6f, metal: 0xb79261 };
+      return { fabric: 0xc77d5b, wood: 0x916a48, accent: 0x3b7a6e, metal: 0xbe955c };
     case DesignStyle.COASTAL:
-      return { fabric: 0xdce6ea, wood: 0xb89f7c, accent: 0x4f8fa7, metal: 0xd2d6d8 };
+      return { fabric: 0xdfe9ed, wood: 0xbda481, accent: 0x4b8da6, metal: 0xcfd5d8 };
     default:
-      return { fabric: 0xaeb3b8, wood: 0x8a6a4b, accent: 0x4f6f8f, metal: 0xa99b88 };
+      return { fabric: 0xb9bec4, wood: 0x8b6b4c, accent: 0x4b6b8a, metal: 0xb6a892 };
   }
 };
 
@@ -53,7 +77,8 @@ const addBox = (
   rotationY = 0,
   radius = 0,
 ) => {
-  const geometry = radius ? new RoundedBoxGeometry(...size, 2, radius) : new THREE.BoxGeometry(...size);
+  const safeRadius = radius ? Math.min(radius, size[0] * 0.45, size[1] * 0.45, size[2] * 0.45) : 0;
+  const geometry = safeRadius > 0.001 ? new RoundedBoxGeometry(...size, 3, safeRadius) : new THREE.BoxGeometry(...size);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(position[0], position[1], position[2]);
   mesh.rotation.y = rotationY;
@@ -95,14 +120,24 @@ const addFurnitureToScene = (
   scene.add(group);
 
   const palette = getFurnishingPalette(style);
-  const fabricMat = new THREE.MeshStandardMaterial({ color: palette.fabric, roughness: 0.8 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: palette.wood, roughness: 0.68 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.74 });
-  const metalMat = new THREE.MeshStandardMaterial({ color: palette.metal, roughness: 0.45, metalness: 0.18 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2f3034, roughness: 0.65 });
-  const plantMat = new THREE.MeshStandardMaterial({ color: 0x3d7d48, roughness: 0.9 });
-  const rugMat = new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.95, transparent: true, opacity: 0.72 });
-  const wallDecorMat = new THREE.MeshStandardMaterial({ color: 0xf4efe7, roughness: 0.76 });
+  const fabricMat = createFabricFurnitureMaterial(palette.fabric, 0.88);
+  const woodMat = createWoodFurnitureMaterial(palette.wood, 0.54);
+  const accentMat = createFabricFurnitureMaterial(palette.accent, 0.84);
+  const metalMat = new THREE.MeshStandardMaterial({ color: palette.metal, roughness: 0.24, metalness: 0.86, envMapIntensity: 1.2 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.58, metalness: 0.12 });
+  const screenMat = new THREE.MeshPhysicalMaterial({ color: 0x0d1016, roughness: 0.08, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
+  const plantMat = new THREE.MeshStandardMaterial({ color: 0x3b7644, roughness: 0.62, metalness: 0.02 });
+  const plantLightMat = new THREE.MeshStandardMaterial({ color: 0x4f8c52, roughness: 0.58, metalness: 0.02 });
+  const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xd9cfc2, roughness: 0.36, metalness: 0.05 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x3c2c20, roughness: 0.96 });
+  const rugMat = createRugMaterial(palette.fabric, palette.accent);
+  const linenMat = createFabricFurnitureMaterial(0xf5f1e9, 0.86);
+  const lampShadeMat = new THREE.MeshStandardMaterial({
+    color: 0xf8f3e8,
+    roughness: 0.78,
+    emissive: 0xffd296,
+    emissiveIntensity: 0.28,
+  });
 
   const targetRoom = layout.rooms.find(room => room.id === targetRoomId);
   const targetPoints = targetRoom?.polygon ?? [];
@@ -132,165 +167,278 @@ const addFurnitureToScene = (
       rugMat,
     );
     rug.rotation.x = -Math.PI / 2;
-    rug.position.set(xAt(0.62), 0.018, zAt(0.62));
+    rug.position.set(xAt(0.62), 0.012, zAt(0.62));
     rug.receiveShadow = true;
     group.add(rug);
   }
 
   if (has('living_sofa')) {
     const x = xAt(0.66), z = zAt(0.72);
-    addBox(group, [2.3, 0.2, 0.78], [x, 0.2, z], fabricMat, 0, 0.035);
+    // Wooden plinth & upholstered base
+    addBox(group, [2.24, 0.06, 0.76], [x, 0.12, z], woodMat, 0, 0.015);
+    addBox(group, [2.28, 0.16, 0.78], [x, 0.22, z], fabricMat, 0, 0.04);
     for (const side of [-1, 1]) {
-      addBox(group, [0.18, 0.52, 0.85], [x + side*1.08, 0.36, z+0.035], fabricMat, 0, 0.04);
-      addBox(group, [0.975, 0.15, 0.68], [x + side*0.495, 0.375, z-0.05], fabricMat, 0, 0.05);
-      addBox(group, [0.98, 0.58, 0.17], [x + side*0.495, 0.57, z+0.375], fabricMat, 0, 0.06);
-      for (const dz of [-0.3, 0.3]) addCylinder(group, 0.045, 0.035, 0.1, [x + side, 0.05, z+dz], woodMat);
+      // Sculpted padded armrests
+      addBox(group, [0.18, 0.5, 0.85], [x + side * 1.07, 0.37, z + 0.03], fabricMat, 0, 0.055);
+      // Plump seat cushions
+      addBox(group, [0.97, 0.15, 0.7], [x + side * 0.495, 0.375, z - 0.04], fabricMat, 0, 0.055);
+      // Gently reclined back cushions
+      const back = addBox(group, [0.97, 0.5, 0.18], [x + side * 0.495, 0.61, z + 0.34], fabricMat, 0, 0.065);
+      back.rotation.x = 0.11;
+      // Decorative accent throw pillows
+      const pillow = addBox(group, [0.36, 0.34, 0.12], [x + side * 0.76, 0.56, z + 0.17], side < 0 ? accentMat : linenMat, side * -0.22, 0.055);
+      pillow.rotation.x = 0.22;
+      // Tapered wooden legs
+      for (const dz of [-0.31, 0.31]) addCylinder(group, 0.032, 0.02, 0.1, [x + side * 1.01, 0.05, z + dz], woodMat, 14);
     }
   }
 
   if (has('living_coffee_table')) {
     const x = xAt(0.66), z = zAt(0.72) - 1.28;
-    addCylinder(group, 0.42, 0.42, 0.08, [x, 0.34, z], woodMat, 36);
-    for (const xOff of [-0.2, 0.2]) for (const zOff of [-0.18, 0.18]) {
-      addCylinder(group, 0.035, 0.035, 0.3, [x + xOff, 0.15, z + zOff], metalMat, 12);
+    // Chamfered round tabletop & slim lower tray
+    addCylinder(group, 0.42, 0.41, 0.045, [x, 0.355, z], woodMat, 40);
+    addCylinder(group, 0.3, 0.3, 0.02, [x, 0.14, z], woodMat, 32);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      addCylinder(group, 0.018, 0.014, 0.34, [x + Math.cos(a) * 0.27, 0.17, z + Math.sin(a) * 0.27], metalMat, 12);
     }
   }
 
   if (has('living_tv_console')) {
-    addBox(group, [1.7, 0.34, 0.32], [xAt(0.78), 0.22, zAt(0.45)], woodMat);
-    addBox(group, [1.45, 0.7, 0.04], [xAt(0.78), 0.95, zAt(0.45) - 0.1], darkMat);
+    const x = xAt(0.78), z = zAt(0.45);
+    // Low media cabinet with legs, 3 recessed door fronts, and slim metal handles
+    addBox(group, [1.7, 0.34, 0.34], [x, 0.27, z], woodMat, 0, 0.015);
+    for (const dx of [-0.72, 0.72]) for (const dz of [-0.11, 0.11]) {
+      addCylinder(group, 0.016, 0.012, 0.1, [x + dx, 0.05, z + dz], metalMat, 10);
+    }
+    for (const dx of [-0.54, 0, 0.54]) {
+      addBox(group, [0.51, 0.27, 0.014], [x + dx, 0.27, z + 0.174], woodMat, 0, 0.005);
+      addBox(group, [0.1, 0.012, 0.014], [x + dx, 0.36, z + 0.184], metalMat);
+    }
+    // Thin-bezel TV with glossy screen & central stand
+    addBox(group, [0.36, 0.018, 0.18], [x, 0.45, z - 0.04], metalMat, 0, 0.005);
+    addBox(group, [0.08, 0.15, 0.03], [x, 0.53, z - 0.06], darkMat);
+    addBox(group, [1.46, 0.76, 0.032], [x, 0.94, z - 0.07], darkMat, 0, 0.01);
+    addBox(group, [1.41, 0.71, 0.008], [x, 0.94, z - 0.051], screenMat);
   }
 
   if (has('bedroom_bed')) {
     const x = xAt(0.27), z = zAt(0.25);
-    addBox(group, [1.55, 0.22, 2.0], [x, 0.2, z], woodMat);
-    addBox(group, [1.42, 0.2, 1.82], [x, 0.42, z], fabricMat, 0, 0.06);
-    addBox(group, [1.62, 0.75, 0.16], [x, 0.58, z - 1.02], fabricMat, 0, 0.035);
-    addBox(group, [1.49, 0.105, 1.40], [x, 0.535, z + 0.215], wallDecorMat, 0, 0.05);
-    addBox(group, [1.5, 0.065, 0.42], [x, 0.602, z + 0.65], accentMat, 0, 0.03);
-    for (const side of [-1, 1]) {
-      addBox(group, [0.32, 0.32, 0.11], [x + side*0.33,0.74,z-0.51], accentMat, 0, 0.05).rotation.x = -0.24;
+    // Wooden platform base + tapered legs
+    addBox(group, [1.56, 0.18, 2.0], [x, 0.19, z], woodMat, 0, 0.02);
+    for (const sx of [-0.7, 0.7]) for (const sz of [-0.9, 0.9]) {
+      addCylinder(group, 0.028, 0.02, 0.1, [x + sx, 0.05, z + sz], woodMat, 12);
     }
-    addBox(group, [0.55, 0.12, 0.34], [x - 0.36, 0.57, z - 0.72], wallDecorMat, 0, 0.055);
-    addBox(group, [0.55, 0.12, 0.34], [x + 0.36, 0.57, z - 0.72], wallDecorMat, 0, 0.055);
+    // Plush mattress
+    addBox(group, [1.46, 0.21, 1.86], [x, 0.39, z], linenMat, 0, 0.06);
+    // Upholstered headboard with vertical stitch channels
+    addBox(group, [1.62, 0.92, 0.13], [x, 0.56, z - 0.99], fabricMat, 0, 0.045);
+    for (const dx of [-0.46, 0, 0.46]) {
+      addBox(group, [0.42, 0.76, 0.035], [x + dx, 0.6, z - 0.915], fabricMat, 0, 0.016);
+    }
+    // Layered duvet + bed runner
+    addBox(group, [1.52, 0.12, 1.38], [x, 0.51, z + 0.24], linenMat, 0, 0.055);
+    addBox(group, [1.54, 0.06, 0.44], [x, 0.575, z + 0.66], accentMat, 0, 0.028);
+    // Plump sleeping pillows + angled accent pillows
+    for (const side of [-1, 1]) {
+      addBox(group, [0.56, 0.13, 0.36], [x + side * 0.37, 0.56, z - 0.72], linenMat, 0, 0.06);
+      const cushion = addBox(group, [0.34, 0.3, 0.11], [x + side * 0.32, 0.7, z - 0.56], accentMat, side * 0.12, 0.05);
+      cushion.rotation.x = -0.26;
+    }
   }
 
   if (has('bedroom_stands')) {
     const x = xAt(0.27), z = zAt(0.25);
-    addBox(group, [0.34, 0.42, 0.34], [x - 1.0, 0.24, z - 0.76], woodMat);
-    addBox(group, [0.34, 0.42, 0.34], [x + 1.0, 0.24, z - 0.76], woodMat);
+    for (const side of [-1, 1]) {
+      const sx = x + side * 1.0, sz = z - 0.76;
+      addBox(group, [0.38, 0.36, 0.36], [sx, 0.26, sz], woodMat, 0, 0.018);
+      addBox(group, [0.32, 0.13, 0.014], [sx, 0.33, sz + 0.184], woodMat, 0, 0.005);
+      addBox(group, [0.32, 0.13, 0.014], [sx, 0.17, sz + 0.184], woodMat, 0, 0.005);
+      addBox(group, [0.08, 0.012, 0.016], [sx, 0.33, sz + 0.195], metalMat);
+      addBox(group, [0.08, 0.012, 0.016], [sx, 0.17, sz + 0.195], metalMat);
+      for (const lx of [-0.14, 0.14]) for (const lz of [-0.13, 0.13]) {
+        addCylinder(group, 0.014, 0.01, 0.08, [sx + lx, 0.04, sz + lz], metalMat, 10);
+      }
+    }
   }
 
   if (has('dining_set')) {
     const x = xAt(0.38), z = zAt(0.64);
-    addBox(group, [1.25, 0.1, 0.82], [x, 0.76, z], woodMat);
-    addCylinder(group, 0.06, 0.06, 0.72, [x, 0.38, z], woodMat, 16);
+    // Beveled wood tabletop with 4 refined tapered legs
+    addBox(group, [1.28, 0.055, 0.84], [x, 0.745, z], woodMat, 0, 0.02);
+    for (const lx of [-0.54, 0.54]) for (const lz of [-0.33, 0.33]) {
+      addCylinder(group, 0.026, 0.018, 0.72, [x + lx, 0.36, z + lz], woodMat, 14);
+    }
     const chairOffsets: Array<[number, number]> = transform?.planCenterPx
       ? [[-0.32, -0.56], [0.32, -0.56], [-0.32, 0.56], [0.32, 0.56]]
       : [[-0.82, 0], [0.82, 0], [0, -0.62], [0, 0.62]];
     chairOffsets.forEach(([ox, oz]) => {
-      addBox(group, [0.34, 0.38, 0.34], [x + ox, 0.24, z + oz], fabricMat);
-      addBox(group, [0.34, 0.5, 0.06], [x + ox + (oz ? 0 : Math.sign(ox)*0.14), 0.58, z + oz + Math.sign(oz)*0.14], fabricMat, oz ? 0 : Math.PI/2);
+      const cx = x + ox, cz = z + oz;
+      // Upholstered seat pad + 4 slim legs + angled backrest
+      addBox(group, [0.38, 0.055, 0.38], [cx, 0.44, cz], fabricMat, 0, 0.022);
+      for (const lx of [-0.15, 0.15]) for (const lz of [-0.15, 0.15]) {
+        addCylinder(group, 0.014, 0.011, 0.42, [cx + lx, 0.21, cz + lz], woodMat, 10);
+      }
+      const back = addBox(
+        group,
+        [0.37, 0.38, 0.045],
+        [cx + (oz ? 0 : Math.sign(ox) * 0.165), 0.66, cz + Math.sign(oz) * 0.165],
+        fabricMat,
+        oz ? 0 : Math.PI / 2,
+        0.02,
+      );
+      if (oz) back.rotation.x = Math.sign(oz) * 0.08;
+      else back.rotation.z = -Math.sign(ox) * 0.08;
     });
   }
 
   if (has('office_desk')) {
     const x = xAt(0.32), z = zAt(0.44);
-    addBox(group, [1.15, 0.08, 0.58], [x, 0.74, z], woodMat);
-    for (const xOff of [-0.49, 0.49]) for (const zOff of [-0.21, 0.21]) {
-      addBox(group, [0.06, 0.7, 0.06], [x + xOff, 0.35, z + zOff], metalMat);
+    addBox(group, [1.2, 0.045, 0.6], [x, 0.74, z], woodMat, 0, 0.015);
+    for (const xOff of [-0.52, 0.52]) for (const zOff of [-0.23, 0.23]) {
+      addBox(group, [0.036, 0.72, 0.036], [x + xOff, 0.36, z + zOff], metalMat, 0, 0.008);
     }
-    addBox(group, [0.42, 0.44, 0.42], [x, 0.26, z + 0.68], darkMat);
+    // Monitor on desk
+    addBox(group, [0.16, 0.014, 0.13], [x, 0.77, z - 0.14], metalMat, 0, 0.004);
+    addBox(group, [0.035, 0.14, 0.024], [x, 0.84, z - 0.16], metalMat);
+    addBox(group, [0.56, 0.33, 0.024], [x, 1.04, z - 0.15], darkMat, 0, 0.008);
+    addBox(group, [0.53, 0.3, 0.006], [x, 1.04, z - 0.136], screenMat);
+    // Ergonomic chair
+    const cz = z + 0.62;
+    addCylinder(group, 0.24, 0.24, 0.03, [x, 0.03, cz], metalMat, 16);
+    addCylinder(group, 0.025, 0.025, 0.4, [x, 0.23, cz], metalMat, 12);
+    addBox(group, [0.44, 0.065, 0.44], [x, 0.45, cz], darkMat, 0, 0.025);
+    const chairBack = addBox(group, [0.42, 0.46, 0.055], [x, 0.72, cz + 0.19], darkMat, 0, 0.022);
+    chairBack.rotation.x = 0.08;
   }
 
   if (has('wardrobe')) {
     const size=furnitureSize(wardrobeBase,transform);
     const w=size.width/100,d=size.depth/100,h=size.height/100;
     const x=xAt(0.17), z=zAt(0.37), count=doorCount(size.width);
-    const panel=Math.min(.018,d/4), gap=Math.min(.003,w/10,h/10);
-    addBox(group,[w,h,d-panel],[x,h/2,z-panel/2],darkMat);
+    const panel=Math.min(.02,d/4), gap=Math.min(.004,w/10,h/10);
+    const plinth = Math.min(0.08, h * 0.08);
+    // Recessed plinth kickplate + main cabinet carcass
+    addBox(group, [w - 0.02, plinth, d - 0.04], [x, plinth / 2, z - 0.01], darkMat);
+    addBox(group, [w, h - plinth, d - panel], [x, plinth + (h - plinth) / 2, z - panel / 2], woodMat, 0, 0.006);
     for(let i=0;i<count;i++){
       const cx=x-w/2+(i+.5)*w/count;
-      addBox(group,[w/count-gap,h-gap,panel],[cx,h/2,z+d/2-panel/2],woodMat);
+      addBox(group,[w/count-gap,h-plinth-gap,panel],[cx,plinth+(h-plinth)/2,z+d/2-panel/2],woodMat,0,0.004);
       const handleX=cx+(i%2?-1:1)*w/count*.38;
-      addBox(group,[Math.min(.012,w/10),Math.min(.26,h*.4),panel/3],[handleX,h/2,z+d/2-panel/6],metalMat);
+      addBox(group,[Math.min(.014,w/10),Math.min(.32,h*.35),Math.min(.016,panel)],[handleX,Math.min(1.08,h*0.52),z+d/2+0.004],metalMat,0,0.004);
     }
   }
 
   if (has('bookcase')) {
     const x = xAt(0.82), z = zAt(0.28);
-    addBox(group, [1.45, 1.85, 0.025], [x, 0.925, z - 0.13], woodMat);
+    addBox(group, [1.45, 1.85, 0.024], [x, 0.925, z - 0.13], woodMat);
     for (const side of [-1, 1]) {
-      addBox(group, [0.045, 1.85, 0.3], [x + side*0.7, 0.925, z], woodMat);
-      addBox(group, [1.36, 0.045, 0.3], [x, 0.925 + side*0.9, z], woodMat);
+      addBox(group, [0.04, 1.85, 0.3], [x + side * 0.705, 0.925, z], woodMat, 0, 0.006);
+      addBox(group, [1.38, 0.04, 0.3], [x, 0.925 + side * 0.905, z], woodMat, 0, 0.006);
     }
+    const bookColors = [accentMat, linenMat, darkMat, ceramicMat];
     for (let i = 0; i < 4; i++) {
-      addBox(group, [1.34, 0.035, 0.3], [x, 0.35 + i * 0.38, z - 0.01], wallDecorMat);
+      const sy = 0.36 + i * 0.38;
+      addBox(group, [1.36, 0.032, 0.29], [x, sy, z], woodMat, 0, 0.005);
+      // Stylized books & ceramic decor blocks on each shelf
+      const baseBookX = x - 0.52 + (i % 2) * 0.28;
+      for (let b = 0; b < 5; b++) {
+        const bh = 0.21 + ((i + b) % 3) * 0.03;
+        addBox(group, [0.038, bh, 0.19], [baseBookX + b * 0.044, sy + 0.016 + bh / 2, z + 0.01], bookColors[(i + b) % bookColors.length], 0, 0.004);
+      }
     }
   }
 
   if (has('curtains')) {
+    // Curtain rod + pleated soft vertical drape folds
+    addCylinder(group, 0.012, 0.012, widthM * 0.72, [xAt(0.5), 2.12, minZ + 0.08], metalMat, 12).rotation.z = Math.PI / 2;
     [0.22, 0.5, 0.78].forEach(ratio => {
-      addBox(group, [0.18, 1.65, 0.035], [xAt(ratio), 0.95, minZ + 0.08], fabricMat);
-      addBox(group, [0.18, 1.65, 0.035], [xAt(ratio) + 0.2, 0.95, minZ + 0.08], fabricMat);
+      for (let pleat = 0; pleat < 4; pleat++) {
+        addCylinder(group, 0.042, 0.048, 1.98, [xAt(ratio) + pleat * 0.075, 1.12, minZ + 0.085 + (pleat % 2) * 0.018], linenMat, 12);
+      }
     });
   }
 
   if (has('floor_lamp')) {
     const x = xAt(0.86), z = zAt(0.76);
-    addCylinder(group, 0.05, 0.16, 0.08, [x, 0.04, z], metalMat, 24);
-    addCylinder(group, 0.025, 0.025, 1.35, [x, 0.74, z], metalMat, 16);
-    addCylinder(group, 0.2, 0.28, 0.28, [x, 1.52, z], wallDecorMat, 24);
-    const bulb = new THREE.PointLight(0xffd39a, 0.45, 4);
-    bulb.position.set(x, 1.42, z);
+    addCylinder(group, 0.14, 0.16, 0.03, [x, 0.015, z], metalMat, 28);
+    addCylinder(group, 0.014, 0.016, 1.44, [x, 0.74, z], metalMat, 16);
+    addCylinder(group, 0.17, 0.24, 0.3, [x, 1.54, z], lampShadeMat, 28);
+    const bulb = new THREE.PointLight(0xffcf91, 0.85, 5.5, 2);
+    bulb.position.set(x, 1.48, z);
     group.add(bulb);
   }
 
   if (has('table_lamp')) {
     const x = xAt(0.35), z = zAt(0.42);
-    addCylinder(group, 0.06, 0.06, 0.12, [x, 0.82, z], metalMat, 18);
-    addCylinder(group, 0.12, 0.18, 0.2, [x, 0.98, z], wallDecorMat, 18);
+    addCylinder(group, 0.055, 0.075, 0.16, [x, 0.84, z], ceramicMat, 22);
+    addCylinder(group, 0.1, 0.15, 0.18, [x, 1.0, z], lampShadeMat, 22);
   }
 
   if (has('plant')) {
     const x = xAt(0.84), z = zAt(0.82);
-    addCylinder(group, 0.18, 0.16, 0.32, [x, 0.16, z], woodMat, 24);
-    [[0, 0.62, 0], [-0.16, 0.54, 0.08], [0.16, 0.5, -0.1], [0.08, 0.75, 0.12]].forEach(([ox, oy, oz]) => {
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), plantMat);
-      leaf.position.set(x + ox, oy, z + oz);
-      leaf.scale.set(1.05, 0.65, 0.8);
-      leaf.castShadow = true;
-      group.add(leaf);
+    // Ceramic pot + soil + branched stems + layered organic foliage
+    addCylinder(group, 0.17, 0.135, 0.34, [x, 0.17, z], ceramicMat, 28);
+    addCylinder(group, 0.155, 0.155, 0.02, [x, 0.33, z], soilMat, 20);
+    const stems: Array<[number, number, number, number]> = [
+      [0, 0.58, 0, 0.05],
+      [-0.07, 0.5, 0.05, -0.22],
+      [0.08, 0.52, -0.04, 0.25],
+      [0.02, 0.66, 0.06, 0.12],
+    ];
+    stems.forEach(([ox, oy, oz, tilt], idx) => {
+      const stemH = oy - 0.32;
+      const stem = addCylinder(group, 0.008, 0.013, stemH, [x + ox * 0.5, 0.33 + stemH / 2, z + oz * 0.5], woodMat, 8);
+      stem.rotation.z = tilt;
+      for (let k = 0; k < 3; k++) {
+        const angle = idx * 1.4 + k * 2.1;
+        const leaf = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 14, 10),
+          (idx + k) % 2 === 0 ? plantMat : plantLightMat,
+        );
+        leaf.scale.set(1.35, 0.16, 0.72);
+        leaf.position.set(x + ox + Math.cos(angle) * 0.09, oy + k * 0.07, z + oz + Math.sin(angle) * 0.09);
+        leaf.rotation.set(0.28, angle, 0.18);
+        leaf.castShadow = true;
+        leaf.receiveShadow = true;
+        group.add(leaf);
+      }
     });
   }
 
   if (has('wall_art')) {
-    addBox(group, [0.85, 0.62, 0.035], [xAt(0.64), 1.35, minZ + 0.12], wallDecorMat);
-    addBox(group, [0.72, 0.44, 0.04], [xAt(0.64), 1.35, minZ + 0.145], accentMat);
+    addBox(group, [0.88, 0.65, 0.028], [xAt(0.64), 1.38, minZ + 0.11], woodMat, 0, 0.006);
+    addBox(group, [0.81, 0.58, 0.012], [xAt(0.64), 1.38, minZ + 0.124], linenMat);
+    addBox(group, [0.58, 0.38, 0.012], [xAt(0.64), 1.38, minZ + 0.132], accentMat);
   }
 
   if (has('mirror')) {
     const mirror = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.36, 0.36, 0.035, 36),
-      new THREE.MeshStandardMaterial({ color: 0xdde5eb, roughness: 0.22, metalness: 0.55 }),
+      new THREE.CylinderGeometry(0.36, 0.36, 0.016, 40),
+      new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.04, metalness: 0.96, envMapIntensity: 1.4 }),
     );
     mirror.rotation.x = Math.PI / 2;
-    mirror.position.set(xAt(0.42), 1.35, maxZ - 0.12);
+    mirror.position.set(xAt(0.42), 1.38, maxZ - 0.12);
     mirror.castShadow = true;
     group.add(mirror);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.365, 0.016, 12, 48), metalMat);
+    rim.position.set(xAt(0.42), 1.38, maxZ - 0.12);
+    rim.castShadow = true;
+    group.add(rim);
   }
 
   if (has('vase')) {
     const x = xAt(0.66), z = zAt(0.72) - 1.28;
-    addCylinder(group, 0.09, 0.12, 0.24, [x + 0.18, 0.5, z], accentMat, 18);
+    addCylinder(group, 0.065, 0.095, 0.18, [x + 0.18, 0.47, z], ceramicMat, 22);
+    addCylinder(group, 0.032, 0.065, 0.08, [x + 0.18, 0.59, z], ceramicMat, 22);
   }
 
   if (has('diffuser')) {
     const x = xAt(0.38), z = zAt(0.64);
-    addCylinder(group, 0.06, 0.08, 0.18, [x - 0.18, 0.9, z], wallDecorMat, 16);
-    [-0.05, 0, 0.05].forEach(offset => {
-      const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.42, 8), woodMat);
-      reed.position.set(x - 0.18 + offset, 1.16, z);
+    addCylinder(group, 0.055, 0.075, 0.16, [x - 0.18, 0.86, z], ceramicMat, 18);
+    [-0.04, 0, 0.04].forEach(offset => {
+      const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.36, 8), woodMat);
+      reed.position.set(x - 0.18 + offset, 1.08, z);
       reed.rotation.z = offset * 2.2;
       group.add(reed);
     });
@@ -342,6 +490,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   selectedFurnishing = null,
   onSelectFurnishing,
   onFurnitureTransformChange,
+  realScenes = [],
+  onSaveWalkCapture,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -391,8 +541,43 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   }, []);
 
   const [walking, setWalking] = useState(false);
+  const [lightingPreset, setLightingPreset] = useState<SceneLightingPreset>('daylight');
+  const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('oak');
+  const [showSpecModal, setShowSpecModal] = useState(false);
+  const [customGlbs, setCustomGlbs] = useState<CustomGlbAsset[]>([]);
+  const [selectedCustomGlbId, setSelectedCustomGlbId] = useState<string | null>(null);
+  const [glbError, setGlbError] = useState<string | null>(null);
+  const [glbLoading, setGlbLoading] = useState(false);
+  const [isDraggingGlb, setIsDraggingGlb] = useState(false);
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
+  const customGlbsRef = useRef<CustomGlbAsset[]>([]);
+  customGlbsRef.current = customGlbs;
+  const measuredCacheRef = useRef<FurnitureSizes>({});
+
+  useEffect(() => {
+    return () => {
+      customGlbsRef.current.forEach((asset) => disposeCustomGlbGroup(asset.group));
+    };
+  }, []);
+
   const walkRig = useRef<WalkRig | null>(null);
   const walkingRef = useRef(false);
+  const lightingPresetRef = useRef<SceneLightingPreset>(lightingPreset);
+  lightingPresetRef.current = lightingPreset;
+  const floorFinishRef = useRef<FloorFinishPreset>(floorFinish);
+  floorFinishRef.current = floorFinish;
+  const sceneRigRef = useRef<{
+    renderer: THREE.WebGLRenderer;
+    ambient: THREE.AmbientLight;
+    hemi: THREE.HemisphereLight;
+    keyLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    interiorLights: THREE.PointLight[];
+    floor: THREE.Mesh;
+    isShapeFloor: boolean;
+    widthM: number;
+    depthM: number;
+  } | null>(null);
   const exitWalk = useCallback(() => setWalking(false), []);
   const [wallId, setWallId] = useState<string | null>(null);
   const [measurement, setMeasurement] = useState('');
@@ -404,20 +589,81 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const isolated = React.useMemo(()=>isolatedRooms(layout.rooms,model.pieces),[layout.rooms,model]);
   const invalidate = useRef<() => void>(() => {});
 
+  const handleImportGlbFiles = useCallback(async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    const file = Array.from(files).find((f) => /\.(glb|gltf)$/i.test(f.name));
+    if (!file) {
+      setGlbError('請選擇 .glb 或 .gltf 格式的 3D 模型檔案。');
+      return;
+    }
+    const scene = sceneRef.current;
+    if (!scene) return;
+    setGlbLoading(true);
+    setGlbError(null);
+    try {
+      const targetRoom = layout.rooms.find((r) => r.id === activeRoomRef.current);
+      const spawnCm = targetRoom && targetRoom.polygon.length >= 3
+        ? {
+            x: targetRoom.polygon.reduce((s, p) => s + p.x, 0) / targetRoom.polygon.length,
+            z: targetRoom.polygon.reduce((s, p) => s + p.y, 0) / targetRoom.polygon.length,
+          }
+        : {
+            x: (layout.bounds.minX + layout.bounds.maxX) / 2,
+            z: (layout.bounds.minY + layout.bounds.maxY) / 2,
+          };
+      const asset = await loadCustomGlbFile(file, spawnCm);
+      scene.add(asset.group);
+      setCustomGlbs((prev) => [...prev, asset]);
+      setSelectedCustomGlbId(asset.id);
+      invalidate.current();
+    } catch (err) {
+      setGlbError(err instanceof Error ? err.message : '匯入 3D 模型失敗，請確認檔案未損壞。');
+    } finally {
+      setGlbLoading(false);
+    }
+  }, [layout]);
+
+  const updateCustomGlb = useCallback((id: string, updater: (asset: CustomGlbAsset) => CustomGlbAsset) => {
+    setCustomGlbs((prev) =>
+      prev.map((asset) => {
+        if (asset.id !== id) return asset;
+        const next = updater(asset);
+        next.group.position.set(next.xCm / 100, 0, next.zCm / 100);
+        next.group.rotation.y = THREE.MathUtils.degToRad(next.rotationDeg);
+        next.group.scale.setScalar(next.scale);
+        return next;
+      }),
+    );
+    invalidate.current();
+  }, []);
+
+  const removeCustomGlb = useCallback((id: string) => {
+    setCustomGlbs((prev) => {
+      const target = prev.find((a) => a.id === id);
+      if (target) {
+        sceneRef.current?.remove(target.group);
+        disposeCustomGlbGroup(target.group);
+      }
+      return prev.filter((a) => a.id !== id);
+    });
+    setSelectedCustomGlbId((prev) => (prev === id ? null : prev));
+    invalidate.current();
+  }, []);
+
   React.useLayoutEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
+    const initialPreset = LIGHTING_PRESETS[lightingPresetRef.current];
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-    scene.background = new THREE.Color(0x050505);
+    scene.background = new THREE.Color(initialPreset.backgroundOrbit);
 
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
     const eyes = new THREE.PerspectiveCamera(68,1,0.025,200);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    const disposeEnvironment = applyPhotorealisticRenderer(renderer, scene, initialPreset.exposure);
     mount.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -428,7 +674,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerStart: { x: number; y: number } | null = null;
-    let dragState: { key: EmptyRoomFurnishingKey; group: THREE.Group; startPoint: THREE.Vector3; startPosition: THREE.Vector3 } | null = null;
+    let dragState: {
+      key?: EmptyRoomFurnishingKey;
+      customGlbId?: string;
+      group: THREE.Group;
+      startPoint: THREE.Vector3;
+      startPosition: THREE.Vector3;
+    } | null = null;
     const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const setPointer = (event: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -437,16 +689,33 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     };
     const findFurnitureGroup = (event: PointerEvent) => {
       setPointer(event);
-      const hit = raycaster.intersectObjects(furnitureGroupsRef.current, true)[0];
+      const candidates = [
+        ...furnitureGroupsRef.current,
+        ...customGlbsRef.current.map((a) => a.group),
+      ];
+      const hit = raycaster.intersectObjects(candidates, true)[0];
       let object: THREE.Object3D | null = hit?.object ?? null;
-      while (object && !object.userData.furnishingKey) object = object.parent;
+      while (object && !object.userData.furnishingKey && !object.userData.customGlbId) object = object.parent;
       return object instanceof THREE.Group ? object : null;
     };
     const onPointerDown = (event: PointerEvent) => {
       if (walkingRef.current) return;
       pointerStart = { x: event.clientX, y: event.clientY };
       const group = findFurnitureGroup(event);
+      if (group?.userData.customGlbId) {
+        const customGlbId = group.userData.customGlbId as string;
+        setSelectedCustomGlbId(customGlbId);
+        if (cameraViewRef.current !== 'top') return;
+        const startPoint = new THREE.Vector3();
+        if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return;
+        dragState = { customGlbId, group, startPoint, startPosition: group.position.clone() };
+        controls.enabled = false;
+        renderer.domElement.style.cursor = 'grabbing';
+        renderer.domElement.setPointerCapture(event.pointerId);
+        return;
+      }
       if (!group?.userData.furnishingKey) return;
+      setSelectedCustomGlbId(null);
       const key = group.userData.furnishingKey as EmptyRoomFurnishingKey;
       onSelectFurnishingRef.current?.(key, group.userData.roomId);
       if (group.userData.roomId !== activeRoomRef.current) { pointerStart = null; return; }
@@ -476,13 +745,24 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (dragState) {
         const deltaXcm = (dragState.group.position.x - dragState.startPosition.x) * 100;
         const deltaZcm = (dragState.group.position.z - dragState.startPosition.z) * 100;
-        const previous = furnitureTransformsRef.current[dragState.key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
-        if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) onFurnitureTransformChangeRef.current?.(dragState.key, {
-          ...previous,
-          offsetXcm: Math.round((previous.offsetXcm + deltaXcm) / 5) * 5,
-          offsetZcm: Math.round((previous.offsetZcm + deltaZcm) / 5) * 5,
-        });
-        dragState.group.position.copy(dragState.startPosition);
+        if (dragState.customGlbId) {
+          const glbId = dragState.customGlbId;
+          if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) {
+            const nextX = Math.round((dragState.group.position.x * 100) / 5) * 5;
+            const nextZ = Math.round((dragState.group.position.z * 100) / 5) * 5;
+            updateCustomGlb(glbId, (asset) => ({ ...asset, xCm: nextX, zCm: nextZ }));
+          } else {
+            dragState.group.position.copy(dragState.startPosition);
+          }
+        } else if (dragState.key) {
+          const previous = furnitureTransformsRef.current[dragState.key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+          if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) onFurnitureTransformChangeRef.current?.(dragState.key, {
+            ...previous,
+            offsetXcm: Math.round((previous.offsetXcm + deltaXcm) / 5) * 5,
+            offsetZcm: Math.round((previous.offsetZcm + deltaZcm) / 5) * 5,
+          });
+          dragState.group.position.copy(dragState.startPosition);
+        }
         selectionHelperRef.current?.setFromObject(dragState.group);
         invalidate.current();
         dragState = null;
@@ -493,10 +773,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       }
       if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) return;
       const group = findFurnitureGroup(event);
+      if (group?.userData.customGlbId) {
+        setSelectedCustomGlbId(group.userData.customGlbId as string);
+        return;
+      }
       if (group?.userData.furnishingKey) {
+        setSelectedCustomGlbId(null);
         onSelectFurnishingRef.current?.(group.userData.furnishingKey as EmptyRoomFurnishingKey, group.userData.roomId);
         return;
       }
+      setSelectedCustomGlbId(null);
       const hit = raycaster.intersectObject(structure, true).find(item => item.object.visible);
       const wall = layout.walls.find(w => w.id === hit?.object.parent?.userData.wallId);
       setWallId(wall?.id ?? null);
@@ -507,30 +793,61 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerUp);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+    const ambient = new THREE.AmbientLight(initialPreset.ambientColor, initialPreset.ambientOrbit);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.65);
-    keyLight.position.set(3, 6, 5);
+    const shadowCfg = computeShadowCameraConfig(layout.bounds, heightCm, initialPreset.keyAngle);
+    const keyLight = new THREE.DirectionalLight(initialPreset.keyColor, initialPreset.keyIntensity);
+    keyLight.position.set(...shadowCfg.position);
+    keyLight.target.position.set(shadowCfg.centerX, 0, shadowCfg.centerZ);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.normalBias = 0.015;
-    keyLight.shadow.radius = 3;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.left = -shadowCfg.halfExtent;
+    keyLight.shadow.camera.right = shadowCfg.halfExtent;
+    keyLight.shadow.camera.top = shadowCfg.halfExtent;
+    keyLight.shadow.camera.bottom = -shadowCfg.halfExtent;
+    keyLight.shadow.camera.near = shadowCfg.near;
+    keyLight.shadow.camera.far = shadowCfg.far;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.radius = 2.5;
     scene.add(keyLight);
+    scene.add(keyLight.target);
 
-    const fillLight = new THREE.HemisphereLight(0xdce8ff, 0x151515, 0.55);
+    const rimLight = new THREE.DirectionalLight(initialPreset.rimColor, initialPreset.rimIntensity);
+    rimLight.position.set(
+      shadowCfg.centerX - (shadowCfg.position[0] - shadowCfg.centerX) * 0.85,
+      Math.max(4, shadowCfg.position[1] * 0.65),
+      shadowCfg.centerZ - (shadowCfg.position[2] - shadowCfg.centerZ) * 0.85,
+    );
+    scene.add(rimLight);
+
+    const fillLight = new THREE.HemisphereLight(initialPreset.hemiSky, initialPreset.hemiGround, initialPreset.hemiOrbit);
     scene.add(fillLight);
+
+    // Subtle interior ceiling fill lights per room (activated in Walkthrough / Evening mode)
+    const interiorCenters = layout.rooms.length > 0
+      ? layout.rooms.slice(0, 6).map(room => {
+          const pts = room.polygon;
+          const cx = pts.reduce((s, p) => s + p.x, 0) / Math.max(1, pts.length);
+          const cy = pts.reduce((s, p) => s + p.y, 0) / Math.max(1, pts.length);
+          return { x: cx / 100, z: cy / 100 };
+        })
+      : [{ x: shadowCfg.centerX, z: shadowCfg.centerZ }];
+    const interiorLights = interiorCenters.map(({ x, z }) => {
+      const light = new THREE.PointLight(initialPreset.interiorLampColor, 0, 9.5, 1.8);
+      light.position.set(x, Math.max(1.8, heightCm / 100 - 0.18), z);
+      scene.add(light);
+      return light;
+    });
 
     const {minX, maxX, minY, maxY} = layout.bounds;
     const widthM = (maxX - minX) / 100;
     const depthM = (maxY - minY) / 100;
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xa89d8f,
-      roughness: 0.75,
-      metalness: 0.02,
-    });
     const {outline}=traceRooms(layout.walls);
-    const slab = outline.length ? new THREE.ShapeGeometry(new THREE.Shape(outline.map(p=>
+    const isShapeFloor = outline.length > 0;
+    const floorMat = createFloorMaterial(floorFinishRef.current, isShapeFloor, widthM, depthM);
+    const slab = isShapeFloor ? new THREE.ShapeGeometry(new THREE.Shape(outline.map(p=>
       new THREE.Vector2((p.x-(minX+maxX)/2)/100,((minY+maxY)/2-p.y)/100)
     ))) : new THREE.PlaneGeometry(widthM,depthM);
     const floor = new THREE.Mesh(slab,floorMat);
@@ -541,7 +858,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     scene.add(floor);
 
     const ceiling = new THREE.Mesh(slab.clone(),
-      new THREE.MeshStandardMaterial({color:0xf4f2ed,roughness:1,side:THREE.BackSide}));
+      new THREE.MeshStandardMaterial({color:0xf5f2ec,roughness:0.95,side:THREE.BackSide}));
     ceiling.name = 'WalkCeiling';
     ceiling.rotation.x = -Math.PI/2;
     ceiling.position.copy(floor.position);
@@ -549,7 +866,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     ceiling.visible = false;
     scene.add(ceiling);
 
-    // Offset floor joints add a visible sense of scale at eye level.
+    // Subtle floor seam overlay for architectural scale reference at eye level.
     const joints: number[] = [];
     const rows = Math.min(300, Math.ceil(depthM/0.19));
     for (let row=0; row<rows; row++) {
@@ -566,34 +883,25 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     }
     const lines = new THREE.BufferGeometry();
     lines.setAttribute('position', new THREE.Float32BufferAttribute(joints,3));
-    const seams = new THREE.LineSegments(lines,new THREE.LineBasicMaterial({color:0x584538,transparent:true,opacity:0.22}));
+    const seams = new THREE.LineSegments(lines,new THREE.LineBasicMaterial({color:0x4b3a2e,transparent:true,opacity:0.08}));
     seams.name = 'FloorJoints';
     seams.visible = false;
     scene.add(seams);
 
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xe6e3dd,
-      roughness: 0.82,
-      metalness: 0.0,
-    });
-
+    const wallMat = createPlasterWallMaterial(0xede9e1);
     const capMat = new THREE.MeshStandardMaterial({
-      color: 0xbdb8ad,
-      roughness: 0.7,
+      color: 0xc8c2b7,
+      roughness: 0.72,
     });
+    const doorFrameMat = createWoodFurnitureMaterial(0x7c5534, 0.48);
+    const windowFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x3b3d42,
+      roughness: 0.38,
+      metalness: 0.42,
+    });
+    const glassMat = createWindowGlassMaterial();
+    const trimMat = createWoodFurnitureMaterial(0xd7ccb8, 0.62);
 
-    const doorFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x8a5f33,
-      roughness: 0.42,
-      metalness: 0.04,
-      emissive: 0x1f1207,
-      emissiveIntensity: 0.12,
-    });
-
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x89cce5, transparent: true, opacity: 0.42, roughness: 0.15, depthWrite: false,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({color:0xd5c8b8,roughness:0.7});
     const structure = new THREE.Group();
     structure.name = 'Walls';
     scene.add(structure);
@@ -621,18 +929,48 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       box(0, p.sill, wallMat);
       box(p.head, heightCm, wallMat);
       if (p.opening.type === 'door') {
-        box(0, 1, capMat);
+        // Threshold strip + architectural door jambs & top header casing
+        box(0, 1.2, capMat, p.thickness + 1);
+        const jamb = Math.min(4.5, p.length / 4);
+        box(p.head - 4.5, p.head, doorFrameMat, p.thickness + 2.6);
+        for (const side of [-1, 1]) {
+          if (side < 0 ? p.left : p.right) {
+            box(0, p.head - 4.5, doorFrameMat, p.thickness + 2.6, jamb, side * (p.length - jamb) / 2);
+          }
+        }
       } else {
-        box(p.sill, p.head, glassMat, 1);
-        box(p.sill, p.sill + 4, doorFrameMat, p.thickness + 2);
-        box(p.head - 4, p.head, doorFrameMat, p.thickness + 2);
+        // Reflective glass pane + modern slim dark metal sill, header, jambs & center mullion
+        box(p.sill + 3.5, p.head - 3.5, glassMat, 1.2);
+        box(p.sill, p.sill + 4, windowFrameMat, p.thickness + 3);
+        box(p.head - 4, p.head, windowFrameMat, p.thickness + 2.2);
         const post = Math.min(4, p.length/2);
         for (const side of [-1, 1]) {
           if (side < 0 ? p.left : p.right) {
-            box(p.sill + 4, p.head - 4, doorFrameMat, p.thickness + 2, post, side*(p.length-post)/2);
+            box(p.sill + 4, p.head - 4, windowFrameMat, p.thickness + 2.2, post, side*(p.length-post)/2);
           }
         }
+        if (p.length >= 110) {
+          box(p.sill + 4, p.head - 4, windowFrameMat, 4, 3, 0);
+        }
       }
+    }
+
+    sceneRigRef.current = {
+      renderer,
+      ambient,
+      hemi: fillLight,
+      keyLight,
+      rimLight,
+      interiorLights,
+      floor,
+      isShapeFloor,
+      widthM,
+      depthM,
+    };
+
+    // Re-attach any user-imported realistic .glb furniture across layout/height rebuilds
+    for (const asset of customGlbsRef.current) {
+      scene.add(asset.group);
     }
 
     const bounds = new THREE.Box3().setFromObject(structure).expandByObject(floor);
@@ -669,6 +1007,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
     return () => {
       walkRig.current = null;
+      sceneRigRef.current = null;
+      // Detach custom GLBs before traversing/disposing structural meshes so they persist across rebuilds.
+      for (const asset of customGlbsRef.current) {
+        scene.remove(asset.group);
+      }
       seams.geometry.dispose();
       seams.material.dispose();
       invalidate.current = () => {};
@@ -683,6 +1026,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (cameraRigRef.current?.camera === camera) cameraRigRef.current = null;
       if (sceneRef.current === scene) sceneRef.current = null;
       keyLight.shadow.dispose();
+      disposeEnvironment();
+      const currentFloorMat = floor.material as THREE.MeshStandardMaterial;
+      currentFloorMat.map?.dispose();
       renderer.dispose();
       scene.traverse(object => {
         if (object instanceof THREE.Mesh) {
@@ -745,6 +1091,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
       return [{ label, parts }];
     });
+    measuredCacheRef.current = measured;
     onMeasurements?.(measured);
     onPlacementWarnings([...tooTall,...checkPlacements(layout, targetRoomId, placements)]);
 
@@ -781,19 +1128,26 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       (selectionHelperRef.current.material as THREE.Material).dispose();
       selectionHelperRef.current = null;
     }
-    if (walking || !selectedFurnishing) return;
-    const group = furnitureGroupsRef.current.find(item => item.userData.roomId===targetRoomId && item.userData.furnishingKey === selectedFurnishing);
+    if (walking) return;
+    const customTarget = selectedCustomGlbId
+      ? customGlbsRef.current.find((a) => a.id === selectedCustomGlbId)?.group
+      : undefined;
+    const group = customTarget ?? (selectedFurnishing
+      ? furnitureGroupsRef.current.find(item => item.userData.roomId===targetRoomId && item.userData.furnishingKey === selectedFurnishing)
+      : undefined);
     if (!group) return;
-    const helper = new THREE.BoxHelper(group, 0x818cf8);
+    const helper = new THREE.BoxHelper(group, customTarget ? 0x2dd4bf : 0x818cf8);
     scene.add(helper);
     selectionHelperRef.current = helper;
+    invalidate.current();
     return () => {
       scene.remove(helper);
       helper.geometry.dispose();
       (helper.material as THREE.Material).dispose();
       if (selectionHelperRef.current === helper) selectionHelperRef.current = null;
+      invalidate.current();
     };
-  }, [walking, furnitureTransforms, roomFurniture, selectedFurnishing, layout, style, targetRoomId, heightCm]);
+  }, [walking, furnitureTransforms, roomFurniture, selectedFurnishing, selectedCustomGlbId, customGlbs, layout, style, targetRoomId, heightCm]);
 
   // Trim solid wall boxes for the working view. Export always restores full geometry.
   const showWalls = (structure: THREE.Object3D, limit: number) => {
@@ -813,16 +1167,55 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const orbit = cameraRigRef.current;
     if (orbit) orbit.controls.enabled = !walking;
     const scene = sceneRef.current;
-    if (scene) {
-      scene.background = new THREE.Color(walking ? 0xc8dbea : 0x050505);
+    const rig = sceneRigRef.current;
+    const preset = LIGHTING_PRESETS[lightingPreset];
+    if (scene && rig) {
+      scene.background = new THREE.Color(walking ? preset.backgroundWalk : preset.backgroundOrbit);
+      rig.renderer.toneMappingExposure = preset.exposure;
+      rig.ambient.color.setHex(preset.ambientColor);
+      rig.ambient.intensity = walking ? preset.ambientWalk : preset.ambientOrbit;
+      rig.hemi.color.setHex(preset.hemiSky);
+      rig.hemi.groundColor.setHex(preset.hemiGround);
+      rig.hemi.intensity = walking ? preset.hemiWalk : preset.hemiOrbit;
+
+      const shadowCfg = computeShadowCameraConfig(layout.bounds, heightCm, preset.keyAngle);
+      rig.keyLight.color.setHex(preset.keyColor);
+      rig.keyLight.intensity = preset.keyIntensity;
+      rig.keyLight.position.set(...shadowCfg.position);
+      rig.rimLight.color.setHex(preset.rimColor);
+      rig.rimLight.intensity = preset.rimIntensity;
+
+      const interiorIntensity = walking
+        ? Math.max(0.75, preset.interiorLampIntensity)
+        : lightingPreset === 'evening'
+          ? preset.interiorLampIntensity
+          : 0.15;
+      for (const lamp of rig.interiorLights) {
+        lamp.color.setHex(preset.interiorLampColor);
+        lamp.intensity = interiorIntensity;
+      }
+
       for (const child of scene.children) {
         if (child.name === 'WalkCeiling' || child.name === 'FloorJoints') child.visible = walking;
-        if (child instanceof THREE.AmbientLight) child.intensity = walking ? 1.3 : 0.55;
       }
     }
     if (structure) showWalls(structure, !walking && (lowWalls || cameraView === 'top') ? 55 : heightCm);
     invalidate.current();
-  }, [walking, lowWalls, cameraView, layout, heightCm]);
+  }, [walking, lowWalls, cameraView, layout, heightCm, lightingPreset]);
+
+  const prevFloorFinishRef = useRef<FloorFinishPreset>(floorFinish);
+  useEffect(() => {
+    if (prevFloorFinishRef.current === floorFinish) return;
+    prevFloorFinishRef.current = floorFinish;
+    const rig = sceneRigRef.current;
+    if (!rig) return;
+    const oldMat = rig.floor.material as THREE.MeshStandardMaterial;
+    const nextMat = createFloorMaterial(floorFinish, rig.isShapeFloor, rig.widthM, rig.depthM);
+    rig.floor.material = nextMat;
+    oldMat.map?.dispose();
+    oldMat.dispose();
+    invalidate.current();
+  }, [floorFinish]);
 
   useEffect(() => {
     invalidate.current();
@@ -889,12 +1282,77 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     }
   };
 
+  const selectedCustomGlb = customGlbs.find((asset) => asset.id === selectedCustomGlbId) ?? null;
+  const spaceReport = React.useMemo(
+    () =>
+      buildSpaceSummaryReport(
+        layout,
+        heightCm,
+        roomFurniture,
+        measuredCacheRef.current,
+        customGlbs.map((asset) => ({
+          id: asset.id,
+          name: asset.name,
+          widthCm: asset.baseWidthCm * asset.scale,
+          depthCm: asset.baseDepthCm * asset.scale,
+          heightCm: asset.baseHeightCm * asset.scale,
+        })),
+      ),
+    [layout, heightCm, roomFurniture, customGlbs],
+  );
+
   return (
-    <div className={walking ? 'fixed inset-0 z-[250] overflow-hidden bg-black' : 'relative h-full w-full overflow-hidden rounded-xl border border-neutral-800 bg-black'}>
+    <div
+      className={walking ? 'fixed inset-0 z-[250] overflow-hidden bg-black' : 'relative h-full w-full overflow-hidden rounded-xl border border-neutral-800 bg-black'}
+      onDragOver={(e) => {
+        if (walking) return;
+        e.preventDefault();
+        setIsDraggingGlb(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+        setIsDraggingGlb(false);
+      }}
+      onDrop={(e) => {
+        if (walking) return;
+        e.preventDefault();
+        setIsDraggingGlb(false);
+        void handleImportGlbFiles(e.dataTransfer.files);
+      }}
+    >
       <div ref={mountRef} className="h-full w-full" />
-      {walking ? <Walkthrough rig={walkRig} model={model} layout={layout} heightCm={heightCm} style={style} exit={exitWalk}/> : <>
+      <input
+        ref={glbInputRef}
+        type="file"
+        accept=".glb,.gltf"
+        className="hidden"
+        onChange={(e) => {
+          void handleImportGlbFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      {isDraggingGlb && !walking && (
+        <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-400 bg-neutral-950/85 text-center backdrop-blur-sm">
+          <Upload size={28} className="mb-2 text-teal-300" />
+          <p className="text-sm font-bold text-white">放開以匯入寫實 3D 家具（.glb / .gltf）</p>
+          <p className="mt-1 text-xs text-neutral-400">支援 Blender、Poly Haven、Sketchfab、Tripo3D、Meshy 匯出檔</p>
+        </div>
+      )}
+      {walking ? (
+        <Walkthrough
+          rig={walkRig}
+          model={model}
+          layout={layout}
+          heightCm={heightCm}
+          style={style}
+          lightingPreset={lightingPreset}
+          realScenes={realScenes}
+          onSaveCapture={onSaveWalkCapture}
+          exit={exitWalk}
+        />
+      ) : <>
       {selectedWall && (
-        <form className="absolute bottom-16 left-3 max-w-[95%] rounded-xl border border-indigo-400/40 bg-neutral-950/95 p-3 text-xs text-white"
+        <form className="absolute bottom-16 left-3 z-20 max-w-[95%] rounded-xl border border-indigo-400/40 bg-neutral-950/95 p-3 text-xs text-white shadow-xl"
           onSubmit={event => {
             event.preventDefault();
             if (!layout.locked && !selectedWall.controlPoints?.length && Number(measurement) > 0) {
@@ -913,15 +1371,77 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </div>}
         </form>
       )}
-      <div className="absolute right-3 top-3 flex flex-col gap-2 text-xs font-bold text-white">
+      {selectedCustomGlb && (
+        <div className="absolute bottom-16 left-4 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-teal-400/40 bg-neutral-950/95 px-3 py-2 text-xs text-white shadow-2xl backdrop-blur-md">
+          <div className="min-w-0 pr-1">
+            <p className="max-w-44 truncate font-bold text-teal-200">{selectedCustomGlb.name}</p>
+            <p className="text-[11px] tabular-nums text-neutral-400">
+              {Math.round(selectedCustomGlb.baseWidthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseDepthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseHeightCm * selectedCustomGlb.scale)} cm
+              {cameraView === 'top' ? ' · 可直接拖曳' : ' · 切俯視可拖曳'}
+            </p>
+          </div>
+          <label className="flex items-center gap-1.5 text-[11px] text-neutral-300">
+            比例
+            <input
+              type="range"
+              min="0.4"
+              max="2.2"
+              step="0.05"
+              value={selectedCustomGlb.scale}
+              onChange={(e) => {
+                const nextScale = Number(e.target.value);
+                updateCustomGlb(selectedCustomGlb.id, (asset) => ({ ...asset, scale: nextScale }));
+              }}
+              className="w-20 accent-teal-400"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => updateCustomGlb(selectedCustomGlb.id, (asset) => ({ ...asset, rotationDeg: (asset.rotationDeg + 90) % 360 }))}
+            className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 font-bold hover:bg-neutral-800"
+          >
+            <RotateCw size={12} />90°
+          </button>
+          <button
+            type="button"
+            onClick={() => removeCustomGlb(selectedCustomGlb.id)}
+            className="flex items-center gap-1 rounded-lg border border-red-900/60 bg-red-950/50 px-2 py-1.5 font-bold text-red-200 hover:bg-red-900/60"
+          >
+            <Trash2 size={12} />移除
+          </button>
+          <button
+            type="button"
+            aria-label="關閉模型操作列"
+            onClick={() => setSelectedCustomGlbId(null)}
+            className="px-1 text-neutral-400 hover:text-white"
+          >✕</button>
+        </div>
+      )}
+      <div className="absolute right-3 top-3 z-10 flex flex-col gap-2 text-xs font-bold text-white">
         <button className="rounded-lg bg-indigo-600 px-3 py-2 text-white shadow-lg hover:bg-indigo-500 disabled:opacity-50"
           disabled={!layout.walls.length || heightCm < 180} title="牆高至少 180 cm 才能漫遊"
           onClick={() => {setWallId(null); setWalking(true);}}>走進室內</button>
-        {cameraView !== 'top' && <button className="rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2"
+        <button
+          type="button"
+          onClick={() => setShowSpecModal(true)}
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-neutral-100 hover:bg-neutral-800"
+        >
+          <FileSpreadsheet size={13} />空間規格表
+        </button>
+        <button
+          type="button"
+          disabled={glbLoading}
+          onClick={() => glbInputRef.current?.click()}
+          title="支援匯入 Blender / Tripo3D / Meshy / Poly Haven 的 .glb 寫實家具模型，亦可直接拖曳進畫面"
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-950/80 px-3 py-2 text-teal-100 hover:bg-teal-900/80 disabled:opacity-50"
+        >
+          <Upload size={13} />{glbLoading ? '載入中…' : '匯入寫實 GLB'}
+        </button>
+        {cameraView !== 'top' && <button className="rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 hover:bg-neutral-800"
           aria-pressed={lowWalls} onClick={() => setLowWalls(value => !value)}>
           {lowWalls ? '恢復全高' : '降低牆面'}
         </button>}
-        <button className="rounded-lg bg-white px-3 py-2 text-black" disabled={exporting} onClick={exportModel}>
+        <button className="rounded-lg bg-white px-3 py-2 text-black hover:bg-neutral-200 disabled:opacity-50" disabled={exporting} onClick={exportModel}>
           {exporting ? '匯出中…' : '匯出 GLB'}
         </button>
       </div>
@@ -939,17 +1459,71 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           >{view.label}</button>
         ))}
       </div>
-      <div className="pointer-events-none absolute left-4 top-4 rounded-lg border border-neutral-800 bg-neutral-950/80 px-3 py-2 text-xs text-neutral-300 shadow-xl shadow-black/30 backdrop-blur-md">
-        <p className="font-bold text-white">{layout.scale.confidence === 'calibrated' ? '已校正' : '估算草稿'} · 牆高 {heightCm} cm</p>
-        <p className="mt-1">{cameraView === 'top' ? '低牆俯視 · 拖曳家具移動' : '門高 210 · 窗高 120 cm（預設）'}</p>
-        <p className="mt-1 text-indigo-200">{layout.locked ? '點牆查看長度' : '點選直牆，輸入實測長度校正全圖'}</p>
-        {targetRoomId && <p className="text-indigo-200">配置範圍 · {layout.rooms.find(room=>room.id===targetRoomId)?.name}</p>}
-        {layout.rooms.length > 0 && layout.issues.some(issue => issue.id === 'rooms-review') &&
-          <p className="text-amber-300">牆線已變更，請核對房間邊界</p>}
-        {isolated.length>0 && <p className="max-w-56 text-amber-300">{isolated.length===1 ? isolated[0].name : isolated.length+' 個區域'}未連通入口，請核對門窗</p>}
-        {model.warnings.length > 0 && <p className="text-amber-300">{model.warnings.length} 處開口未建完整，請核對位置</p>}
-        {exportError && <p role="alert" className="text-amber-300">匯出失敗，請重試</p>}
+      <div className="absolute bottom-4 right-4 z-10 flex max-w-[62%] flex-wrap items-center justify-end gap-1.5">
+        <div className="flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md" role="group" aria-label="光線氛圍">
+          {(Object.keys(LIGHTING_PRESETS) as SceneLightingPreset[]).map(key => (
+            <button
+              type="button"
+              key={key}
+              onClick={() => setLightingPreset(key)}
+              className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${lightingPreset === key ? 'bg-amber-400/90 text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
+            >{LIGHTING_PRESETS[key].label}</button>
+          ))}
+        </div>
+        <div className="flex gap-1 rounded-xl border border-neutral-800 bg-neutral-950/85 p-1 shadow-xl backdrop-blur-md" role="group" aria-label="地板材質">
+          {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
+            <button
+              type="button"
+              key={key}
+              onClick={() => setFloorFinish(key)}
+              className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${floorFinish === key ? 'bg-white text-black' : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'}`}
+            >{FLOOR_FINISH_PRESETS[key].label}</button>
+          ))}
+        </div>
       </div>
+      <div className="pointer-events-none absolute left-4 top-4 max-w-[65%] rounded-xl border border-neutral-800 bg-neutral-950/85 px-3.5 py-2.5 text-xs text-neutral-300 shadow-xl shadow-black/30 backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+            spaceReport.calibrated
+              ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+              : 'border border-amber-500/30 bg-amber-500/15 text-amber-200'
+          }`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            {spaceReport.calibrated ? '已實測校正' : '比例待校正'}
+          </span>
+          <span className="font-bold tabular-nums text-white">
+            約 {spaceReport.totalAreaPing.toFixed(1)} 坪
+          </span>
+          <span className="text-[11px] tabular-nums text-neutral-400">
+            ({spaceReport.totalAreaSqM.toFixed(1)} m²) · 牆高 {heightCm} cm
+          </span>
+        </div>
+        <p className="mt-1.5 text-[11px] text-neutral-400">
+          {cameraView === 'top'
+            ? '俯視模式：拖曳家具移動位置 · 點擊模型可微調尺寸'
+            : '拖曳旋轉 · 滾輪縮放 · 可直接拖入 .glb 寫實家具'}
+        </p>
+        {!layout.locked && !spaceReport.calibrated && (
+          <p className="mt-1 text-[11px] text-indigo-300">提示：點選任一直牆輸入實測長度即可校正全圖比例</p>
+        )}
+        {targetRoomId && <p className="mt-1 text-[11px] text-indigo-200">配置範圍 · {layout.rooms.find(room=>room.id===targetRoomId)?.name}</p>}
+        {customGlbs.length > 0 && (
+          <p className="mt-1 text-[11px] text-teal-300">已匯入 {customGlbs.length} 件外部寫實 GLB 模型（點選可旋轉與縮放）</p>
+        )}
+        {layout.rooms.length > 0 && layout.issues.some(issue => issue.id === 'rooms-review') &&
+          <p className="mt-1 text-[11px] text-amber-300">牆線已變更，請核對房間邊界</p>}
+        {isolated.length>0 && <p className="mt-1 max-w-56 text-[11px] text-amber-300">{isolated.length===1 ? isolated[0].name : isolated.length+' 個區域'}未連通入口，請核對門窗</p>}
+        {model.warnings.length > 0 && <p className="mt-1 text-[11px] text-amber-300">{model.warnings.length} 處開口未建完整，請核對位置</p>}
+        {glbError && <p role="alert" className="mt-1 text-[11px] text-amber-300">{glbError}</p>}
+        {exportError && <p role="alert" className="mt-1 text-[11px] text-amber-300">匯出失敗，請重試</p>}
+      </div>
+      {showSpecModal && (
+        <SpaceSpecModal
+          projectName={layout.imageName}
+          report={spaceReport}
+          onClose={() => setShowSpecModal(false)}
+        />
+      )}
       </>}
     </div>
   );

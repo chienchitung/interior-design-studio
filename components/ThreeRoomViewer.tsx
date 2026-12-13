@@ -14,6 +14,7 @@ import {
   buildStudioFurniture,
   applyInteraction
 } from './ThreeRoomFurniture';
+import { applyPhotorealisticRenderer } from '../services/pbrMaterials';
 
 interface ThreeRoomViewerProps {
   style: DesignStyle;
@@ -1865,7 +1866,21 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const disposeEnvRef = useRef<(() => void) | null>(null);
   const canvasPointerStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      disposeEnvRef.current?.();
+      disposeEnvRef.current = null;
+      controlsRef.current?.dispose();
+      controlsRef.current = null;
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+      sceneRef.current = null;
+      cameraRef.current = null;
+    };
+  }, []);
 
   const handleCanvasPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     canvasPointerStartRef.current = { x: event.clientX, y: event.clientY };
@@ -2747,8 +2762,8 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
         preserveDrawingBuffer: true // Required for screenshot downloads
       });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
+      disposeEnvRef.current?.();
+      disposeEnvRef.current = applyPhotorealisticRenderer(renderer, scene, 1.04);
       rendererRef.current = renderer;
 
       // Controls
@@ -5653,17 +5668,25 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
       ambientColor = lampsAreLit ? 0x564c42 : 0x1d2238; // cozy amber glow reflections instead of cool dark grey
     }
 
-    // Ambient Light
-    const ambientLight = new THREE.AmbientLight(ambientColor, ambientIntensity);
+    // Ambient & sky/floor Hemisphere bounce light for natural interior depth
+    const ambientLight = new THREE.AmbientLight(ambientColor, ambientIntensity * 0.6);
     lightingGroup.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(
+      timeOfDay === 'night' ? 0x62739e : timeOfDay === 'sunset' ? 0xffd7b0 : 0xeef4ff,
+      timeOfDay === 'night' ? 0x2a231c : 0x5c4b3b,
+      timeOfDay === 'night' ? (lampsAreLit ? 0.45 : 0.2) : 0.55,
+    );
+    lightingGroup.add(hemiLight);
 
     // Sun / Main directional light
     const sunLight = new THREE.DirectionalLight(mainColor, mainIntensity);
     sunLight.position.set(mainAngle[0], mainAngle[1], mainAngle[2]);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 1024;
-    sunLight.shadow.mapSize.height = 1024;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.radius = 2.5;
 
     // Tight shadow camera frustum matching the room size dynamically to maximize shadow resolution and erase pixelated shadow mosaic flickering
     const maxDim = Math.max(roomWidth / 100, roomLength / 100, roomHeight / 100);
@@ -5969,6 +5992,7 @@ export const ThreeRoomViewer: React.FC<ThreeRoomViewerProps> = ({
     return () => {
       cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
+      floorTexture?.dispose();
       if (scene) {
         scene.add = originalSceneAdd;
         scene.traverse((obj) => {

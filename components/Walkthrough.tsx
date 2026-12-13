@@ -1,10 +1,11 @@
 import { traceRooms } from '../services/planRooms';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, LogOut } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Columns2, Download, LogOut, Save } from 'lucide-react';
 import { createWalkSpace, type Pose } from '../services/walkSpace';
 import type { buildFloorPlanModel } from '../services/floorPlanModel';
 import { hasAI, renderWalkView } from '../services/geminiService';
+import { buildNeuralCameraPose, LIGHTING_PRESETS, type SceneLightingPreset } from '../services/pbrMaterials';
 import { DESIGN_STYLE_LABELS, type DesignStyle, type EmptySpaceLayout } from '../types';
 
 export interface WalkRig {
@@ -20,16 +21,34 @@ type Props = {
   layout: EmptySpaceLayout;
   heightCm: number;
   style: DesignStyle;
+  lightingPreset?: SceneLightingPreset;
+  realScenes?: File[];
+  onSaveCapture?: (imageDataUrl: string, styleLabel: string) => void;
   exit: () => void;
 };
 
-export function Walkthrough({rig, model, layout, heightCm, style, exit}: Props) {
+export function Walkthrough({
+  rig,
+  model,
+  layout,
+  heightCm,
+  style,
+  lightingPreset = 'daylight',
+  realScenes = [],
+  onSaveCapture,
+  exit,
+}: Props) {
   const marker = useRef<SVGGElement>(null);
   const keys = useRef(new Set<string>());
   const jump = useRef<(x:number,z:number) => void>(() => {});
+  const poseRef = useRef<Pose | null>(null);
   const [hint,setHint] = useState('');
   const [capture,setCapture] = useState('');
+  const [capturePoseJson, setCapturePoseJson] = useState('');
   const [result,setResult] = useState('');
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [useRealScenes, setUseRealScenes] = useState(false);
+  const [savedToGallery, setSavedToGallery] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [boxes,setBoxes] = useState<EmptySpaceLayout['bounds'][]>([]);
@@ -45,8 +64,15 @@ export function Walkthrough({rig, model, layout, heightCm, style, exit}: Props) 
     const {camera,renderer,scene,render} = active;
     const canvas = renderer.domElement;
     const obstacles = scene.children.flatMap(group => {
-      if (!group.userData.furnishingKey || group.userData.kind === 'area_rug') return [];
+      const isParametric = Boolean(group.userData.furnishingKey && group.userData.kind !== 'area_rug');
+      const isCustomGlb = Boolean(group.userData.customGlbId);
+      if (!isParametric && !isCustomGlb) return [];
       group.updateMatrixWorld(true);
+      if (isCustomGlb) {
+        const { min, max } = new THREE.Box3().setFromObject(group);
+        if (min.y > 1.8 || max.y < 0.04) return [];
+        return [{ minX: min.x * 100, minY: min.z * 100, maxX: max.x * 100, maxY: max.z * 100 }];
+      }
       return group.children.flatMap(child => {
         if (!(child instanceof THREE.Mesh)) return [];
         const {min,max} = new THREE.Box3().setFromObject(child);
@@ -57,9 +83,11 @@ export function Walkthrough({rig, model, layout, heightCm, style, exit}: Props) 
     setBoxes(obstacles);
     const space = createWalkSpace(b, pieces, obstacles,outline);
     let pose: Pose | null = space.spawn();
+    poseRef.current = pose;
     if (!pose) setHint('找不到可站立的位置，請點小地圖空白處或校正比例。');
     const draw = () => {
       if (!pose) return;
+      poseRef.current = pose;
       camera.position.set(pose.x/100, Math.min(1.55, heightCm/100-0.1), pose.z/100);
       camera.rotation.set(pose.pitch,pose.yaw,0,'YXZ');
       marker.current?.setAttribute('transform', 'translate('+pose.x+' '+pose.z+') rotate('+(-pose.yaw*180/Math.PI)+')');
@@ -152,15 +180,56 @@ export function Walkthrough({rig, model, layout, heightCm, style, exit}: Props) 
     keys.current.clear();
     active.renderer.render(active.scene, active.camera);
     setCapture(active.renderer.domElement.toDataURL('image/jpeg',0.93));
-    setResult(''); setError('');
+    if (poseRef.current) {
+      const poseData = buildNeuralCameraPose({
+        xCm: poseRef.current.x,
+        yCm: Math.min(155, heightCm - 10),
+        zCm: poseRef.current.z,
+        yawRad: poseRef.current.yaw,
+        pitchRad: poseRef.current.pitch,
+        fovDeg: active.camera.fov,
+        widthPx: active.renderer.domElement.width,
+        heightPx: active.renderer.domElement.height,
+      });
+      setCapturePoseJson(JSON.stringify({
+        camera_model: 'OPENCV',
+        lighting: lightingPreset,
+        style: DESIGN_STYLE_LABELS[style],
+        frames: [{ file_path: 'roomwise-view.jpg', ...poseData }],
+      }, null, 2));
+    } else {
+      setCapturePoseJson('');
+    }
+    setResult(''); setShowOriginal(false); setSavedToGallery(false); setError('');
   };
+
+  const downloadPoseJson = () => {
+    if (!capturePoseJson) return;
+    const blob = new Blob([capturePoseJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'roomwise-nerf-camera-pose.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
   const generate = async () => {
     if (busy) return;
-    setBusy(true); setError('');
-    try { setResult(await renderWalkView(capture, DESIGN_STYLE_LABELS[style])); }
+    setBusy(true); setError(''); setSavedToGallery(false);
+    try {
+      const rendered = await renderWalkView(capture, DESIGN_STYLE_LABELS[style], {
+        lightingLabel: LIGHTING_PRESETS[lightingPreset].label,
+        realScenes,
+        useRealScenes,
+      });
+      setResult(rendered);
+      setShowOriginal(false);
+    }
     catch (e) { setError(e instanceof Error ? e.message : '圖片生成失敗'); }
     finally { setBusy(false); }
   };
+
   const button = 'rounded-xl border border-white/20 bg-neutral-950/90 px-3 py-2 text-xs font-bold text-white shadow-lg hover:bg-neutral-800';
   return <div className="pointer-events-none absolute inset-0 text-white">
     <div className="pointer-events-auto absolute left-3 top-3 rounded-xl bg-neutral-950/90 p-2 shadow-xl">
@@ -199,18 +268,72 @@ export function Walkthrough({rig, model, layout, heightCm, style, exit}: Props) 
     </div>
     <div className="absolute bottom-3 right-3 max-w-[48%] rounded-xl bg-neutral-950/85 px-3 py-2 text-xs leading-relaxed">
       {hint || '拖曳環顧 · WASD 或方向鍵移動'}
-      <p className="text-neutral-300">{layout.scale.confidence==='estimated'?'估算比例':'已校正'} · 視高 {Math.min(155,heightCm-10)} cm</p>
+      <p className="text-neutral-300">{layout.scale.confidence==='estimated'?'估算比例':'已校正'} · 視高 {Math.min(155,heightCm-10)} cm · {LIGHTING_PRESETS[lightingPreset].label}</p>
     </div>
     {capture && <div role="dialog" aria-label="室內視角" className="pointer-events-auto absolute inset-0 overflow-auto bg-neutral-950/95 p-4">
       <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 text-xs">
-        <img className="max-h-[45vh] max-w-full rounded-lg object-contain" src={result||capture} alt={result?'AI 示意圖':'本機視角'}/>
-        <p>{result?'AI 示意圖可能改變尺寸與物件，請以 3D 配置為準。':'目前為本機截圖。選擇 AI 寫實化會將此視角與風格送往 Google，可能計費。'}</p>
-        {!hasAI() && <p>需要 AI 時，請先到「AI 設定」填寫金鑰。</p>}
+        <div className="relative">
+          <img
+            className="max-h-[48vh] max-w-full rounded-lg border border-neutral-800 object-contain"
+            src={result && !showOriginal ? result : capture}
+            alt={result && !showOriginal ? 'AI 寫實化示意圖' : '本機 3D 視角'}
+          />
+          {result && (
+            <span className="absolute left-3 top-3 rounded-md bg-black/75 px-2 py-1 text-[11px] font-bold text-white backdrop-blur">
+              {showOriginal ? '原始 3D 幾何視角' : 'AI 寫實化渲染'}
+            </span>
+          )}
+        </div>
+        <p className="text-center text-neutral-300">
+          {result
+            ? 'AI 示意圖可能微調細節，結構尺寸請以 3D 配置為準。可切換對照檢查幾何一致性。'
+            : `目前為本機 3D 截圖（${LIGHTING_PRESETS[lightingPreset].label}）。選擇 AI 寫實化會將此視角與風格送往 Google，可能計費。`}
+        </p>
+        {!result && realScenes.length > 0 && (
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/80 px-3 py-2 text-neutral-200">
+            <input
+              type="checkbox"
+              checked={useRealScenes}
+              onChange={(e) => setUseRealScenes(e.target.checked)}
+              className="accent-indigo-500"
+            />
+            一併傳送已上傳的實景照（最多 2 張）作為材質與採光參考
+          </label>
+        )}
+        {!hasAI() && <p className="text-neutral-400">需要 AI 時，請先到「AI 設定」填寫金鑰。</p>}
         {error && <p role="alert" className="text-amber-200">{error}</p>}
         <div className="flex flex-wrap justify-center gap-2">
-          <a className={button} href={capture} download="roomwise-view.jpg">下載原圖</a>
-          {result ? <a className={button} href={result} download="roomwise-ai.png">下載 AI 圖</a> :
-            <button className="rounded-xl bg-indigo-600 px-3 py-2 font-bold disabled:opacity-50" disabled={busy||!hasAI()} onClick={generate}>{busy?'生成中…':'AI 寫實化'}</button>}
+          <a className={button} href={capture} download="roomwise-view.jpg"><Download className="mr-1 inline" size={14}/>下載 3D 原圖</a>
+          {capturePoseJson && (
+            <button type="button" className={button} onClick={downloadPoseJson} title="匯出 Nerfstudio / 3DGS 相容相機內外參 JSON">
+              匯出相機位姿 JSON
+            </button>
+          )}
+          {result ? (
+            <>
+              <button type="button" className={button} onClick={() => setShowOriginal(prev => !prev)}>
+                <Columns2 className="mr-1 inline" size={14}/>{showOriginal ? '看 AI 寫實圖' : '對照 3D 原圖'}
+              </button>
+              <a className={button} href={result} download="roomwise-ai.png"><Download className="mr-1 inline" size={14}/>下載 AI 圖</a>
+              {onSaveCapture && (
+                <button
+                  type="button"
+                  disabled={savedToGallery}
+                  onClick={() => {
+                    onSaveCapture(result, DESIGN_STYLE_LABELS[style]);
+                    setSavedToGallery(true);
+                  }}
+                  className="rounded-xl bg-emerald-600 px-3 py-2 font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-60"
+                >
+                  <Save className="mr-1 inline" size={14}/>{savedToGallery ? '已存至設計版本' : '存為設計版本'}
+                </button>
+              )}
+            </>
+          ) : (
+            <button className="rounded-xl bg-indigo-600 px-3 py-2 font-bold disabled:opacity-50" disabled={busy||!hasAI()} onClick={generate}>
+              {busy ? '生成中…' : 'AI 寫實化'}
+            </button>
+          )}
           <button className={button} disabled={busy} onClick={()=>{paused.current=false; setCapture('');}}>返回漫遊</button>
         </div>
       </div>

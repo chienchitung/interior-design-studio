@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildSpaceSummaryReport,
+  formatSpaceSummaryCsv,
+  formatSpaceSummaryMarkdown,
+  polygonAreaSqM,
+  sqMToPing,
+} from '../services/spaceSummary.ts';
+import { createSampleApartmentData } from '../services/sampleFloorPlan.ts';
+import { computeGlbNormalizationScale } from '../services/customGlbLoader.ts';
+import { buildFloorPlanModel } from '../services/floorPlanModel.ts';
+import { isolatedRooms, traceRooms } from '../services/planRooms.ts';
+import { createWalkSpace } from '../services/walkSpace.ts';
+
+test('polygonAreaSqM and sqMToPing compute accurate Taiwanese Ping and square meters', () => {
+  const rect = [
+    { x: 0, y: 0 },
+    { x: 840, y: 0 },
+    { x: 840, y: 700 },
+    { x: 0, y: 700 },
+  ];
+  const area = polygonAreaSqM(rect);
+  assert.ok(Math.abs(area - 58.8) < 1e-6);
+  const ping = sqMToPing(area);
+  assert.ok(Math.abs(ping - 17.787) < 0.01);
+});
+
+test('sample apartment has zero opening warnings, reachable rooms, and valid walkthrough spawn', () => {
+  const { layout, roomFurniture, heightCm } = createSampleApartmentData();
+  const model = buildFloorPlanModel(layout, heightCm);
+  assert.equal(model.warnings.length, 0, `unexpected warnings: ${model.warnings.join(', ')}`);
+
+  const { outline } = traceRooms(layout.walls);
+  assert.ok(outline.length >= 4);
+  assert.equal(isolatedRooms(layout.rooms, model.pieces).length, 0);
+
+  const walk = createWalkSpace(layout.bounds, model.pieces, [], outline);
+  const spawn = walk.spawn();
+  assert.ok(spawn !== null, 'expected a valid walkthrough spawn inside sample apartment');
+
+  const report = buildSpaceSummaryReport(layout, heightCm, roomFurniture, {}, [
+    { id: 'glb-1', name: 'Nordic Lounge Chair', widthCm: 82, depthCm: 78, heightCm: 76 },
+  ]);
+  assert.equal(report.calibrated, true);
+  assert.equal(report.rooms.length, 3);
+  assert.ok(Math.abs(report.totalAreaSqM - 58.8) < 0.1);
+  assert.ok(report.furnitureRows.some((r) => r.source === 'custom_glb' && r.label === 'Nordic Lounge Chair'));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'wardrobe' && r.widthCm === 180));
+
+  const md = formatSpaceSummaryMarkdown(report, layout.imageName);
+  assert.ok(md.includes('Nordic Lounge Chair') && md.includes('坪'));
+  const csv = formatSpaceSummaryCsv(report);
+  assert.ok(csv.startsWith('\uFEFF') && csv.includes('Nordic Lounge Chair'));
+});
+
+test('computeGlbNormalizationScale normalizes mm, cm, tiny, and meter assets', () => {
+  assert.equal(computeGlbNormalizationScale({ x: 2200, y: 850, z: 900 }), 0.001);
+  assert.equal(computeGlbNormalizationScale({ x: 220, y: 85, z: 90 }), 0.01);
+  assert.equal(computeGlbNormalizationScale({ x: 2.2, y: 0.85, z: 0.9 }), 1);
+  assert.equal(computeGlbNormalizationScale({ x: 0.05, y: 0.02, z: 0.02 }), 20);
+});

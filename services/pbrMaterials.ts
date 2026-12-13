@@ -1,0 +1,528 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import type { EmptySpaceLayout } from '../types';
+
+export type SceneLightingPreset = 'daylight' | 'warm' | 'evening';
+export type FloorFinishPreset = 'oak' | 'walnut' | 'ash' | 'terrazzo';
+
+export interface LightingPresetConfig {
+  id: SceneLightingPreset;
+  label: string;
+  backgroundOrbit: number;
+  backgroundWalk: number;
+  exposure: number;
+  ambientColor: number;
+  ambientOrbit: number;
+  ambientWalk: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiOrbit: number;
+  hemiWalk: number;
+  keyColor: number;
+  keyIntensity: number;
+  keyAngle: [number, number, number];
+  rimColor: number;
+  rimIntensity: number;
+  interiorLampColor: number;
+  interiorLampIntensity: number;
+}
+
+export const LIGHTING_PRESETS: Record<SceneLightingPreset, LightingPresetConfig> = {
+  daylight: {
+    id: 'daylight',
+    label: '自然日光',
+    backgroundOrbit: 0x0e1015,
+    backgroundWalk: 0xd9e8f5,
+    exposure: 1.06,
+    ambientColor: 0xf4f6fb,
+    ambientOrbit: 0.24,
+    ambientWalk: 0.36,
+    hemiSky: 0xe6f0ff,
+    hemiGround: 0x4b3f33,
+    hemiOrbit: 0.68,
+    hemiWalk: 0.85,
+    keyColor: 0xfff8ec,
+    keyIntensity: 2.15,
+    keyAngle: [0.55, 1.15, 0.72],
+    rimColor: 0xcfe2ff,
+    rimIntensity: 0.45,
+    interiorLampColor: 0xffe4bc,
+    interiorLampIntensity: 0.42,
+  },
+  warm: {
+    id: 'warm',
+    label: '暖陽午後',
+    backgroundOrbit: 0x120f0d,
+    backgroundWalk: 0xf2dfd0,
+    exposure: 1.04,
+    ambientColor: 0xfff0dc,
+    ambientOrbit: 0.22,
+    ambientWalk: 0.34,
+    hemiSky: 0xffe6c7,
+    hemiGround: 0x523e2d,
+    hemiOrbit: 0.62,
+    hemiWalk: 0.78,
+    keyColor: 0xffd5a1,
+    keyIntensity: 2.25,
+    keyAngle: [0.85, 0.78, 0.62],
+    rimColor: 0xdce4f5,
+    rimIntensity: 0.38,
+    interiorLampColor: 0xffcf91,
+    interiorLampIntensity: 0.75,
+  },
+  evening: {
+    id: 'evening',
+    label: '夜間氛圍',
+    backgroundOrbit: 0x080a10,
+    backgroundWalk: 0x1a2233,
+    exposure: 1.02,
+    ambientColor: 0x9fb2d8,
+    ambientOrbit: 0.16,
+    ambientWalk: 0.24,
+    hemiSky: 0x6277a3,
+    hemiGround: 0x3b2c20,
+    hemiOrbit: 0.36,
+    hemiWalk: 0.46,
+    keyColor: 0x9bb8eb,
+    keyIntensity: 0.65,
+    keyAngle: [-0.5, 1.1, -0.45],
+    rimColor: 0xffc88a,
+    rimIntensity: 0.55,
+    interiorLampColor: 0xffc478,
+    interiorLampIntensity: 1.85,
+  },
+};
+
+export interface FloorFinishConfig {
+  id: FloorFinishPreset;
+  label: string;
+  baseHex: string;
+  plankShades: string[];
+  groutHex: string;
+  roughness: number;
+  metalness: number;
+  tileMeters: number;
+  kind: 'wood' | 'terrazzo';
+}
+
+export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> = {
+  oak: {
+    id: 'oak',
+    label: '自然橡木',
+    baseHex: '#b8946e',
+    plankShades: ['#c39f78', '#b7926b', '#ab855e', '#c8a57e', '#b18c64'],
+    groutHex: '#6e5237',
+    roughness: 0.58,
+    metalness: 0.04,
+    tileMeters: 1.65,
+    kind: 'wood',
+  },
+  ash: {
+    id: 'ash',
+    label: '淺白栓木',
+    baseHex: '#d5c7b4',
+    plankShades: ['#ddd0be', '#d4c6b3', '#cabba7', '#e0d4c3', '#cfc1ae'],
+    groutHex: '#9c8c78',
+    roughness: 0.64,
+    metalness: 0.02,
+    tileMeters: 1.65,
+    kind: 'wood',
+  },
+  walnut: {
+    id: 'walnut',
+    label: '深胡桃木',
+    baseHex: '#644630',
+    plankShades: ['#6f4f37', '#61432d', '#543925', '#76553d', '#5b3e29'],
+    groutHex: '#2e1e12',
+    roughness: 0.46,
+    metalness: 0.06,
+    tileMeters: 1.65,
+    kind: 'wood',
+  },
+  terrazzo: {
+    id: 'terrazzo',
+    label: '微水泥磚',
+    baseHex: '#cbc6bd',
+    plankShades: ['#d2cdc4', '#c7c2b9', '#beb9b0'],
+    groutHex: '#948f87',
+    roughness: 0.52,
+    metalness: 0.05,
+    tileMeters: 1.2,
+    kind: 'terrazzo',
+  },
+};
+
+export interface ShadowCameraConfig {
+  centerX: number;
+  centerZ: number;
+  halfExtent: number;
+  position: [number, number, number];
+  near: number;
+  far: number;
+}
+
+/**
+ * Computes tight directional shadow camera bounds tailored to an arbitrary floor plan
+ * so shadows stay crisp and are never clipped by Three.js's default ±5m frustum.
+ */
+export function computeShadowCameraConfig(
+  bounds: EmptySpaceLayout['bounds'],
+  heightCm: number,
+  angle: [number, number, number] = [0.55, 1.15, 0.72],
+): ShadowCameraConfig {
+  const centerX = (bounds.minX + bounds.maxX) / 200;
+  const centerZ = (bounds.minY + bounds.maxY) / 200;
+  const widthM = Math.max(2, (bounds.maxX - bounds.minX) / 100);
+  const depthM = Math.max(2, (bounds.maxY - bounds.minY) / 100);
+  const heightM = Math.max(2, heightCm / 100);
+  const radius = Math.max(3, Math.hypot(widthM, depthM, heightM) * 0.62);
+  const halfExtent = radius * 1.15;
+  const distance = radius * 2.4;
+  const dirLen = Math.max(1e-4, Math.hypot(angle[0], angle[1], angle[2]));
+
+  return {
+    centerX,
+    centerZ,
+    halfExtent,
+    position: [
+      centerX + (angle[0] / dirLen) * distance,
+      (angle[1] / dirLen) * distance,
+      centerZ + (angle[2] / dirLen) * distance,
+    ],
+    near: Math.max(0.2, distance - radius * 2.1),
+    far: distance + radius * 2.4,
+  };
+}
+
+/**
+ * Export-friendly NeRF / 3DGS camera pose (Nerfstudio / OpenGL right-handed convention)
+ * derived from the current Walkthrough observer pose in centimetres.
+ */
+export function buildNeuralCameraPose(pose: {
+  xCm: number;
+  yCm: number;
+  zCm: number;
+  yawRad: number;
+  pitchRad: number;
+  fovDeg: number;
+  widthPx: number;
+  heightPx: number;
+}) {
+  const euler = new THREE.Euler(pose.pitchRad, pose.yawRad, 0, 'YXZ');
+  const mat = new THREE.Matrix4().makeRotationFromEuler(euler);
+  mat.setPosition(pose.xCm / 100, pose.yCm / 100, pose.zCm / 100);
+  const e = mat.elements;
+  const transformMatrix = [
+    [Number(e[0].toFixed(6)), Number(e[4].toFixed(6)), Number(e[8].toFixed(6)), Number(e[12].toFixed(6))],
+    [Number(e[1].toFixed(6)), Number(e[5].toFixed(6)), Number(e[9].toFixed(6)), Number(e[13].toFixed(6))],
+    [Number(e[2].toFixed(6)), Number(e[6].toFixed(6)), Number(e[10].toFixed(6)), Number(e[14].toFixed(6))],
+    [0, 0, 0, 1],
+  ];
+  const flY = pose.heightPx / (2 * Math.tan(THREE.MathUtils.degToRad(pose.fovDeg / 2)));
+  return {
+    fl_x: Number(flY.toFixed(2)),
+    fl_y: Number(flY.toFixed(2)),
+    cx: Number((pose.widthPx / 2).toFixed(2)),
+    cy: Number((pose.heightPx / 2).toFixed(2)),
+    w: pose.widthPx,
+    h: pose.heightPx,
+    transform_matrix: transformMatrix,
+  };
+}
+
+/**
+ * Enables ACES filmic tone mapping, soft PCF shadows, and an indoor RoomEnvironment IBL
+ * so metals, glass, wood, and painted surfaces reflect realistic room light instead of black.
+ */
+export function applyPhotorealisticRenderer(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  exposure = 1.06,
+): () => void {
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = exposure;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const roomEnv = new RoomEnvironment();
+  const envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+  scene.environment = envRenderTarget.texture;
+  if ('environmentIntensity' in scene) {
+    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.72;
+  }
+  roomEnv.dispose();
+  pmrem.dispose();
+
+  return () => {
+    if (scene.environment === envRenderTarget.texture) {
+      scene.environment = null;
+    }
+    envRenderTarget.dispose();
+  };
+}
+
+const seeded01 = (seed: number): number => {
+  const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+const toHex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
+
+const sharedTextureCache = new Map<string, THREE.CanvasTexture>();
+
+function getOrCreateCanvasTexture(
+  key: string,
+  size: number,
+  colorSpace: THREE.ColorSpace,
+  draw: (ctx: CanvasRenderingContext2D, size: number) => void,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  draw(ctx, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = colorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  sharedTextureCache.set(key, texture);
+  return texture;
+}
+
+export function createFloorMaterial(
+  presetId: FloorFinishPreset,
+  isShapeGeometry: boolean,
+  widthM: number,
+  depthM: number,
+): THREE.MeshStandardMaterial {
+  const preset = FLOOR_FINISH_PRESETS[presetId];
+  const colorMap = getOrCreateCanvasTexture(`floor:color:${preset.id}`, 512, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.fillStyle = preset.groutHex;
+    ctx.fillRect(0, 0, size, size);
+
+    if (preset.kind === 'wood') {
+      const rows = 8;
+      const rowH = size / rows;
+      for (let row = 0; row < rows; row++) {
+        const y = row * rowH;
+        const offset = ((row * 193) % size) - size;
+        for (let x = offset; x < size; x += 256) {
+          const plankW = 256;
+          const idx = Math.floor(seeded01(row * 17 + x * 0.13) * preset.plankShades.length);
+          ctx.fillStyle = preset.plankShades[idx % preset.plankShades.length];
+          ctx.fillRect(x + 1.5, y + 1.5, plankW - 3, rowH - 3);
+
+          const grad = ctx.createLinearGradient(x, y, x, y + rowH);
+          grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+          grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+          grad.addColorStop(1, 'rgba(0,0,0,0.09)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x + 1.5, y + 1.5, plankW - 3, rowH - 3);
+
+          ctx.lineWidth = 1;
+          for (let g = 0; g < 6; g++) {
+            const gy = y + 5 + (g / 6) * (rowH - 10);
+            ctx.strokeStyle = g % 2 === 0 ? 'rgba(55,32,12,0.09)' : 'rgba(255,245,230,0.06)';
+            ctx.beginPath();
+            for (let gx = x + 2; gx <= x + plankW - 2; gx += 16) {
+              const wave = Math.sin(gx * 0.045 + row * 1.9 + g) * 2.2;
+              if (gx === x + 2) ctx.moveTo(gx, gy + wave);
+              else ctx.lineTo(gx, gy + wave);
+            }
+            ctx.stroke();
+          }
+        }
+      }
+    } else {
+      const tiles = 2;
+      const tileSize = size / tiles;
+      for (let ty = 0; ty < tiles; ty++) {
+        for (let tx = 0; tx < tiles; tx++) {
+          const x = tx * tileSize;
+          const y = ty * tileSize;
+          ctx.fillStyle = preset.plankShades[(tx + ty) % preset.plankShades.length];
+          ctx.fillRect(x + 2, y + 2, tileSize - 4, tileSize - 4);
+          const wash = ctx.createRadialGradient(
+            x + tileSize * 0.45,
+            y + tileSize * 0.45,
+            8,
+            x + tileSize * 0.5,
+            y + tileSize * 0.5,
+            tileSize * 0.72,
+          );
+          wash.addColorStop(0, 'rgba(255,255,255,0.08)');
+          wash.addColorStop(1, 'rgba(0,0,0,0.06)');
+          ctx.fillStyle = wash;
+          ctx.fillRect(x + 2, y + 2, tileSize - 4, tileSize - 4);
+        }
+      }
+      for (let i = 0; i < 420; i++) {
+        const cx = seeded01(i * 3.17) * size;
+        const cy = seeded01(i * 7.31 + 11) * size;
+        const r = 0.7 + seeded01(i * 13.7 + 5) * 2.1;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(70,66,60,0.14)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  });
+
+  // Clone lightweight texture handle only for per-floor UV repeat while sharing underlying canvas image.
+  const clonedMap = colorMap ? colorMap.clone() : null;
+  if (clonedMap) {
+    clonedMap.needsUpdate = true;
+    const rx = isShapeGeometry ? 1 / preset.tileMeters : Math.max(1, widthM / preset.tileMeters);
+    const ry = isShapeGeometry ? 1 / preset.tileMeters : Math.max(1, depthM / preset.tileMeters);
+    clonedMap.repeat.set(rx, ry);
+  }
+
+  return new THREE.MeshStandardMaterial({
+    color: clonedMap ? 0xffffff : new THREE.Color(preset.baseHex),
+    map: clonedMap,
+    bumpMap: clonedMap,
+    bumpScale: preset.kind === 'wood' ? 0.012 : 0.008,
+    roughness: preset.roughness,
+    metalness: preset.metalness,
+    envMapIntensity: 0.75,
+  });
+}
+
+export function createPlasterWallMaterial(colorHex = 0xede9e1): THREE.MeshStandardMaterial {
+  const map = getOrCreateCanvasTexture(`wall:plaster:${colorHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.fillStyle = toHex(colorHex);
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 900; i++) {
+      const x = seeded01(i * 5.71) * size;
+      const y = seeded01(i * 9.13 + 3) * size;
+      const w = 1 + seeded01(i * 2.3) * 3;
+      const h = 1 + seeded01(i * 4.1) * 3;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(60,52,44,0.042)';
+      ctx.fillRect(x, y, w, h);
+    }
+  });
+  return new THREE.MeshStandardMaterial({
+    color: map ? 0xffffff : colorHex,
+    map,
+    bumpMap: map,
+    bumpScale: 0.005,
+    roughness: 0.88,
+    metalness: 0.0,
+    envMapIntensity: 0.45,
+  });
+}
+
+export function createWoodFurnitureMaterial(colorHex: number, roughness = 0.56): THREE.MeshStandardMaterial {
+  const map = getOrCreateCanvasTexture(`furn:wood:${colorHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.fillStyle = toHex(colorHex);
+    ctx.fillRect(0, 0, size, size);
+    const grad = ctx.createLinearGradient(0, 0, size, 0);
+    grad.addColorStop(0, 'rgba(255,255,255,0.08)');
+    grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.12)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.lineWidth = 1.1;
+    for (let y = 4; y < size; y += 8) {
+      ctx.strokeStyle = y % 24 === 0 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.07)';
+      ctx.beginPath();
+      for (let x = 0; x <= size; x += 8) {
+        const py = y + Math.sin(x * 0.04 + y * 0.08) * 3;
+        if (x === 0) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+      }
+      ctx.stroke();
+    }
+  });
+  return new THREE.MeshStandardMaterial({
+    color: map ? 0xffffff : colorHex,
+    map,
+    bumpMap: map,
+    bumpScale: 0.012,
+    roughness,
+    metalness: 0.04,
+    envMapIntensity: 0.7,
+  });
+}
+
+export function createFabricFurnitureMaterial(colorHex: number, roughness = 0.88): THREE.MeshStandardMaterial {
+  const map = getOrCreateCanvasTexture(`furn:fabric:${colorHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.fillStyle = toHex(colorHex);
+    ctx.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < size; y += 4) {
+      ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+      ctx.fillRect(0, y, size, 1);
+    }
+    for (let x = 0; x < size; x += 5) {
+      ctx.fillStyle = x % 10 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(x, 0, 1, size);
+    }
+  });
+  return new THREE.MeshStandardMaterial({
+    color: map ? 0xffffff : colorHex,
+    map,
+    bumpMap: map,
+    bumpScale: 0.014,
+    roughness,
+    metalness: 0.0,
+    envMapIntensity: 0.4,
+  });
+}
+
+export function createRugMaterial(baseHex: number, accentHex: number): THREE.MeshStandardMaterial {
+  const map = getOrCreateCanvasTexture(`furn:rug:${baseHex}:${accentHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.fillStyle = toHex(baseHex);
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle woven texture
+    for (let y = 0; y < size; y += 3) {
+      ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
+      ctx.fillRect(0, y, size, 1);
+    }
+    // Architectural inset border frame
+    ctx.strokeStyle = toHex(accentHex);
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(16, 16, size - 32, size - 32);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(28, 28, size - 56, size - 56);
+    ctx.globalAlpha = 1;
+  });
+  return new THREE.MeshStandardMaterial({
+    color: map ? 0xffffff : baseHex,
+    map,
+    bumpMap: map,
+    bumpScale: 0.016,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.3,
+  });
+}
+
+export function createWindowGlassMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0xd9eef8,
+    transparent: true,
+    opacity: 0.34,
+    roughness: 0.06,
+    metalness: 0.08,
+    reflectivity: 0.9,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    depthWrite: false,
+  });
+}

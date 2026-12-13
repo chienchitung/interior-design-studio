@@ -3,7 +3,7 @@ import type { FurnitureSizes } from './types';
 import { selectedModel, MODEL_SETTING, TEXT_MODELS, IMAGE_MODEL } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2 } from 'lucide-react';
+import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
@@ -16,6 +16,7 @@ import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
 import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStorage';
+import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
 
 const ThreeRoomViewer = lazy(() =>
   import('./components/ThreeRoomViewer').then(m => ({ default: m.ThreeRoomViewer }))
@@ -722,6 +723,28 @@ const App: React.FC = () => {
     setThreeDSpaceSource('floor_plan');
     if (floorPlanLayout) setWorkbenchTab(floorPlanLayout.walls.length ? '3d' : 'analysis');
     else if (config.floorPlan) void handleAnalyzeFloorPlanLayout(true);
+  };
+
+  const handleLoadSampleApartment = async () => {
+    const sample = createSampleApartmentData();
+    const floorPlanFile = await createSampleApartmentFloorPlanFile(sample.layout);
+    setConfig(prev => ({
+      ...prev,
+      floorPlan: floorPlanFile,
+      style: DesignStyle.JAPANDI,
+      roomType: RoomType.LIVING_ROOM,
+    }));
+    setRoomDimensions({ length: '840', width: '700', height: String(sample.heightCm) });
+    setFloorPlanLayout(sample.layout);
+    setRoomFurniture(sample.roomFurniture);
+    setSelectedFloorPlanRoomId('sample-living');
+    setSelectedFloorPlanFurnitureKey(null);
+    setFloorPlanLayoutError(null);
+    setShowFloorPlanFurnishingPanel(false);
+    setViewMode('3d');
+    setThreeDSpaceSource('floor_plan');
+    setWorkbenchTab('3d');
+    setIsSidebarCollapsed(true);
   };
 
   const handleCalibrateFloorPlanScale = (wallId: string, actualLengthCm: number) => {
@@ -1865,32 +1888,45 @@ const App: React.FC = () => {
           {viewMode === '3d' ? (
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 {!threeDSpaceSource ? (
-                  <div className="h-full w-full flex items-center justify-center">
-                    <div className="w-full max-w-xl rounded-2xl border border-neutral-800 bg-neutral-950/80 p-4 shadow-2xl shadow-black/30">
-                      <div className="mb-4 text-center">
-                        <p className="text-sm font-bold text-white">建立空間配置</p>
-                        <p className="mt-1 text-xs text-neutral-500">選擇空間來源後再進入配置工具</p>
+                  <div className="h-full w-full flex items-center justify-center p-4">
+                    <div className="w-full max-w-2xl rounded-2xl border border-neutral-800 bg-neutral-950/90 p-5 shadow-2xl shadow-black/40">
+                      <div className="mb-5 text-center">
+                        <p className="text-base font-bold text-white">選擇 3D 空間建模方式</p>
+                        <p className="mt-1 text-xs text-neutral-400">可從現有平面圖精準建立、直接輸入單房尺寸，或一鍵載入示範戶型體驗</p>
                       </div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <button
-                          onClick={() => setThreeDSpaceSource('manual')}
-                          className="group flex min-h-24 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
+                          onClick={() => void handleLoadSampleApartment()}
+                          className="group flex min-h-32 flex-col items-start justify-between rounded-xl border border-indigo-500/40 bg-indigo-950/30 p-4 text-left transition-all hover:border-indigo-400 hover:bg-indigo-950/50"
                         >
-                          <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
-                            <Box size={16} strokeWidth={1.9} />
-                            <span className="text-sm font-bold">輸入尺寸建立房間</span>
+                          <span className="flex items-center gap-2 text-indigo-200 group-hover:text-white transition-colors">
+                            <Home size={16} strokeWidth={1.9} />
+                            <span className="text-sm font-bold">體驗示範戶型</span>
                           </span>
-                          <span className="text-xs leading-relaxed text-neutral-500">用長、寬、高快速建立規則房間</span>
+                          <span className="text-xs leading-relaxed text-neutral-300">一鍵開啟 17.8 坪兩房一廳，直接體驗光影、漫遊與家具配置</span>
+                          <span className="mt-2 inline-block rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-200">新手推薦 · 免上傳</span>
                         </button>
                         <button
                           onClick={openFloorPlanModel}
-                          className="group flex min-h-24 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
+                          className="group flex min-h-32 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
                         >
                           <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
                             <ScanLine size={16} strokeWidth={1.9} />
                             <span className="text-sm font-bold">從平面圖建立</span>
                           </span>
-                          <span className="text-xs leading-relaxed text-neutral-500">先看 3D 草稿，再對照原圖校正尺寸與開口</span>
+                          <span className="text-xs leading-relaxed text-neutral-400">上傳格局圖自動抓牆線，校正比例、匯入 .glb 模型並輸出規格表</span>
+                          <span className="mt-2 inline-block rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-300">多房實測精度</span>
+                        </button>
+                        <button
+                          onClick={() => setThreeDSpaceSource('manual')}
+                          className="group flex min-h-32 flex-col items-start justify-between rounded-xl border border-neutral-800 bg-neutral-900/70 p-4 text-left transition-all hover:border-neutral-600 hover:bg-neutral-900"
+                        >
+                          <span className="flex items-center gap-2 text-neutral-200 group-hover:text-white transition-colors">
+                            <Box size={16} strokeWidth={1.9} />
+                            <span className="text-sm font-bold">單房尺寸沙盒</span>
+                          </span>
+                          <span className="text-xs leading-relaxed text-neutral-400">輸入長寬高快速建立單一空間，自由測試軟裝與風格配色</span>
+                          <span className="mt-2 inline-block rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-300">快速構想</span>
                         </button>
                       </div>
                     </div>
@@ -2051,6 +2087,26 @@ const App: React.FC = () => {
                                 style={config.style}
                                 targetRoomId={activeRoom?.id ?? null}
                                 selectedFurnishing={selectedFloorPlanFurnitureKey}
+                                realScenes={config.realScenes}
+                                onSaveWalkCapture={(imageDataUrl, styleLabel) => {
+                                  const blobUrl = base64ToBlobUrl(imageDataUrl);
+                                  blobUrlsRef.current.add(blobUrl);
+                                  const record = createVersionRecord(blobUrl, {
+                                    source: 'ai_generate',
+                                    title: `3D 漫遊寫實 · ${activeRoom?.name ?? ROOM_TYPE_LABELS[config.roomType]}`,
+                                    prompt: `3D 漫遊視角寫實化（${styleLabel}）`,
+                                    style: config.style,
+                                    roomType: config.roomType,
+                                    changeReason: '由平面圖 3D 漫遊視角寫實化匯入',
+                                    projectBrief: currentProjectBrief,
+                                  });
+                                  setHistory(prev => {
+                                    const next = [...prev, blobUrl];
+                                    setHistoryIndex(next.length - 1);
+                                    return next;
+                                  });
+                                  setVersionRecords(prev => [...prev, record]);
+                                }}
                                 onSelectFurnishing={(key, roomId) => {
                                   setSelectedFloorPlanRoomId(roomId);
                                   setSelectedFloorPlanFurnitureKey(key);
@@ -2516,7 +2572,7 @@ const App: React.FC = () => {
 
 	             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center text-neutral-600 max-w-md text-center">
+            <div className={`flex flex-col items-center justify-center text-center ${isGenerating ? 'max-w-md text-neutral-600' : 'w-full max-w-3xl px-2'}`}>
                  {isGenerating ? (
                     <div className="space-y-6 animate-pulse">
                         <div className="relative w-32 h-32 mx-auto flex items-center justify-center">
@@ -2561,19 +2617,113 @@ const App: React.FC = () => {
                         </div>
                     </div>
                  ) : (
-                    <>
-                        <div className="w-20 h-20 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center mb-6 shadow-xl rotate-3">
-                            <Armchair size={36} className="text-neutral-500" strokeWidth={1.5} />
+                    <div className="w-full space-y-6">
+                      <div className="mx-auto max-w-xl">
+                        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-neutral-800 bg-neutral-900/80 px-3 py-1 text-xs font-medium text-neutral-300">
+                          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                          本機 3D 建模與漫遊免 API Key · 需要寫實渲染時再啟用 AI
                         </div>
-	                        <h3 className="text-xl font-medium text-neutral-200 mb-2">{emptyStateTitle}</h3>
-	                        <p className="text-sm leading-relaxed mb-6 text-neutral-400">
-	                            {emptyStateDescription}
-	                        </p>
-                        <button onClick={openFloorPlanModel} className="flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-neutral-950 hover:bg-neutral-200">
-                          <Box size={17}/>{floorPlanLayout ? '繼續 3D 配置與漫遊' : config.floorPlan ? '建立 3D 並走進室內' : '從平面圖開始 3D 漫遊'}
+                        <h3 className="text-2xl font-bold tracking-tight text-white">{emptyStateTitle}</h3>
+                        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
+                          {emptyStateDescription}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleLoadSampleApartment()}
+                          className="group flex flex-col justify-between rounded-2xl border border-indigo-500/40 bg-gradient-to-b from-indigo-950/45 to-neutral-950/90 p-5 shadow-xl transition-all hover:-translate-y-0.5 hover:border-indigo-400"
+                        >
+                          <div>
+                            <div className="mb-3 flex items-center justify-between">
+                              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
+                                <Home size={20} />
+                              </span>
+                              <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[11px] font-bold text-indigo-200">
+                                新手最快體驗
+                              </span>
+                            </div>
+                            <p className="text-sm font-bold text-white">一鍵體驗示範戶型</p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
+                              立即載入 17.8 坪已校正兩房一廳，直接玩 3D 光影、地板切換、室內漫遊與空間規格表。
+                            </p>
+                          </div>
+                          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-indigo-300 group-hover:text-white">
+                            立即開啟 3D 範例 <ChevronRight size={14} />
+                          </span>
                         </button>
-                        <p className="mt-2 text-xs text-neutral-400">本機建模、擺家具、拍下視角 · 無需 API Key</p>
-                    </>
+
+                        <button
+                          type="button"
+                          onClick={openFloorPlanModel}
+                          className="group flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 shadow-xl transition-all hover:-translate-y-0.5 hover:border-neutral-600 hover:bg-neutral-900"
+                        >
+                          <div>
+                            <div className="mb-3 flex items-center justify-between">
+                              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-700 bg-neutral-950 text-neutral-200">
+                                <Box size={20} />
+                              </span>
+                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-[11px] font-bold text-neutral-300">
+                                實測配置
+                              </span>
+                            </div>
+                            <p className="text-sm font-bold text-white">
+                              {floorPlanLayout ? '繼續平面圖 3D 配置' : config.floorPlan ? '建立 3D 並走進室內' : '上傳平面圖建 3D'}
+                            </p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
+                              自動擷取牆線與門窗、公分級校正比例、擺放參數或 `.glb` 寫實家具並匯出尺寸清單。
+                            </p>
+                          </div>
+                          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-neutral-300 group-hover:text-white">
+                            前往空間配置 <ChevronRight size={14} />
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSidebarMode('ai');
+                            setIsSidebarCollapsed(false);
+                          }}
+                          className="group flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 shadow-xl transition-all hover:-translate-y-0.5 hover:border-neutral-600 hover:bg-neutral-900"
+                        >
+                          <div>
+                            <div className="mb-3 flex items-center justify-between">
+                              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-700 bg-neutral-950 text-amber-300">
+                                <Sparkles size={20} />
+                              </span>
+                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-[11px] font-bold text-neutral-300">
+                                風格探索
+                              </span>
+                            </div>
+                            <p className="text-sm font-bold text-white">AI 設計師需求訪談</p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
+                              還沒想好風格？用對話整理家庭成員、收納痛點與預算，自動產出第一版寫實方案圖。
+                            </p>
+                          </div>
+                          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-neutral-300 group-hover:text-white">
+                            開啟 AI 引導 <ChevronRight size={14} />
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        {setupChecklist.map((item) => (
+                          <span
+                            key={item.label}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+                              item.done
+                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                                : 'border-neutral-800 bg-neutral-900/70 text-neutral-400'
+                            }`}
+                          >
+                            {item.done ? <CheckCircle2 size={12} /> : <CircleDashed size={12} />}
+                            {item.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                  )}
             </div>
           )}

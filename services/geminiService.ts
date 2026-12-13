@@ -1133,19 +1133,44 @@ openings[].dir："H" 為水平牆上的開口，"V" 為垂直牆上的開口；w
   };
 };
 
-// A single explicit request. Send only the captured perspective, never the source plan.
-export async function renderWalkView(jpeg: string, style: string) {
+// A single explicit request. Sends the captured 3D perspective (plus optional user-opted real scene photos).
+export async function renderWalkView(
+  jpeg: string,
+  style: string,
+  options?: {
+    lightingLabel?: string;
+    realScenes?: File[];
+    useRealScenes?: boolean;
+  },
+) {
   try {
-    const response = await generateContent({
-      model: IMAGE_MODEL,
-      contents: { parts: [
-        { inlineData: { mimeType: 'image/jpeg', data: jpeg.split(',')[1] } },
-        { text: `Render this exact 3D interior view as a realistic, affordable lived-in home in the ${style} style.
-Preserve the lens, framing, wall boundaries, doors, windows, circulation and every furniture location.
-Use realistic finishes and soft indirect daylight. Do not add openings, change the floor plan or add text.` },
-      ] },
-      config: { imageConfig: { imageSize: '1K' } },
+    const parts: Array<{ inlineData?: { mimeType: string; data: string }; text?: string }> = [
+      { inlineData: { mimeType: 'image/jpeg', data: jpeg.split(',')[1] } },
+    ];
+    let referenceNote = '';
+    if (options?.useRealScenes && options.realScenes && options.realScenes.length > 0) {
+      const selectedScenes = options.realScenes.slice(0, 2);
+      for (const file of selectedScenes) {
+        parts.push(await fileToPart(file));
+      }
+      referenceNote = `\nUse the additional real-room reference photo(s) ONLY for authentic real-world surface textures, natural daylight color, and existing architectural material feel — keep the EXACT camera viewpoint, wall geometry, openings, and furniture positions from Image 1.`;
+    }
+    const lightingNote = options?.lightingLabel
+      ? `\nLighting mood: ${options.lightingLabel}, with natural global illumination, soft contact shadows under every furniture leg, and realistic window light bounce.`
+      : `\nUse soft indirect daylight, realistic global illumination, and subtle contact shadows under every piece of furniture.`;
+
+    parts.push({
+      text: `Transform Image 1 (an exact calibrated 3D architectural view) into a photorealistic interior photograph of a lived-in home in the ${style} style.
+STRICT GEOMETRIC LOCK: Preserve the exact camera lens, perspective, framing, wall boundaries, ceiling height, doors, windows, circulation aisles, and every furniture item's exact position and size from Image 1.
+MATERIAL & REALISM UPGRADE: Replace simplified 3D block shading with tactile physical materials (natural wood grain, woven linen/fabric folds, matte painted plaster walls, brushed metal hardware, reflective window glass, realistic foliage).${lightingNote}${referenceNote}
+Do not add or move doors/windows, do not alter the floor plan, and do not add text or watermarks.`,
     });
+
+    const response = await generateContentWithRetry(() => generateContent({
+      model: IMAGE_MODEL,
+      contents: { parts },
+      config: { imageConfig: { imageSize: '1K' } },
+    }));
     const image = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.mimeType?.startsWith('image/'))?.inlineData;
     if (!image?.data) throw new Error('沒有收到圖片，請保留本機截圖或稍後再試。');
     return 'data:' + image.mimeType + ';base64,' + image.data;
