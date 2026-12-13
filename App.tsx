@@ -1,6 +1,6 @@
 import { KitchenOptions } from './components/KitchenOptions';
-import type {KitchenShape} from './services/kitchen';
-import { duplicateFurniture, type SizePreview } from './services/furnitureSize';
+import { isKitchen, type KitchenShape } from './services/kitchen';
+import { duplicateFurniture, kindOf, type SizePreview } from './services/furnitureSize';
 import type { FurnitureSizes } from './types';
 import {
   selectedModel,
@@ -2282,8 +2282,11 @@ const App: React.FC = () => {
                                 heightCm={Number(roomDimensions.height)||260}
                                 sharedObjects={!!roomFurniture.whole?.items.length || !!customGlbs.length}
                                 onKitchen={furniture=>{
-                                  if(!activeRoom || currentFurniture.items.length)return;
+                                  if(!activeRoom)return;
+                                  const onlyKitchen = currentFurniture.items.every((key) => isKitchen(kindOf(key)));
+                                  if (!onlyKitchen) return;
                                   setRoomFurniture(prev=>({...prev,[activeRoom.id]:furniture}));
+                                  setSelectedFloorPlanFurnitureKey(null);
                                 }}
                                 measurements={measurements}
                                 onPreview={setSizePreview}

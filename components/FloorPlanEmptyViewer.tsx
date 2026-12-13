@@ -125,6 +125,7 @@ const addFurnitureToScene = (
   style: DesignStyle,
   targetRoomId?: string | null,
   transform?: FloorPlanFurnitureTransform,
+  roomHeightCm = 280,
 ) => {
   if (furnishings.length === 0) return null;
 
@@ -137,6 +138,8 @@ const addFurnitureToScene = (
   const woodMat = createWoodFurnitureMaterial(palette.wood, 0.54);
   const accentMat = createFabricFurnitureMaterial(palette.accent, 0.84);
   const metalMat = new THREE.MeshStandardMaterial({ color: palette.metal, roughness: 0.24, metalness: 0.86, envMapIntensity: 1.2 });
+  const applianceSteelMat = new THREE.MeshStandardMaterial({ color: 0xd5dce2, roughness: 0.28, metalness: 0.78, envMapIntensity: 1.15 });
+  const counterStoneMat = new THREE.MeshPhysicalMaterial({ color: 0xf4f2ed, roughness: 0.24, metalness: 0.02, clearcoat: 0.42, clearcoatRoughness: 0.2 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.58, metalness: 0.12 });
   const screenMat = new THREE.MeshPhysicalMaterial({ color: 0x0d1016, roughness: 0.08, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
   const plantMat = new THREE.MeshStandardMaterial({ color: 0x3b7644, roughness: 0.62, metalness: 0.02 });
@@ -176,11 +179,16 @@ const addFurnitureToScene = (
 
   const kitchen = furnishings.find(isKitchen);
   const lift = kitchen ? (transform?.elevationCm ?? modules[kitchen].lift) : 0;
-  if(kitchen) {
-    buildKitchenModel(group,kitchen,furnitureSize(modules[kitchen].base,transform),{
-      wood:woodMat,stone:ceramicMat,steel:metalMat,dark:darkMat,glass:screenMat,
+  if (kitchen) {
+    buildKitchenModel(group, kitchen, furnitureSize(modules[kitchen].base, transform), {
+      wood: woodMat,
+      stone: counterStoneMat,
+      steel: applianceSteelMat,
+      hardware: metalMat,
+      dark: darkMat,
+      glass: screenMat,
     });
-    group.children.forEach(child=>{child.position.x+=xAt(.5);child.position.z+=zAt(.5)});
+    group.children.forEach(child => { child.position.x += xAt(0.5); child.position.z += zAt(0.5); });
   }
 
   if (has('area_rug')) {
@@ -590,6 +598,23 @@ const addFurnitureToScene = (
     group.rotation.y = THREE.MathUtils.degToRad(transform?.rotationDeg ?? 0);
     group.scale.set(size.width/span.x,size.height ? size.height/span.y : 1,size.depth/span.z);
     group.userData.savedScale=group.scale.toArray();
+    // Extend range hood chimney duct cleanly to ceiling so it never floats disconnected in Walkthrough
+    if (kitchen === 'kitchen_hood') {
+      const gapCm = roomHeightCm - (lift + size.height) - 0.5;
+      if (gapCm > 1.5) {
+        const sx = Math.max(0.01, group.scale.x);
+        const sy = Math.max(0.01, group.scale.y);
+        const sz = Math.max(0.01, group.scale.z);
+        const ductW = ((size.width / 100) * 0.42) / sx;
+        const ductH = (gapCm / 100) / sy;
+        const ductD = ((size.depth / 100) * 0.52) / sz;
+        const duct = new THREE.Mesh(new THREE.BoxGeometry(ductW, ductH, ductD), applianceSteelMat);
+        duct.position.set(0, (size.height / 100) / sy + ductH / 2, (-(size.depth / 100) * 0.22) / sz);
+        duct.castShadow = true;
+        duct.receiveShadow = true;
+        group.add(duct);
+      }
+    }
   }
   return group;
 };
@@ -922,12 +947,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
     const collectObstacleFootprints = (excludeGroup: THREE.Group): FootprintRect[] => {
       const nonFloorKinds = new Set(['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser']);
+      const dragBox = new THREE.Box3().setFromObject(excludeGroup);
+      const hasDragHeight = !dragBox.isEmpty();
       const all = [...furnitureGroupsRef.current, ...customGlbsRef.current.map((a) => a.group)];
       return all.flatMap((g) => {
         if (g === excludeGroup) return [];
         if (g.userData.kind && nonFloorKinds.has(g.userData.kind)) return [];
         const b = new THREE.Box3().setFromObject(g);
         if (b.isEmpty()) return [];
+        // Vertically separated items (e.g. lower base cabinets vs. upper wall cabinets / hood) never block each other
+        if (hasDragHeight && (dragBox.max.y <= b.min.y + 0.02 || dragBox.min.y >= b.max.y - 0.02)) return [];
         return [{ minX: b.min.x * 100, maxX: b.max.x * 100, minY: b.min.z * 100, maxY: b.max.z * 100 }];
       });
     };
@@ -1419,7 +1448,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const sizes: Partial<Record<EmptyRoomFurnishingKey, FurnitureSize>> = {};
       nextSizes.set(scope, sizes);
       return furniture.items.flatMap(key=>{
-        const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key]);
+        const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key],heightCm);
         if (!group) return [];
         sizes[key] = group.userData.size;
         Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId});

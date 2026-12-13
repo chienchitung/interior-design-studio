@@ -1,5 +1,5 @@
 import { KitchenOptions } from './KitchenOptions';
-import {modules,planKitchen,type KitchenShape,type KitchenKind} from '../services/kitchen';
+import {isKitchen,modules,planKitchen,type KitchenShape,type KitchenKind} from '../services/kitchen';
 import type {EmptySpaceLayout,RoomFurniture} from '../types';
 import { kindOf, type SizePreview } from '../services/furnitureSize';
 import { FurnitureSizeEditor } from './FurnitureSizeEditor';
@@ -251,9 +251,10 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   const [selectedTab, setSelectedTab] = useState<FurnishingCategory>(kitchenRoom?'kitchen':'core_furniture');
   const [shape,setShape]=useState<KitchenShape>('corner');
   const [island,setIsland]=useState(false);
-  const plan=useMemo(()=>selectedTab==='kitchen'&&selectedRoomId&&!selected.length&&!sharedObjects
+  const onlyKitchenSelected = selected.length === 0 || selected.every((key) => isKitchen(kindOf(key)));
+  const plan=useMemo(()=>selectedTab==='kitchen'&&selectedRoomId&&onlyKitchenSelected&&!sharedObjects
     ?planKitchen(layout,selectedRoomId,heightCm,shape,island):null,
-    [selectedTab,layout,selectedRoomId,heightCm,shape,island,selected.length,sharedObjects]);
+    [selectedTab,layout,selectedRoomId,heightCm,shape,island,onlyKitchenSelected,sharedObjects]);
   const [editingKey, setEditingKey] = useState<EmptyRoomFurnishingKey | null>(selected[0] ?? null);
   const [isTransformOpen, setIsTransformOpen] = useState(false);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
@@ -267,6 +268,13 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   const editingTransform: FloorPlanFurnitureTransform = editingKey && furnitureTransforms[editingKey]
     ? furnitureTransforms[editingKey]!
     : { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+
+  useEffect(() => {
+    if (kitchenRoom) {
+      setSelectedTab('kitchen');
+      setShowSelectedOnly(false);
+    }
+  }, [kitchenRoom, selectedRoomId]);
 
   useEffect(() => {
     if (editingKey && selected.includes(editingKey)) return;
@@ -345,10 +353,10 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
             </div>
           )}
 
-          {selectedTab==='kitchen' && !selected.length && (plan ? <>
+          {selectedTab==='kitchen' && (plan ? <>
             <KitchenOptions shape={shape} setShape={setShape} island={island} setIsland={setIsland} plan={plan}/>
-            {plan.shape&&<button type="button" onClick={()=>onKitchen(plan.furniture)} className="w-full rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-500">套用廚具配置</button>}
-          </> : <p className="text-xs text-neutral-300">{sharedObjects?'整屋已有家具或匯入模型，請逐件加入廚具。':'選擇空白房間即可試排廚具。'}</p>)}
+            {plan.shape&&<button type="button" onClick={()=>onKitchen(plan.furniture)} className="w-full rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-500">{selected.length > 0 ? '重新套用廚具配置（取代現有廚具）' : '套用廚具配置'}</button>}
+          </> : <p className="text-xs text-neutral-300">{sharedObjects ? '整屋已有家具或匯入模型，請逐件加入廚具。' : !selectedRoomId ? '選擇房間即可自動試排廚具。' : '此區含非廚具家具，請先清除或逐件加入廚具。'}</p>)}
           <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-2">
             <span className="flex items-center gap-2 text-xs font-bold text-indigo-100">
               <PackagePlus size={14} />已加入 {selected.length} 件

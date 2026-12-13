@@ -143,3 +143,45 @@ test('orthogonal kitchens keep cabinets out of the recess and leave the entry ac
   );
   assert.deepEqual(walk.unreachableRooms(layout.rooms), []);
 });
+
+test('upgraded 3D kitchen models fit envelopes with stainless appliances, oven glass, and ergonomic fridge handles', async () => {
+  const THREE = await import('three');
+  const { buildKitchenModel } = await import('../components/KitchenModel.ts');
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc9a378 });
+  const stone = new THREE.MeshStandardMaterial({ color: 0xf4f2ed });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd5dce2 });
+  const hardware = new THREE.MeshStandardMaterial({ color: 0xcfb27c });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c30 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0d1016 });
+
+  for (const [kind, spec] of Object.entries(modules)) {
+    const group = new THREE.Group();
+    buildKitchenModel(group, kind, spec.base, { wood, stone, steel, hardware, dark, glass });
+    const box = new THREE.Box3().setFromObject(group);
+    const size = box.getSize(new THREE.Vector3()).multiplyScalar(100);
+    assert.ok(Math.abs(size.x - spec.base.width) <= 2, `${kind} width ${size.x} vs ${spec.base.width}`);
+    assert.ok(size.y <= spec.base.height + 1.5 && box.min.y >= -0.01, `${kind} height ${size.y} vs ${spec.base.height}`);
+
+    if (kind === 'kitchen_fridge') {
+      // Fridge uses stainless steel material, never brass hardware
+      assert.ok(group.children.some((c) => c.material === steel));
+      assert.ok(!group.children.some((c) => c.material === hardware));
+      // Vertical upper handles stay below top 140 cm instead of floating at 175 cm edge
+      const handleMaxY = Math.max(
+        ...group.children
+          .filter((c) => c.material === dark && c.position.z > 0)
+          .map((c) => new THREE.Box3().setFromObject(c).max.y * 100),
+      );
+      assert.ok(handleMaxY < 145, `fridge handles should stay ergonomic, got maxY=${handleMaxY}`);
+    }
+    if (kind === 'kitchen_tall') {
+      // Appliance tall cabinet includes built-in oven & microwave glass panels
+      assert.ok(group.children.filter((c) => c.material === glass).length >= 2);
+    }
+    if (kind === 'kitchen_sink') {
+      // Sink uses brushed stainless steel for basin and style hardware for gooseneck faucet
+      assert.ok(group.children.some((c) => c.material === steel));
+      assert.ok(group.children.some((c) => c.material === hardware));
+    }
+  }
+});
