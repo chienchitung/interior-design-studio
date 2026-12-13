@@ -55,3 +55,18 @@ test('createSingleRoomLayout clamps extreme or invalid dimensions safely', () =>
   assert.equal(tiny.layout.bounds.maxY - tiny.layout.bounds.minY, 1200);
   assert.equal(tiny.heightCm, 200);
 });
+
+test('single room layouts orient living sofa toward TV wall and include full bathroom fixtures', () => {
+  const living = createSingleRoomLayout({ roomType: 'Living Room', widthCm: 420, lengthCm: 380, heightCm: 280 });
+  const livingT = living.roomFurniture['single-room-main'].transforms;
+  // TV on West wall (rot 90 => faces +X East), sofa on East side (rot 90 => -Z front faces -X West directly at TV)
+  assert.equal(livingT.living_tv_console?.rotationDeg, 90);
+  assert.equal(livingT.living_sofa?.rotationDeg, 90);
+  assert.ok((livingT.living_sofa?.originCm?.x ?? 0) > (livingT.living_tv_console?.originCm?.x ?? 0));
+
+  const bath = createSingleRoomLayout({ roomType: 'Bathroom', widthCm: 300, lengthCm: 260, heightCm: 280 });
+  const bathItems = bath.roomFurniture['single-room-main'].items;
+  assert.ok(bathItems.includes('bath_vanity'));
+  assert.ok(bathItems.includes('bath_toilet'));
+  assert.ok(bathItems.includes('bath_tub'));
+});

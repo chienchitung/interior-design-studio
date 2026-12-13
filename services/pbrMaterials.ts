@@ -154,13 +154,13 @@ export const FLOOR_FINISH_PRESETS: Record<FloorFinishPreset, FloorFinishConfig> 
   },
   herringbone: {
     id: 'herringbone',
-    label: '人字拼木',
-    baseHex: '#a57c54',
-    plankShades: ['#b2885f', '#9f754d', '#b99068', '#966c45', '#ab8158'],
-    groutHex: '#593d24',
-    roughness: 0.52,
-    metalness: 0.05,
-    tileMeters: 1.35,
+    label: '橡木人字拼',
+    baseHex: '#c7a47d',
+    plankShades: ['#d4b48c', '#c7a47b', '#dbbda0', '#bc976d', '#cfb088', '#c19c73'],
+    groutHex: '#7d5f41',
+    roughness: 0.54,
+    metalness: 0.03,
+    tileMeters: 1.45,
     kind: 'herringbone',
   },
   ash: {
@@ -403,21 +403,78 @@ export function createFloorMaterial(
         }
       }
     } else if (preset.kind === 'herringbone') {
-      const step = 64;
-      for (let gy = -step; gy < size + step; gy += step) {
-        for (let gx = -step; gx < size + step; gx += step) {
-          const idx = Math.floor(seeded01(gx * 0.17 + gy * 0.31) * preset.plankShades.length);
-          ctx.fillStyle = preset.plankShades[idx % preset.plankShades.length];
-          const vertical = ((Math.floor(gx / step) + Math.floor(gy / step)) & 1) === 0;
-          if (vertical) {
-            ctx.fillRect(gx + 1.5, gy + 1.5, step - 3, step * 2 - 3);
-          } else {
-            ctx.fillRect(gx + 1.5, gy + 1.5, step * 2 - 3, step - 3);
+      // Seamless 45-degree Scandinavian oak herringbone parquet (1:4 plank proportion).
+      // In rotated (u, v) canvas space: period along u is `unit` (64 px, 8x in 512),
+      // period along v is `ratio * unit` (256 px, 2x in 512).
+      const ratio = 4;
+      const unit = size / 8; // 64 px
+      const plankW = (unit / 2) * Math.SQRT2;
+      const plankL = plankW * ratio;
+      const gap = 1.3;
+
+      const drawOakPlank = (
+        u0: number,
+        v0: number,
+        angle: number,
+        yOffset: number,
+        seed: number,
+      ) => {
+        ctx.save();
+        ctx.translate(u0, v0);
+        ctx.rotate(angle);
+
+        const shadeIdx = Math.floor(seeded01(seed * 13.7 + 3.1) * preset.plankShades.length);
+        ctx.fillStyle = preset.plankShades[shadeIdx % preset.plankShades.length];
+        ctx.fillRect(gap, yOffset + gap, plankL - gap * 2, plankW - gap * 2);
+
+        // Soft bevel shading across plank width
+        const grad = ctx.createLinearGradient(0, yOffset, 0, yOffset + plankW);
+        grad.addColorStop(0, 'rgba(255,250,242,0.12)');
+        grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(56,36,18,0.14)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(gap, yOffset + gap, plankL - gap * 2, plankW - gap * 2);
+
+        // Natural oak wood grain streaks running lengthwise along each plank
+        ctx.lineWidth = 0.9;
+        for (let g = 0; g < 5; g++) {
+          const gy = yOffset + 5 + (g / 4.5) * (plankW - 10);
+          ctx.strokeStyle = g % 2 === 0 ? 'rgba(72,46,22,0.13)' : 'rgba(255,248,236,0.09)';
+          ctx.beginPath();
+          for (let gx = gap + 1; gx <= plankL - gap - 1; gx += 14) {
+            const wave = Math.sin(gx * 0.055 + seed * 2.3 + g * 1.4) * 1.6;
+            if (gx === gap + 1) ctx.moveTo(gx, gy + wave);
+            else ctx.lineTo(gx, gy + wave);
           }
-          ctx.strokeStyle = 'rgba(40,24,10,0.22)';
-          ctx.lineWidth = 1.4;
-          if (vertical) ctx.strokeRect(gx + 1.5, gy + 1.5, step - 3, step * 2 - 3);
-          else ctx.strokeRect(gx + 1.5, gy + 1.5, step * 2 - 3, step - 3);
+          ctx.stroke();
+        }
+
+        // Crisp parquet micro-bevel seam
+        ctx.strokeStyle = 'rgba(66,44,22,0.28)';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(gap, yOffset + gap, plankL - gap * 2, plankW - gap * 2);
+        ctx.restore();
+      };
+
+      const halfU = unit / 2;
+      for (let m = -2; m <= 3; m++) {
+        for (let k = -4; k <= 12; k++) {
+          const modM = ((m % 2) + 2) % 2;
+          const modK = ((k % 8) + 8) % 8;
+
+          // +45 deg oak plank H(m, k)
+          const hx = k + ratio * m;
+          const hy = k - ratio * m;
+          const hu = (hx + hy) * halfU;
+          const hv = (hx - hy) * halfU;
+          drawOakPlank(hu, hv, Math.PI / 4, -plankW, modM * 31 + modK * 7 + 1);
+
+          // -45 deg oak plank V(m, k)
+          const vx = k + ratio * m;
+          const vy = k + 1 - ratio * m;
+          const vu = (vx + vy) * halfU;
+          const vv = (vx - vy) * halfU;
+          drawOakPlank(vu, vv, -Math.PI / 4, 0, modM * 31 + modK * 7 + 19);
         }
       }
     } else if (preset.kind === 'marble') {

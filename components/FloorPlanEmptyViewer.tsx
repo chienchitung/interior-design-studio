@@ -64,6 +64,7 @@ interface FloorPlanEmptyViewerProps {
 const getFurnishingPalette = (style: DesignStyle) => {
   switch (style) {
     case DesignStyle.SCANDINAVIAN:
+      return { fabric: 0xe6dfd3, wood: 0xc9a378, accent: 0x6f8274, metal: 0xcfb27c };
     case DesignStyle.JAPANDI:
       return { fabric: 0xd9cbb5, wood: 0xb98d62, accent: 0x67755e, metal: 0xcfb68e };
     case DesignStyle.INDUSTRIAL:
@@ -454,6 +455,100 @@ const addFurnitureToScene = (
     });
   }
 
+  if (has('bath_vanity')) {
+    // Scandinavian oak vanity cabinet + ceramic countertop/vessel basin + brushed brass faucet + circular backlit mirror.
+    // Back against -Z wall, front faces +Z.
+    const x = xAt(0.5), z = zAt(0.5);
+    const vanityMat = new THREE.MeshPhysicalMaterial({ color: 0xf7f5f0, roughness: 0.16, metalness: 0.02, clearcoat: 0.7, clearcoatRoughness: 0.12 });
+    const mirrorGlassMat = new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.04, metalness: 0.96, envMapIntensity: 1.4 });
+    const mirrorGlowMat = new THREE.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffe4b8, emissiveIntensity: 0.9, roughness: 0.4 });
+    // Tapered oak legs down to floor (keeps grounded=true)
+    [[-0.38, -0.17], [0.38, -0.17], [-0.38, 0.17], [0.38, 0.17]].forEach(([dx, dz]) => {
+      addCylinder(group, 0.022, 0.016, 0.24, [x + dx, 0.12, z + dz], woodMat, 14);
+    });
+    // Oak cabinet body + two drawers with brushed brass handles on +Z
+    addBox(group, [0.90, 0.52, 0.46], [x, 0.50, z], woodMat, 0, 0.014);
+    addBox(group, [0.84, 0.22, 0.018], [x, 0.61, z + 0.232], woodMat, 0, 0.006);
+    addBox(group, [0.84, 0.22, 0.018], [x, 0.37, z + 0.232], woodMat, 0, 0.006);
+    addBox(group, [0.16, 0.016, 0.02], [x, 0.61, z + 0.246], metalMat, 0, 0.005);
+    addBox(group, [0.16, 0.016, 0.02], [x, 0.37, z + 0.246], metalMat, 0, 0.005);
+    // White stone countertop + oval ceramic vessel sink
+    addBox(group, [0.94, 0.04, 0.50], [x, 0.78, z + 0.005], vanityMat, 0, 0.01);
+    const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.13, 32), vanityMat);
+    basinOuter.scale.set(1.2, 1, 0.86);
+    basinOuter.position.set(x, 0.865, z + 0.02);
+    basinOuter.castShadow = true;
+    basinOuter.receiveShadow = true;
+    group.add(basinOuter);
+    const basinInner = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.14, 0.02, 28),
+      new THREE.MeshStandardMaterial({ color: 0xd9e0e5, roughness: 0.22, metalness: 0.05 }),
+    );
+    basinInner.scale.set(1.16, 1, 0.82);
+    basinInner.position.set(x, 0.922, z + 0.02);
+    group.add(basinInner);
+    // Brushed brass gooseneck faucet
+    addCylinder(group, 0.016, 0.02, 0.22, [x, 0.91, z - 0.17], metalMat, 16);
+    addBox(group, [0.022, 0.022, 0.14], [x, 1.01, z - 0.11], metalMat, 0, 0.008);
+    addCylinder(group, 0.011, 0.011, 0.05, [x, 0.985, z - 0.05], metalMat, 12);
+    // Circular backlit Scandinavian mirror above vanity
+    const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.014, 10, 44), mirrorGlowMat);
+    glowRing.position.set(x, 1.48, z - 0.232);
+    group.add(glowRing);
+    const vanityMirror = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.016, 40), mirrorGlassMat);
+    vanityMirror.rotation.x = Math.PI / 2;
+    vanityMirror.position.set(x, 1.48, z - 0.22);
+    vanityMirror.castShadow = true;
+    group.add(vanityMirror);
+    const mirrorRim = new THREE.Mesh(new THREE.TorusGeometry(0.345, 0.014, 12, 44), metalMat);
+    mirrorRim.position.set(x, 1.48, z - 0.218);
+    group.add(mirrorRim);
+  }
+
+  if (has('bath_toilet')) {
+    // Modern one-piece white ceramic toilet. Back cistern against -Z wall, bowl faces +Z.
+    const x = xAt(0.5), z = zAt(0.5);
+    const porcelainMat = new THREE.MeshPhysicalMaterial({ color: 0xf8f8f6, roughness: 0.12, metalness: 0.02, clearcoat: 0.9, clearcoatRoughness: 0.08 });
+    // Cistern tank at -Z
+    addBox(group, [0.38, 0.76, 0.18], [x, 0.38, z - 0.22], porcelainMat, 0, 0.032);
+    // Flush button on top of cistern
+    addCylinder(group, 0.024, 0.024, 0.014, [x, 0.766, z - 0.22], metalMat, 18);
+    // Lower pedestal base
+    addBox(group, [0.28, 0.34, 0.42], [x, 0.17, z + 0.02], porcelainMat, 0, 0.06);
+    // Sculpted rounded bowl extending toward +Z
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.14, 0.22, 28), porcelainMat);
+    bowl.scale.set(1, 1, 1.32);
+    bowl.position.set(x, 0.32, z + 0.08);
+    bowl.castShadow = true;
+    bowl.receiveShadow = true;
+    group.add(bowl);
+    // Slim soft-close seat & lid
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.036, 28), porcelainMat);
+    lid.scale.set(1, 1, 1.32);
+    lid.position.set(x, 0.445, z + 0.08);
+    lid.castShadow = true;
+    group.add(lid);
+  }
+
+  if (has('bath_tub')) {
+    // Freestanding Scandinavian soaking tub (long axis along X) + brushed brass floor-mount filler faucet on -Z side.
+    const x = xAt(0.5), z = zAt(0.5);
+    const tubMat = new THREE.MeshPhysicalMaterial({ color: 0xf9f8f5, roughness: 0.14, metalness: 0.02, clearcoat: 0.85, clearcoatRoughness: 0.1 });
+    const tubInteriorMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.28, metalness: 0.04 });
+    // Pedestal base grounded at y=0
+    addBox(group, [1.26, 0.10, 0.58], [x, 0.05, z], tubMat, 0, 0.04);
+    // Main sculpted freestanding oval tub shell
+    addBox(group, [1.50, 0.50, 0.74], [x, 0.33, z], tubMat, 0, 0.22);
+    // Recessed interior cavity visual cue so tub reads hollow from orbit & walkthrough
+    addBox(group, [1.30, 0.04, 0.54], [x, 0.568, z], tubInteriorMat, 0, 0.14);
+    // Brushed brass drain accent
+    addCylinder(group, 0.028, 0.028, 0.008, [x, 0.59, z], metalMat, 18);
+    // Freestanding floor-mount brushed brass tub filler on -Z side
+    addCylinder(group, 0.024, 0.032, 0.84, [x, 0.42, z - 0.41], metalMat, 16);
+    addBox(group, [0.026, 0.024, 0.18], [x, 0.83, z - 0.33], metalMat, 0, 0.008);
+    addCylinder(group, 0.012, 0.012, 0.05, [x, 0.805, z - 0.25], metalMat, 12);
+  }
+
   const bounds = new THREE.Box3().setFromObject(group);
   if (!bounds.isEmpty()) {
     const center = bounds.getCenter(new THREE.Vector3());
@@ -494,7 +589,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   onPlacementWarnings, onMeasurements, sizePreview,
   onCalibrate,
   roomFurniture,
-  style = DesignStyle.MODERN,
+  style = DesignStyle.SCANDINAVIAN,
   targetRoomId = null,
   furnitureTransforms = {},
   selectedFurnishing = null,
@@ -556,7 +651,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
   const [walking, setWalking] = useState(false);
   const [lightingPreset, setLightingPreset] = useState<SceneLightingPreset>('daylight');
-  const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('oak');
+  const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('herringbone');
   const [wallFinish, setWallFinish] = useState<WallFinishPreset>('warm_white');
   const [wallSnapEnabled, setWallSnapEnabled] = useState(true);
   const wallSnapRef = useRef(wallSnapEnabled);
@@ -667,6 +762,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     keyLight: THREE.DirectionalLight;
     rimLight: THREE.DirectionalLight;
     interiorLights: THREE.PointLight[];
+    pendantBulbMat: THREE.MeshStandardMaterial;
     floor: THREE.Mesh;
     wallMat: THREE.MeshStandardMaterial;
     isShapeFloor: boolean;
@@ -1007,21 +1103,85 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const fillLight = new THREE.HemisphereLight(initialPreset.hemiSky, initialPreset.hemiGround, initialPreset.hemiOrbit);
     scene.add(fillLight);
 
-    // Subtle interior ceiling fill lights per room (activated in Walkthrough / Evening mode)
+    // Interior ceiling lights + visible Scandinavian layered pendant chandeliers per room (shown in Walkthrough)
     const interiorCenters = layout.rooms.length > 0
-      ? layout.rooms.slice(0, 6).map(room => {
+      ? layout.rooms.slice(0, 8).map(room => {
           const pts = room.polygon;
           const cx = pts.reduce((s, p) => s + p.x, 0) / Math.max(1, pts.length);
           const cy = pts.reduce((s, p) => s + p.y, 0) / Math.max(1, pts.length);
           return { x: cx / 100, z: cy / 100 };
         })
       : [{ x: shadowCfg.centerX, z: shadowCfg.centerZ }];
+    const ceilingY = heightCm / 100;
+    const pendantDrop = Math.min(0.42, Math.max(0.24, ceilingY - 2.25));
+    const pendantGroup = new THREE.Group();
+    pendantGroup.name = 'WalkPendants';
+    pendantGroup.visible = false;
+    const pendantBrassMat = new THREE.MeshStandardMaterial({
+      color: 0xcfb27c,
+      roughness: 0.28,
+      metalness: 0.82,
+      envMapIntensity: 1.15,
+    });
+    const pendantShadeMat = new THREE.MeshStandardMaterial({
+      color: 0xf4efe6,
+      roughness: 0.52,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    const pendantBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8ea,
+      emissive: new THREE.Color(initialPreset.interiorLampColor),
+      emissiveIntensity: 1.45,
+      roughness: 0.25,
+    });
+
     const interiorLights = interiorCenters.map(({ x, z }) => {
+      const bulbY = Math.max(1.88, ceilingY - pendantDrop - 0.14);
+      const fixture = new THREE.Group();
+      fixture.position.set(x, 0, z);
+
+      // Ceiling canopy mount
+      const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.068, 0.032, 20), pendantBrassMat);
+      canopy.position.set(0, ceilingY - 0.016, 0);
+      fixture.add(canopy);
+
+      // Slim vertical suspension rod
+      const rodH = Math.max(0.14, ceilingY - 0.03 - (bulbY + 0.13));
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, rodH, 12), pendantBrassMat);
+      rod.position.set(0, ceilingY - 0.03 - rodH / 2, 0);
+      fixture.add(rod);
+
+      // Upper Nordic tiered cream dome shade
+      const upperShade = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.24, 0.105, 32, 1, false), pendantShadeMat);
+      upperShade.position.set(0, bulbY + 0.095, 0);
+      upperShade.castShadow = true;
+      fixture.add(upperShade);
+
+      // Brushed brass halo accent ring
+      const brassRing = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.007, 10, 36), pendantBrassMat);
+      brassRing.rotation.x = Math.PI / 2;
+      brassRing.position.set(0, bulbY + 0.05, 0);
+      fixture.add(brassRing);
+
+      // Lower glare-shielding reflector tier
+      const lowerShade = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.165, 0.055, 32, 1, false), pendantShadeMat);
+      lowerShade.position.set(0, bulbY + 0.03, 0);
+      fixture.add(lowerShade);
+
+      // Warm glowing opal glass diffuser bulb
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.062, 20, 16), pendantBulbMat);
+      bulb.position.set(0, bulbY - 0.005, 0);
+      fixture.add(bulb);
+
+      pendantGroup.add(fixture);
+
       const light = new THREE.PointLight(initialPreset.interiorLampColor, 0, 9.5, 1.8);
-      light.position.set(x, Math.max(1.8, heightCm / 100 - 0.18), z);
+      light.position.set(x, bulbY - 0.08, z);
       scene.add(light);
       return light;
     });
+    scene.add(pendantGroup);
 
     const {minX, maxX, minY, maxY} = layout.bounds;
     const widthM = (maxX - minX) / 100;
@@ -1144,6 +1304,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       keyLight,
       rimLight,
       interiorLights,
+      pendantBulbMat,
       floor,
       wallMat,
       isShapeFloor,
@@ -1378,14 +1539,19 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         lamp.color.setHex(preset.interiorLampColor);
         lamp.intensity = interiorIntensity;
       }
+      rig.pendantBulbMat.emissive.setHex(preset.interiorLampColor);
+      rig.pendantBulbMat.emissiveIntensity =
+        lightingPreset === 'evening' ? 2.6 : lightingPreset === 'warm' ? 1.8 : 1.35;
 
+      const showStraightSeams = walking && FLOOR_FINISH_PRESETS[floorFinish].kind === 'wood';
       for (const child of scene.children) {
-        if (child.name === 'WalkCeiling' || child.name === 'FloorJoints') child.visible = walking;
+        if (child.name === 'WalkCeiling' || child.name === 'WalkPendants') child.visible = walking;
+        else if (child.name === 'FloorJoints') child.visible = showStraightSeams;
       }
     }
     if (structure) showWalls(structure, !walking && (lowWalls || cameraView === 'top') ? 55 : heightCm);
     invalidate.current();
-  }, [walking, lowWalls, cameraView, layout, heightCm, lightingPreset]);
+  }, [walking, lowWalls, cameraView, layout, heightCm, lightingPreset, floorFinish]);
 
   const prevFloorFinishRef = useRef<FloorFinishPreset>(floorFinish);
   useEffect(() => {

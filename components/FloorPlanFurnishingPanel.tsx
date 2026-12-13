@@ -3,7 +3,7 @@ import { FurnitureSizeEditor } from './FurnitureSizeEditor';
 import type { FurnitureSizes } from '../types';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Armchair, BedDouble, BookOpen, CheckCircle2, ChevronDown, Circle, Coffee, Flower2, ImageIcon, LampDesk, LampFloor, Leaf, Lightbulb, Monitor, Move, PackagePlus, PanelsTopLeft, RectangleHorizontal, RotateCcw, Shirt, Sofa, Tv, Utensils, Wind } from 'lucide-react';
+import { Armchair, Bath, BedDouble, BookOpen, CheckCircle2, ChevronDown, Circle, Coffee, Droplets, Flower2, ImageIcon, LampDesk, LampFloor, Leaf, Lightbulb, Monitor, Move, PackagePlus, PanelsTopLeft, RectangleHorizontal, RotateCcw, Shirt, Sofa, Tv, Utensils, Wind } from 'lucide-react';
 import { DesignStyle, DESIGN_STYLE_LABELS, EmptyRoomFurnishingKey, EmptySpaceRoom, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
 
 type FurnishingCategory = 'all' | 'core_furniture' | 'storage' | 'textiles' | 'lighting' | 'accents';
@@ -190,6 +190,30 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     category: 'accents',
     recLabel: '桌面擺飾',
     desc: '加入小尺度軟裝，預留櫃面與桌面的生活感。',
+  },
+  {
+    key: 'bath_vanity',
+    name: '北歐木紋洗手台浴櫃',
+    icon: Droplets,
+    category: 'core_furniture',
+    recLabel: '衛浴核心',
+    desc: '橡木懸浮浴櫃含面盆、黃銅龍頭與背光圓鏡，靠牆即可對齊。',
+  },
+  {
+    key: 'bath_toilet',
+    name: '一體式陶瓷馬桶',
+    icon: Droplets,
+    category: 'core_furniture',
+    recLabel: '衛浴核心',
+    desc: '現代簡約白色陶瓷馬桶，檢查衛浴動線與前側留白距離。',
+  },
+  {
+    key: 'bath_tub',
+    name: '獨立式橢圓浴缸',
+    icon: Bath,
+    category: 'core_furniture',
+    recLabel: '衛浴核心',
+    desc: '152 × 76 cm 北歐獨立式泡澡浴缸，附落地式黃銅龍頭。',
   },
 ];
 

@@ -81,6 +81,9 @@ const DEFAULT_LABELS: Record<string, string> = {
   mirror: '圓形金屬框牆鏡',
   vase: '桌面花瓶',
   diffuser: '香氛擴香',
+  bath_vanity: '北歐木紋洗手台浴櫃',
+  bath_toilet: '一體式陶瓷馬桶',
+  bath_tub: '獨立式橢圓浴缸',
 };
 
 const FALLBACK_BASE_SIZES: Record<string, { width: number; depth: number; height: number }> = {
@@ -102,6 +105,9 @@ const FALLBACK_BASE_SIZES: Record<string, { width: number; depth: number; height
   mirror: { width: 73, depth: 3, height: 73 },
   vase: { width: 19, depth: 19, height: 26 },
   diffuser: { width: 16, depth: 16, height: 48 },
+  bath_vanity: { width: 92, depth: 50, height: 182 },
+  bath_toilet: { width: 42, depth: 66, height: 78 },
+  bath_tub: { width: 152, depth: 76, height: 60 },
 };
 
 export function buildSpaceSummaryReport(

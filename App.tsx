@@ -364,7 +364,7 @@ const App: React.FC = () => {
     : (historyIndex >= 0 ? history[historyIndex] : null);
 
   const [config, setConfig] = useState<DesignConfig>({
-    style: DesignStyle.MODERN,
+    style: DesignStyle.SCANDINAVIAN,
     roomType: RoomType.LIVING_ROOM,
     prompt: '',
     floorPlan: null,
@@ -756,7 +756,7 @@ const App: React.FC = () => {
     setConfig(prev => ({
       ...prev,
       floorPlan: floorPlanFile,
-      style: DesignStyle.JAPANDI,
+      style: DesignStyle.SCANDINAVIAN,
       roomType: RoomType.LIVING_ROOM,
     }));
     setRoomDimensions({ length: '840', width: '700', height: String(sample.heightCm) });
@@ -2750,7 +2750,7 @@ const App: React.FC = () => {
                             </div>
                             <p className="text-sm font-bold text-white">一鍵體驗示範戶型</p>
                             <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
-                              立即載入 17.8 坪已校正兩房一廳，直接玩 3D 光影、地板切換、室內漫遊與空間規格表。
+                              立即載入 17.8 坪北歐風兩房一廳一衛（含橡木人字拼地板與完整衛浴），直接玩 3D 光影、室內漫遊與空間規格表。
                             </p>
                           </div>
                           <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-indigo-300 group-hover:text-white">

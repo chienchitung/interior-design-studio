@@ -105,8 +105,9 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
   const doorWidthCm = Math.min(90, Math.round(widthCm * 0.32));
   const doorCenterX = Math.round(-halfW + wallT + doorWidthCm / 2 + 24);
 
+  const windowSillCm = spec.roomType === 'Living Room' ? 50 : spec.roomType === 'Bathroom' ? 135 : 85;
   const openings = [
-    makeOpening('sr-window', 'window', 0, -halfL, windowWidthCm, 0, 'sr-top', spec.roomType === 'Living Room' ? 50 : 85),
+    makeOpening('sr-window', 'window', 0, -halfL, windowWidthCm, 0, 'sr-top', windowSillCm),
     makeOpening('sr-door', 'door', doorCenterX, halfL, doorWidthCm, 0, 'sr-bottom'),
   ];
 
@@ -175,54 +176,86 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
   let transforms: FloorPlanFurnitureTransforms = {};
 
   switch (spec.roomType) {
-    case 'Living Room':
-      items = ['area_rug', 'living_sofa', 'living_coffee_table', 'living_tv_console', 'floor_lamp', 'plant'];
+    case 'Living Room': {
+      // TV console on West wall (rot 90 => faces +X East); Sofa on East side (rot 90 => front -Z faces -X West directly at TV!)
+      const tvX = -innerHalfW + 24;
+      const sofaX = Math.min(innerHalfW - 54, Math.max(45, innerHalfW * 0.56));
+      const midX = (tvX + sofaX) / 2;
+      items = ['area_rug', 'living_sofa', 'living_coffee_table', 'living_tv_console', 'floor_lamp', 'plant', 'wall_art'];
       transforms = {
-        area_rug: t(0, -10, 0, 1),
-        living_sofa: t(Math.min(innerHalfW - 60, innerHalfW * 0.52), -10, 270, 1),
-        living_coffee_table: t(10, -10, 90, 1),
-        living_tv_console: t(-innerHalfW + 32, -10, 90, 1),
-        floor_lamp: t(innerHalfW - 42, -innerHalfL + 42, 0, 1),
-        plant: t(-innerHalfW + 42, -innerHalfL + 42, 0, 1),
+        area_rug: t(midX + 12, -10, 90, 1),
+        living_sofa: t(sofaX, -10, 90, 1),
+        living_coffee_table: t(midX, -10, 0, 1),
+        living_tv_console: t(tvX, -10, 90, 1),
+        floor_lamp: t(innerHalfW - 40, -innerHalfL + 42, 0, 1),
+        plant: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
+        wall_art: t(innerHalfW - 8, -10, 270, 1),
       };
       break;
-    case 'Bedroom':
+    }
+    case 'Bedroom': {
       items = ['area_rug', 'bedroom_bed', 'bedroom_stands', 'wardrobe', 'plant'];
-      transforms = {
-        area_rug: t(10, -15, 0, 1),
-        bedroom_bed: t(Math.min(innerHalfW - 110, 20), -innerHalfL + 112, 0, 1),
-        bedroom_stands: t(Math.min(innerHalfW - 110, 20), -innerHalfL + 112, 0, 1),
-        wardrobe: t(-innerHalfW + 36, -10, 90, 1),
-        plant: t(innerHalfW - 42, innerHalfL - 48, 0, 1),
-      };
+      if (widthCm >= 310) {
+        // Headboard against East wall (rot 270 => faces West) so the North window stays completely unobstructed
+        const bedX = innerHalfW - 110;
+        const bedY = -12;
+        transforms = {
+          area_rug: t(bedX - 42, bedY, 90, 1),
+          bedroom_bed: t(bedX, bedY, 270, 1),
+          bedroom_stands: t(bedX + 82, bedY, 270, 1),
+          wardrobe: t(-innerHalfW + 34, -20, 90, 1),
+          plant: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
+        };
+      } else {
+        // Compact narrow bedroom: headboard on North wall (rot 0 => faces South), nightstands offset to headboard
+        const bedX = Math.min(innerHalfW - 95, 16);
+        const bedY = -innerHalfL + 112;
+        transforms = {
+          area_rug: t(bedX, bedY + 35, 0, 0.9),
+          bedroom_bed: t(bedX, bedY, 0, 1),
+          bedroom_stands: t(bedX, bedY - 82, 0, 1),
+          wardrobe: t(-innerHalfW + 34, innerHalfL - 90, 90, 0.85),
+          plant: t(innerHalfW - 38, innerHalfL - 42, 0, 1),
+        };
+      }
       break;
+    }
     case 'Dining Room':
       items = ['dining_set', 'bookcase', 'plant', 'floor_lamp'];
       transforms = {
-        dining_set: t(10, -10, 0, 1),
-        bookcase: t(innerHalfW - 30, -10, 270, 1),
-        plant: t(-innerHalfW + 42, -innerHalfL + 42, 0, 1),
-        floor_lamp: t(innerHalfW - 42, -innerHalfL + 42, 0, 1),
+        dining_set: t(0, -10, 0, 1),
+        bookcase: t(innerHalfW - 22, -10, 270, 1),
+        plant: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
+        floor_lamp: t(innerHalfW - 40, -innerHalfL + 42, 0, 1),
       };
       break;
     case 'Home Office':
       items = ['office_desk', 'bookcase', 'floor_lamp', 'plant'];
       transforms = {
-        office_desk: t(10, -innerHalfL + 85, 0, 1),
-        bookcase: t(innerHalfW - 30, 10, 270, 1),
-        floor_lamp: t(-innerHalfW + 42, -innerHalfL + 42, 0, 1),
-        plant: t(innerHalfW - 42, innerHalfL - 48, 0, 1),
+        office_desk: t(0, -innerHalfL + 72, 0, 1),
+        bookcase: t(innerHalfW - 22, 15, 270, 1),
+        floor_lamp: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
+        plant: t(innerHalfW - 42, innerHalfL - 44, 0, 1),
       };
       break;
     case 'Studio Apartment':
       items = ['area_rug', 'bedroom_bed', 'living_sofa', 'office_desk', 'wardrobe', 'plant'];
       transforms = {
-        area_rug: t(-innerHalfW * 0.25, 35, 0, 0.9),
-        bedroom_bed: t(innerHalfW - 95, -innerHalfL + 112, 0, 0.9),
-        living_sofa: t(-innerHalfW * 0.25, 35, 0, 0.85),
-        office_desk: t(-innerHalfW + 78, -innerHalfL + 70, 0, 0.9),
-        wardrobe: t(innerHalfW - 34, innerHalfL - 95, 270, 0.9),
-        plant: t(-innerHalfW + 40, -innerHalfL + 40, 0, 1),
+        area_rug: t(innerHalfW - 112, innerHalfL - 75, 0, 0.85),
+        bedroom_bed: t(innerHalfW - 102, -innerHalfL + 90, 270, 0.88),
+        living_sofa: t(innerHalfW - 112, innerHalfL - 48, 0, 0.84),
+        office_desk: t(-innerHalfW + 76, -innerHalfL + 66, 0, 0.88),
+        wardrobe: t(-innerHalfW + 32, 20, 90, 0.88),
+        plant: t(-innerHalfW + 38, -innerHalfL + 132, 0, 0.9),
+      };
+      break;
+    case 'Bathroom':
+      items = ['bath_tub', 'bath_vanity', 'bath_toilet', 'plant'];
+      transforms = {
+        bath_tub: t(15, -innerHalfL + 46, 0, Math.min(1, (widthCm - 60) / 170)),
+        bath_vanity: t(innerHalfW - 28, 28, 270, 1),
+        bath_toilet: t(-innerHalfW + 38, 10, 90, 1),
+        plant: t(innerHalfW - 38, innerHalfL - 38, 0, 0.8),
       };
       break;
     case 'Kitchen':

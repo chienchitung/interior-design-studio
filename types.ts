@@ -223,7 +223,10 @@ export type FurnitureKind =
   | 'wall_art'
   | 'mirror'
   | 'vase'
-  | 'diffuser';
+  | 'diffuser'
+  | 'bath_vanity'
+  | 'bath_toilet'
+  | 'bath_tub';
 
 export type EmptyRoomFurnishingKey = FurnitureKind | `${FurnitureKind}#${number}`;
 export type FurnitureSize = { width: number; depth: number; height: number };

@@ -43,10 +43,18 @@ test('sample apartment has zero opening warnings, reachable rooms, and valid wal
     { id: 'glb-1', name: 'Nordic Lounge Chair', widthCm: 82, depthCm: 78, heightCm: 76 },
   ]);
   assert.equal(report.calibrated, true);
-  assert.equal(report.rooms.length, 3);
+  assert.equal(report.rooms.length, 4);
+  assert.ok(report.rooms.some((r) => r.id === 'sample-bath' && r.name === '衛浴'));
   assert.ok(Math.abs(report.totalAreaSqM - 58.8) < 0.1);
   assert.ok(report.furnitureRows.some((r) => r.source === 'custom_glb' && r.label === 'Nordic Lounge Chair'));
   assert.ok(report.furnitureRows.some((r) => r.key === 'wardrobe' && r.widthCm === 180));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'bath_vanity'));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'bath_toilet'));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'bath_tub'));
+
+  // Living sofa (-Z front) rotated 90° faces -X West directly toward TV console (+Z front rotated 90° faces +X East)
+  assert.equal(roomFurniture['sample-living'].transforms.living_sofa?.rotationDeg, 90);
+  assert.equal(roomFurniture['sample-living'].transforms.living_tv_console?.rotationDeg, 90);
 
   const md = formatSpaceSummaryMarkdown(report, layout.imageName);
   assert.ok(md.includes('Nordic Lounge Chair') && md.includes('坪'));
