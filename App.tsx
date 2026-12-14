@@ -12,7 +12,7 @@ import {
 } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
+import { Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, RotateCcw, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
@@ -30,6 +30,13 @@ import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from '.
 import { createSingleRoomLayout } from './services/singleRoomLayout';
 import type { PersistedCustomGlb } from './services/customGlbLoader';
 import { DEFAULT_SCENE_PREFS, type SceneMaterialPrefs } from './services/pbrMaterials';
+import {
+  areScenePrefsEqual,
+  classifySnapshotChange,
+  shouldCoalesceHistoryPush,
+  type PlanSnapshot,
+  type SnapshotChangeKind,
+} from './services/historyCoalesce';
 
 const FloorPlanEmptyViewer = lazy(() =>
   import('./components/FloorPlanEmptyViewer').then(m => ({ default: m.FloorPlanEmptyViewer }))
@@ -442,15 +449,24 @@ const App: React.FC = () => {
   const currentFurniture = roomFurniture[furnitureScope] ?? EMPTY_FURNITURE;
   const floorPlanFurnishings = currentFurniture.items;
   const floorPlanFurnitureTransforms = currentFurniture.transforms;
-  type PlanSnapshot = {layout: EmptySpaceLayout; furniture: RoomFurniture};
   const floorPlanUndoRef = useRef<PlanSnapshot[]>([]);
   const floorPlanRedoRef = useRef<PlanSnapshot[]>([]);
   const previousFloorPlanLayoutRef = useRef<PlanSnapshot | null>(null);
+  const initial3DBaselineRef = useRef<PlanSnapshot | null>(null);
+  const lastHistoryPushRef = useRef<{ at: number; kind: SnapshotChangeKind }>({ at: 0, kind: 'none' });
   const skipFloorPlanHistoryRef = useRef(false);
   const [floorPlanHistoryRevision, setFloorPlanHistoryRevision] = useState(0);
+  const [justReset3D, setJustReset3D] = useState(false);
+  const reset3DTimerRef = useRef<number | null>(null);
   const floorPlanAnalysisRevisionRef = useRef(0);
   const [projectSaveStatus, setProjectSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reset3DTimerRef.current !== null) window.clearTimeout(reset3DTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (selectedFloorPlanFurnitureKey && !floorPlanFurnishings.includes(selectedFloorPlanFurnitureKey)) {
@@ -458,49 +474,153 @@ const App: React.FC = () => {
     }
   }, [floorPlanFurnishings, selectedFloorPlanFurnitureKey]);
 
+  const resetFloorPlanHistory = (baseline: PlanSnapshot) => {
+    floorPlanUndoRef.current = [];
+    floorPlanRedoRef.current = [];
+    initial3DBaselineRef.current = baseline;
+    previousFloorPlanLayoutRef.current = baseline;
+    lastHistoryPushRef.current = { at: 0, kind: 'none' };
+    skipFloorPlanHistoryRef.current = true;
+    setFloorPlanHistoryRevision(value => value + 1);
+  };
+
   useEffect(() => {
     if (!floorPlanLayout) {
       previousFloorPlanLayoutRef.current = null;
+      initial3DBaselineRef.current = null;
       floorPlanUndoRef.current = [];
       floorPlanRedoRef.current = [];
+      lastHistoryPushRef.current = { at: 0, kind: 'none' };
       setFloorPlanHistoryRevision(value => value + 1);
       return;
+    }
+    const currentSnapshot: PlanSnapshot = {
+      layout: floorPlanLayout,
+      furniture: roomFurniture,
+      scenePrefs,
+      heightCm: roomDimensions.height,
+    };
+    if (!initial3DBaselineRef.current) {
+      initial3DBaselineRef.current = currentSnapshot;
     }
     if (skipFloorPlanHistoryRef.current) {
       skipFloorPlanHistoryRef.current = false;
-      previousFloorPlanLayoutRef.current = {layout:floorPlanLayout, furniture:roomFurniture};
+      previousFloorPlanLayoutRef.current = currentSnapshot;
       return;
     }
     const previous = previousFloorPlanLayoutRef.current;
-    if (previous && (previous.layout !== floorPlanLayout || previous.furniture !== roomFurniture)) {
-      floorPlanUndoRef.current = [...floorPlanUndoRef.current.slice(-39), previous];
-      floorPlanRedoRef.current = [];
-      setFloorPlanHistoryRevision(value => value + 1);
+    if (previous) {
+      const changeKind = classifySnapshotChange(previous, currentSnapshot);
+      if (changeKind !== 'none') {
+        const now = Date.now();
+        const shouldCoalesce = shouldCoalesceHistoryPush({
+          prevKind: lastHistoryPushRef.current.kind,
+          prevTimestamp: lastHistoryPushRef.current.at,
+          now,
+          nextKind: changeKind,
+        });
+        if (!shouldCoalesce) {
+          floorPlanUndoRef.current = [...floorPlanUndoRef.current.slice(-39), previous];
+        }
+        floorPlanRedoRef.current = [];
+        lastHistoryPushRef.current = { at: now, kind: changeKind };
+        setFloorPlanHistoryRevision(value => value + 1);
+      }
     }
-    previousFloorPlanLayoutRef.current = {layout:floorPlanLayout, furniture:roomFurniture};
-  }, [floorPlanLayout, roomFurniture]);
+    previousFloorPlanLayoutRef.current = currentSnapshot;
+  }, [floorPlanLayout, roomFurniture, scenePrefs, roomDimensions.height]);
+
+  const applyPlanSnapshot = (snapshot: PlanSnapshot) => {
+    skipFloorPlanHistoryRef.current = true;
+    lastHistoryPushRef.current = { at: 0, kind: 'none' };
+    setFloorPlanLayout(snapshot.layout);
+    setRoomFurniture(snapshot.furniture);
+    setScenePrefs({
+      ...DEFAULT_SCENE_PREFS,
+      ...snapshot.scenePrefs,
+      roomFloorFinishes: { ...(snapshot.scenePrefs.roomFloorFinishes ?? {}) },
+    });
+    setRoomDimensions(prev => (prev.height === snapshot.heightCm ? prev : { ...prev, height: snapshot.heightCm }));
+    setFloorPlanHistoryRevision(value => value + 1);
+  };
 
   const handleUndoFloorPlanLayout = () => {
     if (!floorPlanLayout || floorPlanUndoRef.current.length === 0) return;
     const previous = floorPlanUndoRef.current[floorPlanUndoRef.current.length - 1];
     floorPlanUndoRef.current = floorPlanUndoRef.current.slice(0, -1);
-    floorPlanRedoRef.current = [...floorPlanRedoRef.current, {layout:floorPlanLayout,furniture:roomFurniture}];
-    skipFloorPlanHistoryRef.current = true;
-    setFloorPlanLayout(previous.layout);
-    setRoomFurniture(previous.furniture);
-    setFloorPlanHistoryRevision(value => value + 1);
+    floorPlanRedoRef.current = [
+      ...floorPlanRedoRef.current,
+      { layout: floorPlanLayout, furniture: roomFurniture, scenePrefs, heightCm: roomDimensions.height },
+    ];
+    applyPlanSnapshot(previous);
   };
 
   const handleRedoFloorPlanLayout = () => {
     if (!floorPlanLayout || floorPlanRedoRef.current.length === 0) return;
     const next = floorPlanRedoRef.current[floorPlanRedoRef.current.length - 1];
     floorPlanRedoRef.current = floorPlanRedoRef.current.slice(0, -1);
-    floorPlanUndoRef.current = [...floorPlanUndoRef.current, {layout:floorPlanLayout,furniture:roomFurniture}];
-    skipFloorPlanHistoryRef.current = true;
-    setFloorPlanLayout(next.layout);
-    setRoomFurniture(next.furniture);
-    setFloorPlanHistoryRevision(value => value + 1);
+    floorPlanUndoRef.current = [
+      ...floorPlanUndoRef.current,
+      { layout: floorPlanLayout, furniture: roomFurniture, scenePrefs, heightCm: roomDimensions.height },
+    ];
+    applyPlanSnapshot(next);
   };
+
+  const handleReset3DToDefault = () => {
+    if (!floorPlanLayout) return;
+    const isSample = floorPlanLayout.imageName.includes('示範戶型');
+    let target: PlanSnapshot | null = null;
+    if (isSample) {
+      const sample = createSampleApartmentData();
+      target = {
+        layout: sample.layout,
+        furniture: sample.roomFurniture,
+        scenePrefs: { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} },
+        heightCm: String(sample.heightCm),
+      };
+    } else if (initial3DBaselineRef.current) {
+      target = {
+        layout: initial3DBaselineRef.current.layout,
+        furniture: initial3DBaselineRef.current.furniture,
+        scenePrefs: { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} },
+        heightCm: initial3DBaselineRef.current.heightCm,
+      };
+    }
+    if (!target) return;
+
+    const currentSnapshot: PlanSnapshot = {
+      layout: floorPlanLayout,
+      furniture: roomFurniture,
+      scenePrefs,
+      heightCm: roomDimensions.height,
+    };
+    const isAlreadyDefault =
+      classifySnapshotChange(currentSnapshot, target) === 'none' &&
+      customGlbs.length === 0;
+    if (!isAlreadyDefault) {
+      floorPlanUndoRef.current = [...floorPlanUndoRef.current.slice(-39), currentSnapshot];
+      floorPlanRedoRef.current = [];
+    }
+    setCustomGlbs([]);
+    setSelectedFloorPlanFurnitureKey(null);
+    if (isSample) {
+      setSelectedFloorPlanRoomId('sample-living');
+    } else if (target.layout.rooms.length > 0 && !target.layout.rooms.some(r => r.id === selectedFloorPlanRoomId)) {
+      setSelectedFloorPlanRoomId(target.layout.rooms[0].id);
+    }
+    applyPlanSnapshot(target);
+    setJustReset3D(true);
+    if (reset3DTimerRef.current !== null) window.clearTimeout(reset3DTimerRef.current);
+    reset3DTimerRef.current = window.setTimeout(() => setJustReset3D(false), 2200);
+  };
+
+  const canReset3DToDefault = Boolean(
+    floorPlanLayout &&
+    (floorPlanLayout.imageName.includes('示範戶型') ||
+      floorPlanUndoRef.current.length > 0 ||
+      !areScenePrefsEqual(scenePrefs, DEFAULT_SCENE_PREFS) ||
+      customGlbs.length > 0)
+  );
 
   useEffect(() => {
     let active = true;
@@ -510,27 +630,39 @@ const App: React.FC = () => {
         if (!active) return;
         if (restored) {
           restored.history.forEach(url => blobUrlsRef.current.add(url));
+          const normalizedDims = normalizeDimensionsToCm(restored.roomDimensions);
+          const restoredFurniture = restored.roomFurniture ?? {
+            [restored.selectedFloorPlanRoomId ?? 'whole']: {
+              items: restored.floorPlanFurnishings,
+              transforms: restored.floorPlanFurnitureTransforms,
+            },
+          };
+          const restoredScenePrefs: SceneMaterialPrefs = restored.scenePrefs
+            ? {
+                ...DEFAULT_SCENE_PREFS,
+                ...restored.scenePrefs,
+                roomFloorFinishes: { ...(restored.scenePrefs.roomFloorFinishes ?? {}) },
+              }
+            : { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
           setConfig(restored.config);
           setHistory(restored.history);
           setVersionRecords(restored.versionRecords);
           setHistoryIndex(restored.historyIndex);
           setCurrentProjectBrief(restored.currentProjectBrief);
-          setRoomDimensions(normalizeDimensionsToCm(restored.roomDimensions));
+          setRoomDimensions(normalizedDims);
           setLightingTime(restored.lightingTime);
-          setFloorPlanLayout(restored.floorPlanLayout);
-          setRoomFurniture(restored.roomFurniture ?? {
-            [restored.selectedFloorPlanRoomId ?? 'whole']: {
-              items:restored.floorPlanFurnishings, transforms:restored.floorPlanFurnitureTransforms,
-            },
-          });
-          setCustomGlbs(restored.customGlbs ?? []);
-          if (restored.scenePrefs) {
-            setScenePrefs({
-              ...DEFAULT_SCENE_PREFS,
-              ...restored.scenePrefs,
-              roomFloorFinishes: { ...(restored.scenePrefs.roomFloorFinishes ?? {}) },
+          if (restored.floorPlanLayout) {
+            resetFloorPlanHistory({
+              layout: restored.floorPlanLayout,
+              furniture: restoredFurniture,
+              scenePrefs: restoredScenePrefs,
+              heightCm: normalizedDims.height,
             });
           }
+          setFloorPlanLayout(restored.floorPlanLayout);
+          setRoomFurniture(restoredFurniture);
+          setCustomGlbs(restored.customGlbs ?? []);
+          setScenePrefs(restoredScenePrefs);
           setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
         }
         projectHydratedRef.current = true;
@@ -788,9 +920,17 @@ const App: React.FC = () => {
       ...layout,
       openings: usedAI ? refineEmptySpaceOpenings(layout, layout.openings, { source: 'ai', allowUnmatched: true }) : layout.openings,
     };
+    const defaultScene: SceneMaterialPrefs = { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
+    resetFloorPlanHistory({
+      layout,
+      furniture: {},
+      scenePrefs: defaultScene,
+      heightCm: roomDimensions.height,
+    });
     setFloorPlanLayout(layout);
     setShowFloorPlanFurnishingPanel(false);
     setRoomFurniture({});
+    setScenePrefs(defaultScene);
     setCustomGlbs([]);
     setSelectedFloorPlanRoomId(null);
     setSelectedFloorPlanFurnitureKey(null);
@@ -815,15 +955,24 @@ const App: React.FC = () => {
   const handleLoadSampleApartment = async () => {
     const sample = createSampleApartmentData();
     const floorPlanFile = await createSampleApartmentFloorPlanFile(sample.layout);
+    const defaultScene: SceneMaterialPrefs = { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
+    const heightCm = String(sample.heightCm);
+    resetFloorPlanHistory({
+      layout: sample.layout,
+      furniture: sample.roomFurniture,
+      scenePrefs: defaultScene,
+      heightCm,
+    });
     setConfig(prev => ({
       ...prev,
       floorPlan: floorPlanFile,
       style: DesignStyle.SCANDINAVIAN,
       roomType: RoomType.LIVING_ROOM,
     }));
-    setRoomDimensions({ length: '840', width: '700', height: String(sample.heightCm) });
+    setRoomDimensions({ length: '840', width: '700', height: heightCm });
     setFloorPlanLayout(sample.layout);
     setRoomFurniture(sample.roomFurniture);
+    setScenePrefs(defaultScene);
     setCustomGlbs([]);
     setSelectedFloorPlanRoomId('sample-living');
     setSelectedFloorPlanFurnitureKey(null);
@@ -839,6 +988,14 @@ const App: React.FC = () => {
     if(!validRoom)return;
     const built = createSingleRoomLayout(singleSpec);
     const floorPlanFile = await createSampleApartmentFloorPlanFile(built.layout);
+    const defaultScene: SceneMaterialPrefs = { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
+    const heightCm = String(built.heightCm);
+    resetFloorPlanHistory({
+      layout: built.layout,
+      furniture: built.roomFurniture,
+      scenePrefs: defaultScene,
+      heightCm,
+    });
     setConfig(prev => ({
       ...prev,
       floorPlan: floorPlanFile,
@@ -847,10 +1004,11 @@ const App: React.FC = () => {
     setRoomDimensions({
       width: String(Math.round(built.layout.bounds.maxX - built.layout.bounds.minX)),
       length: String(Math.round(built.layout.bounds.maxY - built.layout.bounds.minY)),
-      height: String(built.heightCm),
+      height: heightCm,
     });
     setFloorPlanLayout(built.layout);
     setRoomFurniture(built.roomFurniture);
+    setScenePrefs(defaultScene);
     setCustomGlbs([]);
     setSelectedFloorPlanRoomId(built.layout.rooms[0]?.id ?? null);
     setSelectedFloorPlanFurnitureKey(null);
@@ -2115,7 +2273,7 @@ const App: React.FC = () => {
                                   placeholder="260"
                                   value={roomDimensions.height}
                                   onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
-                                  className="w-11 bg-transparent text-right font-semibold tabular-nums text-[#f4f1ea] outline-none"
+                                  className="no-spinner w-11 bg-transparent text-right font-semibold tabular-nums text-[#f4f1ea] outline-none"
                                 />
                                 <span className="text-neutral-500">cm</span>
                               </label>
@@ -2142,9 +2300,9 @@ const App: React.FC = () => {
                                   }}
                                 />
                               )}
-                              <div className="flex items-center gap-0.5">
+                              <div className="flex items-center gap-0.5 rounded-full bg-white/[0.04] px-1 py-0.5">
                                 <button
-                                  title="復原配置"
+                                  title="復原上一步（包含家具、位置角度、材質與牆高）"
                                   aria-label="復原配置"
                                   disabled={!floorPlanUndoRef.current.length}
                                   className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
@@ -2160,6 +2318,22 @@ const App: React.FC = () => {
                                   onClick={handleRedoFloorPlanLayout}
                                 >
                                   <Redo2 size={14} />
+                                </button>
+                                <span className="mx-0.5 h-3.5 w-px bg-white/[0.08]" aria-hidden="true" />
+                                <button
+                                  type="button"
+                                  title="還原此空間的預設家具、牆高與地板／牆面／光線設定（仍可按復原取消）"
+                                  aria-label="還原預設"
+                                  disabled={!canReset3DToDefault}
+                                  className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-30 ${
+                                    justReset3D
+                                      ? 'bg-[#96a585]/20 text-[#d5e0c8]'
+                                      : 'text-neutral-300 hover:bg-white/[0.08] hover:text-[#f4f1ea]'
+                                  }`}
+                                  onClick={handleReset3DToDefault}
+                                >
+                                  <RotateCcw size={12} />
+                                  {justReset3D ? '已還原' : '還原預設'}
                                 </button>
                               </div>
                               <button

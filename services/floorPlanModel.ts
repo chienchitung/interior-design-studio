@@ -171,7 +171,7 @@ export function checkPlacements(layout: EmptySpaceLayout, roomId: string | null,
     for (const other of items.slice(index+1)) {
       if (maxH <= (other.minH??0) || minH >= (other.maxH??Infinity)) continue;
       if (parts.some(a => other.parts.some(b => a.minX < b.maxX && a.maxX > b.minX &&
-        a.minY < b.maxY && a.maxY > b.minY))) alerts.push(label + '與' + other.label + '平面範圍重疊');
+        a.minY < b.maxY && a.maxY > b.minY))) alerts.push(`${/\d$/.test(label) ? `${label} ` : label}與${other.label}平面範圍重疊`);
     }
   });
   return [...alerts, ...clearance].slice(0, 6);

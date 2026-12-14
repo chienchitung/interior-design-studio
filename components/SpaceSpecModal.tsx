@@ -384,16 +384,16 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
               {report.budgetEstimate.tiers.map((tier) => (
                 <div
                   key={tier.id}
-                  className={`rounded-xl border p-3.5 ${
+                  className={`rounded-xl p-3.5 ${
                     tier.id === 'standard'
-                      ? 'border-indigo-500/40 bg-indigo-500/10'
-                      : 'border-neutral-800 bg-neutral-900/60'
+                      ? 'bg-[#96a585]/15 ring-1 ring-[#96a585]/35'
+                      : 'bg-white/[0.04]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white">{tier.label}</span>
+                    <span className="text-xs font-semibold text-[#f4f1ea]">{tier.label}</span>
                     {tier.id === 'standard' && (
-                      <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-200">
+                      <span className="whitespace-nowrap flex-shrink-0 rounded-full bg-[#96a585]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#d5e0c8]">
                         多數屋主
                       </span>
                     )}

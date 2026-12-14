@@ -23,6 +23,16 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Clean numeric inputs inside compact toolbar pills without native white spin arrows */
+input[type='number'].no-spinner::-webkit-inner-spin-button,
+input[type='number'].no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'].no-spinner {
+  -moz-appearance: textfield;
+}
+
 /* Tactile architectural range slider (used for 360° rotation & scale controls) */
 input[type='range'].studio-slider {
   -webkit-appearance: none;

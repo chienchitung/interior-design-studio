@@ -2241,9 +2241,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const rd = Math.max(0.5, (Math.max(...ys) - Math.min(...ys)) / 100);
       const shape = new THREE.Shape(room.polygon.map((p) => new THREE.Vector2(p.x / 100, -p.y / 100)));
       const mat = createFloorMaterial(resolved, true, rw, rd);
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = -2;
+      mat.polygonOffsetUnits = -2;
       const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = 0.0025;
+      mesh.position.y = 0.01;
       mesh.receiveShadow = true;
       group.add(mesh);
     }
@@ -2454,12 +2457,23 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   }, [openMenu]);
 
   const activeRoomName = targetRoomId ? layout.rooms.find(room => room.id === targetRoomId)?.name : null;
+  const activeRoomReport = targetRoomId ? spaceReport.rooms.find(r => r.id === targetRoomId) ?? null : null;
+  const hasCustomScenePrefs =
+    lightingPreset !== DEFAULT_SCENE_PREFS.lightingPreset ||
+    floorFinish !== DEFAULT_SCENE_PREFS.floorFinish ||
+    wallFinish !== DEFAULT_SCENE_PREFS.wallFinish ||
+    cabinetFinish !== DEFAULT_SCENE_PREFS.cabinetFinish ||
+    Object.keys(roomFloorFinishes).length > 0;
   const selectedFurnishingTransform = selectedFurnishing
     ? (furnitureTransforms[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 })
     : null;
   const selectedFurnishingAngle = liveRotation
     ? liveRotation.deg
     : normalizeAngleDeg(selectedFurnishingTransform?.rotationDeg ?? 0);
+  const selectedFurnishingLabel = selectedFurnishing
+    ? (FLOOR_PLAN_FURNISHING_ITEMS.find((item) => item.key === kindOf(selectedFurnishing))?.name ?? selectedFurnishing) +
+      (selectedFurnishing.includes('#') ? ` ${selectedFurnishing.split('#')[1]}` : '')
+    : '';
 
   return (
     <div
@@ -2532,24 +2546,39 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           exit={exitWalk}
         />
       ) : <>
-      {/* Top-Left: Quiet monochrome architectural readout (no nested colored pills) */}
+      {/* Top-Left: Quiet monochrome architectural readout (shows active room area + whole home) */}
       <div className="pointer-events-none absolute left-3.5 top-3.5 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
         <div className="flex flex-wrap items-center gap-2 rounded-full bg-[#141416]/85 px-3.5 py-1.5 text-xs text-neutral-300 shadow-[0_8px_28px_rgba(0,0,0,0.35)] ring-1 ring-white/[0.07] backdrop-blur-xl">
           <span
             className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-[#96a585]' : 'bg-[#d9b166]'}`}
             title={spaceReport.calibrated ? '比例已校正' : '待校正比例'}
           />
-          <span className="font-semibold tabular-nums text-[#f4f1ea]">
-            約 {spaceReport.totalAreaPing.toFixed(1)} 坪
-          </span>
-          <span className="hidden text-neutral-500 sm:inline">·</span>
-          <span className="hidden tabular-nums text-neutral-400 sm:inline">
-            {spaceReport.totalAreaSqM.toFixed(1)} m² · 高 {heightCm} cm
-          </span>
-          {activeRoomName && (
+          {activeRoomReport ? (
             <>
-              <span className="text-neutral-500">·</span>
-              <span className="font-medium text-[#c8d4ba]">{activeRoomName}</span>
+              <span className="font-semibold text-[#c8d4ba]">{activeRoomReport.name}</span>
+              <span className="font-semibold tabular-nums text-[#f4f1ea]">
+                {activeRoomReport.areaPing.toFixed(1)} 坪
+              </span>
+              <span className="hidden text-neutral-500 sm:inline">·</span>
+              <span className="hidden tabular-nums text-neutral-400 sm:inline">
+                全屋 {spaceReport.totalAreaPing.toFixed(1)} 坪 · 高 {heightCm} cm
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-semibold tabular-nums text-[#f4f1ea]">
+                約 {spaceReport.totalAreaPing.toFixed(1)} 坪
+              </span>
+              <span className="hidden text-neutral-500 sm:inline">·</span>
+              <span className="hidden tabular-nums text-neutral-400 sm:inline">
+                {spaceReport.totalAreaSqM.toFixed(1)} m² · 高 {heightCm} cm
+              </span>
+              {activeRoomName && (
+                <>
+                  <span className="text-neutral-500">·</span>
+                  <span className="font-medium text-[#c8d4ba]">{activeRoomName}</span>
+                </>
+              )}
             </>
           )}
           {customGlbs.length > 0 && (
@@ -2636,7 +2665,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   <Layers size={15} className="mt-0.5 flex-shrink-0 text-neutral-300" />
                   <div>
                     <div className="text-xs font-semibold text-[#f4f1ea]">{lowWalls ? '恢復完整牆高' : '降低牆面高度'}</div>
-                    <div className="mt-0.5 text-[11px] font-normal text-neutral-400">減少遮擋，清楚檢視室內格局</div>
+                    <div className="mt-0.5 text-[11px] font-normal text-neutral-400">
+                      {lowWalls ? '顯示完整牆體高度，檢視真實空間包覆感' : '減少遮擋，清楚檢視室內格局'}
+                    </div>
                   </div>
                 </button>
               )}
@@ -2808,8 +2839,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#161619]/95 px-4 py-2 text-xs text-[#f4f1ea] shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.12] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <span className="max-w-36 truncate font-semibold text-[#f4f1ea]">
-            {FLOOR_PLAN_FURNISHING_ITEMS.find((item) => item.key === kindOf(selectedFurnishing))?.name ?? selectedFurnishing}
+          <span className="max-w-40 truncate font-semibold text-[#f4f1ea]">
+            {selectedFurnishingLabel}
           </span>
           {onFurnitureTransformChange && (
             <>
@@ -2913,9 +2944,24 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </button>
 
           {openMenu === 'scene' && (
-            <div className="absolute bottom-full left-1/2 z-30 mb-3 max-h-[70vh] w-80 -translate-x-1/2 overflow-y-auto rounded-2xl bg-[#161619]/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08] backdrop-blur-2xl">
+            <div className="absolute bottom-full left-1/2 z-30 mb-3 max-h-[64vh] w-80 -translate-x-1/2 overflow-y-auto rounded-2xl bg-[#161619]/95 p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08] backdrop-blur-2xl">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold tracking-wider text-neutral-400">光線氛圍</p>
+                {hasCustomScenePrefs && (
+                  <button
+                    type="button"
+                    onClick={() => updateScenePrefs(() => ({
+                      ...DEFAULT_SCENE_PREFS,
+                      roomFloorFinishes: {},
+                      renderQuality,
+                    }))}
+                    className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#96a585] transition-colors hover:bg-white/[0.12] hover:text-[#d5e0c8]"
+                  >
+                    還原預設外觀
+                  </button>
+                )}
+              </div>
               <div>
-                <p className="mb-2 text-[11px] font-semibold tracking-wider text-neutral-400">光線氛圍</p>
                 <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="光線氛圍">
                   {(Object.keys(LIGHTING_PRESETS) as SceneLightingPreset[]).map(key => (
                     <button
