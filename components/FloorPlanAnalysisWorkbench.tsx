@@ -1593,7 +1593,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 onClick={() => addWallMode ? setAddWallMode(false) : (setAddWallMode(true), setAddMode(false), setPendingPx(null))}
                 className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
                   addWallMode
-                    ? 'border-cyan-400/40 bg-cyan-500/12 text-cyan-300 hover:border-cyan-400/60'
+                    ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-300 hover:border-cyan-400/60'
                     : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
                 }`}
               >
@@ -1717,7 +1717,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               onClick={() => addMode ? (setAddMode(false), setPendingPx(null)) : (setAddMode(true), setAddWallMode(false))}
               className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
                 addMode
-                  ? 'border-amber-400/40 bg-amber-500/12 text-amber-300 hover:border-amber-400/60'
+                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-300 hover:border-amber-400/60'
                   : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
               }`}
             >

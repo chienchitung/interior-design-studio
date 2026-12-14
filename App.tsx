@@ -1104,11 +1104,16 @@ const App: React.FC = () => {
     });
   };
 
-  const handleFloorPlanFurnitureTransformChange = (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => {
+  const handleFloorPlanFurnitureTransformChange = (
+    key: EmptyRoomFurnishingKey,
+    transform: FloorPlanFurnitureTransform,
+    roomIdOverride?: string | null,
+  ) => {
     setRoomFurniture(prev => {
-      const current = prev[furnitureScope];
+      const scope = roomIdOverride !== undefined ? (roomIdOverride ?? 'whole') : furnitureScope;
+      const current = prev[scope];
       if (!current?.items.includes(key)) return prev;
-      return {...prev,[furnitureScope]:{...current,transforms:{...current.transforms,[key]:transform}}};
+      return { ...prev, [scope]: { ...current, transforms: { ...current.transforms, [key]: transform } } };
     });
   };
 

@@ -1,4 +1,4 @@
-import { traceRooms } from '../services/planRooms';
+import { insidePolygon, traceRooms } from '../services/planRooms';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
@@ -55,6 +55,19 @@ const MIN_FOV = 30;
 const MAX_FOV = 82;
 const DEFAULT_FOV = 58;
 
+// Floor-level walking should ignore flat rugs, wall art, curtains, tabletop trinkets, and hanging upper cabinets.
+const WALK_NON_BLOCKING_KINDS = new Set([
+  'area_rug',
+  'curtains',
+  'wall_art',
+  'mirror',
+  'table_lamp',
+  'vase',
+  'diffuser',
+  'kitchen_upper',
+  'kitchen_hood',
+]);
+
 // Convert vertical FOV (deg) to approximate 35mm full-frame equivalent focal length (mm)
 function fovToFocalMm(fovDeg: number): number {
   const rad = THREE.MathUtils.degToRad(fovDeg);
@@ -74,11 +87,14 @@ export function Walkthrough({
 }: Props) {
   const marker = useRef<SVGGElement>(null);
   const keys = useRef(new Set<string>());
-  const glideTo = useRef<(x: number, z: number) => void>(() => {});
+  const glideTo = useRef<(x: number, z: number, opts?: { allowTeleport?: boolean; label?: string }) => void>(() => {});
+  const jumpToRoomRef = useRef<(roomId: string) => void>(() => {});
   const poseRef = useRef<Pose | null>(null);
   const reticleRef = useRef<THREE.Mesh | null>(null);
 
   const [hint, setHint] = useState('');
+  const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
+  const currentRoomIdRef = useRef<string | null>(null);
   const [showMinimap, setShowMinimap] = useState(true);
   const [speedLevel, setSpeedLevel] = useState<WalkSpeedLevel>('normal');
   const speedRef = useRef<WalkSpeedLevel>('normal');
@@ -124,32 +140,38 @@ export function Walkthrough({
     const prevCameraFov = camera.fov;
 
     const obstacles = scene.children.flatMap(group => {
-      const isParametric = Boolean(group.userData.furnishingKey && group.userData.kind !== 'area_rug');
+      const kind = typeof group.userData.kind === 'string' ? group.userData.kind : '';
+      const isParametric = Boolean(group.userData.furnishingKey && !WALK_NON_BLOCKING_KINDS.has(kind));
       const isCustomGlb = Boolean(group.userData.customGlbId);
       if (!isParametric && !isCustomGlb) return [];
       group.updateMatrixWorld(true);
       if (isCustomGlb) {
         const { min, max } = new THREE.Box3().setFromObject(group);
-        if (min.y > 1.8 || max.y < 0.04) return [];
+        if (min.y > 1.35 || max.y < 0.04) return [];
         return [{ minX: min.x * 100, minY: min.z * 100, maxX: max.x * 100, maxY: max.z * 100 }];
       }
-      return group.children.flatMap(child => {
-        if (!(child instanceof THREE.Mesh)) return [];
+      const found: EmptySpaceLayout['bounds'][] = [];
+      group.traverse((child) => {
+        if (!(child instanceof THREE.Mesh) || !child.visible) return;
         const { min, max } = new THREE.Box3().setFromObject(child);
-        if (min.y > 1.8 || max.y < 0.04) return [];
-        return [{ minX: min.x * 100, minY: min.z * 100, maxX: max.x * 100, maxY: max.z * 100 }];
+        if (min.y > 1.35 || max.y < 0.04) return;
+        found.push({ minX: min.x * 100, minY: min.z * 100, maxX: max.x * 100, maxY: max.z * 100 });
       });
+      return found;
     });
     setBoxes(obstacles);
 
     const space = createWalkSpace(b, pieces, obstacles, outline);
-    let pose: Pose | null = space.spawn();
+    const preferredRoom =
+      layout.rooms.find((r) => r.type === 'Living Room' || /客|廳/.test(r.name)) ??
+      layout.rooms[0];
+    let pose: Pose | null = space.spawn(preferredRoom?.polygon);
     poseRef.current = pose;
     if (!pose) setHint('找不到可站立的位置，請點小地圖空白處或校正比例。');
     else {
       const blocked = space.unreachableRooms(layout.rooms);
       setHint(blocked?.length
-        ? '從入口可能無法走到' + blocked.map(room => room.name).join('、') + '，請核對門窗位置與家具間距。'
+        ? '部分空間尚未連通門洞（' + blocked.map(room => room.name).join('、') + '），可直接點小地圖或房間名稱進入。'
         : '');
     }
 
@@ -180,11 +202,20 @@ export function Walkthrough({
     let currentFov = targetFovRef.current;
     let vx = 0;
     let vz = 0;
-    let glideTarget: { x: number; z: number } | null = null;
+    let glidePath: Array<{ x: number; z: number }> = [];
     let needsRender = true;
 
     camera.fov = currentFov;
     camera.updateProjectionMatrix();
+
+    const syncCurrentRoom = (x: number, z: number) => {
+      const matched = layout.rooms.find((r) => r.polygon.length >= 3 && insidePolygon(r.polygon, x, z));
+      const nextId = matched?.id ?? null;
+      if (nextId !== currentRoomIdRef.current) {
+        currentRoomIdRef.current = nextId;
+        setCurrentRoomId(nextId);
+      }
+    };
 
     const applyPoseToCamera = () => {
       if (!pose) return;
@@ -195,24 +226,60 @@ export function Walkthrough({
         'transform',
         'translate(' + pose.x + ' ' + pose.z + ') rotate(' + (-pose.yaw * 180 / Math.PI) + ')',
       );
+      syncCurrentRoom(pose.x, pose.z);
       render();
     };
 
-    glideTo.current = (x, z) => {
-      if (!space.clear(x, z)) {
-        setHint('這裡太靠近牆或家具，請點選空地。');
+    glideTo.current = (x, z, opts) => {
+      const dest = space.clear(x, z) ? { x, y: z } : space.nearestClear(x, z, 90);
+      if (!dest) {
+        setHint('這裡太靠近牆或家具，請點選附近空地。');
         return;
       }
       if (!pose) {
-        pose = { x, z, yaw: 0, pitch: -0.14 };
+        pose = { x: dest.x, z: dest.y, yaw: 0, pitch: -0.14 };
         targetYaw = pose.yaw;
         targetPitch = pose.pitch;
-        glideTarget = null;
-      } else {
-        glideTarget = { x, z };
+        glidePath = [];
+        setHint('');
+        needsRender = true;
+        return;
       }
-      setHint('');
-      needsRender = true;
+      const path = space.findPath(pose.x, pose.z, dest.x, dest.y);
+      if (path && path.length > 0) {
+        glidePath = path;
+        // Gently face toward the first waypoint so walking through a doorway feels natural
+        const first = path[0];
+        if (Math.hypot(first.x - pose.x, first.z - pose.z) > 25 && opts?.allowTeleport) {
+          targetYaw = Math.atan2(-(first.x - pose.x), -(first.z - pose.z));
+        }
+        setHint('');
+        needsRender = true;
+      } else if (opts?.allowTeleport) {
+        // Fallback for rooms without a cut doorway yet (e.g. unverified floor plans)
+        pose.x = dest.x;
+        pose.z = dest.y;
+        glidePath = [];
+        vx = 0;
+        vz = 0;
+        setHint(opts.label ? `已進入「${opts.label}」（此處尚未連通門洞，已直接移入）` : '已直接移至目標位置');
+        needsRender = true;
+      } else {
+        setHint('此處被牆壁或家具隔開，可改點左側小地圖或房間標籤進入。');
+      }
+    };
+
+    jumpToRoomRef.current = (roomId: string) => {
+      const room = layout.rooms.find((r) => r.id === roomId);
+      if (!room || room.polygon.length < 3) return;
+      const cx = room.polygon.reduce((sum, p) => sum + p.x, 0) / room.polygon.length;
+      const cz = room.polygon.reduce((sum, p) => sum + p.y, 0) / room.polygon.length;
+      const spot = space.nearestClear(cx, cz, 200, room.polygon);
+      if (!spot) {
+        setHint(`「${room.name}」內家具較滿，請點選小地圖上的空白處。`);
+        return;
+      }
+      glideTo.current(spot.x, spot.y, { allowTeleport: true, label: room.name });
     };
 
     applyPoseToCamera();
@@ -324,13 +391,13 @@ export function Walkthrough({
       if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|ShiftLeft|ShiftRight)$/.test(e.code)) {
         if (!e.code.startsWith('Shift')) {
           e.preventDefault();
-          glideTarget = null; // Manual movement immediately overrides click-glide
+          glidePath = []; // Manual movement immediately overrides click-glide
         }
         held.add(e.code);
       }
     };
     const keyUp = (e: KeyboardEvent) => { held.delete(e.code); };
-    const reset = () => { held.clear(); drag = null; vx = 0; vz = 0; glideTarget = null; };
+    const reset = () => { held.clear(); drag = null; vx = 0; vz = 0; glidePath = []; };
 
     let last = performance.now();
     let frame = 0;
@@ -345,10 +412,11 @@ export function Walkthrough({
       let changed = needsRender;
       needsRender = false;
 
-      // 1. Smoothly damp look angles (yaw & pitch)
+      // 1. Smoothly damp look angles (shortest-arc yaw & pitch)
       const lookAlpha = 1 - Math.exp(-18 * dt);
-      if (Math.abs(targetYaw - pose.yaw) > 0.0002 || Math.abs(targetPitch - pose.pitch) > 0.0002) {
-        pose.yaw += (targetYaw - pose.yaw) * lookAlpha;
+      const yawDiff = Math.atan2(Math.sin(targetYaw - pose.yaw), Math.cos(targetYaw - pose.yaw));
+      if (Math.abs(yawDiff) > 0.0002 || Math.abs(targetPitch - pose.pitch) > 0.0002) {
+        pose.yaw += yawDiff * lookAlpha;
         pose.pitch += (targetPitch - pose.pitch) * lookAlpha;
         changed = true;
       }
@@ -369,7 +437,7 @@ export function Walkthrough({
         changed = true;
       }
 
-      // 4. Smooth locomotion: keyboard inertia OR click-on-floor glide
+      // 4. Smooth locomotion: keyboard inertia OR doorway-aware pathfinding glide
       const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown');
       const side = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft');
       const sprintBoost = pressed('ShiftLeft', 'ShiftRight') ? 1.5 : 1;
@@ -384,19 +452,28 @@ export function Walkthrough({
         const accel = 1 - Math.exp(-11 * dt);
         vx += (targetVx - vx) * accel;
         vz += (targetVz - vz) * accel;
-      } else if (glideTarget) {
-        const dx = glideTarget.x - pose.x;
-        const dz = glideTarget.z - pose.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 4) {
-          glideTarget = null;
+      } else if (glidePath.length > 0) {
+        while (glidePath.length > 0 && Math.hypot(glidePath[0].x - pose.x, glidePath[0].z - pose.z) < 8) {
+          glidePath.shift();
+        }
+        if (glidePath.length === 0) {
           vx = 0;
           vz = 0;
         } else {
-          // Smooth ease-out glide speed proportional to remaining distance
-          const glideSpeed = Math.min(Math.max(dist * 4.2, 65), 340);
+          const wp = glidePath[0];
+          const dx = wp.x - pose.x;
+          const dz = wp.z - pose.z;
+          const dist = Math.hypot(dx, dz);
+          const isFinal = glidePath.length === 1;
+          const glideSpeed = isFinal
+            ? Math.min(Math.max(dist * 4.2, 75), 320)
+            : Math.min(Math.max(dist * 3.5, 190), 340);
           vx = (dx / dist) * glideSpeed;
           vz = (dz / dist) * glideSpeed;
+          // Gently steer gaze along multi-room paths so walking through doorways feels natural
+          if (!drag && glidePath.length > 1 && dist > 20) {
+            targetYaw = Math.atan2(-dx, -dz);
+          }
         }
       } else {
         // Gentle inertial deceleration when keys released
@@ -413,9 +490,8 @@ export function Walkthrough({
         const prevX = pose.x;
         const prevZ = pose.z;
         space.move(pose, vx * dt, vz * dt);
-        // Cancel glide cleanly if blocked by wall/furniture along the path
-        if (glideTarget && Math.hypot(pose.x - prevX, pose.z - prevZ) < 0.15) {
-          glideTarget = null;
+        if (glidePath.length > 0 && Math.hypot(pose.x - prevX, pose.z - prevZ) < 0.15) {
+          glidePath = [];
           vx = 0;
           vz = 0;
         }
@@ -577,17 +653,18 @@ export function Walkthrough({
     {/* Top-Left: Collapsible Minimap */}
     <div className="pointer-events-auto absolute left-3 top-3 flex flex-col items-start gap-1.5">
       {showMinimap ? (
-        <div className="rounded-2xl border border-white/10 bg-neutral-950/85 p-2 shadow-2xl backdrop-blur-md">
+        <div className="max-w-[220px] rounded-2xl border border-neutral-700 bg-neutral-950/95 p-2 shadow-2xl backdrop-blur-md">
           <svg
-            className="block w-28 cursor-crosshair rounded-lg bg-stone-200 sm:w-36"
-            style={{ height: Math.max(64, Math.min(132, 144 * depth / width)) }}
+            className="block w-32 cursor-crosshair rounded-lg bg-stone-200 sm:w-40"
+            style={{ height: Math.max(68, Math.min(144, 160 * depth / width)) }}
             aria-label="點選小地圖滑動移動"
             viewBox={[b.minX, b.minY, width, depth].join(' ')}
             onClick={e => {
               const matrix = e.currentTarget.getScreenCTM();
               if (!matrix) return;
               const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
-              glideTo.current(point.x, point.y);
+              const targetRoom = layout.rooms.find(r => r.polygon.length >= 3 && insidePolygon(r.polygon, point.x, point.y));
+              glideTo.current(point.x, point.y, { allowTeleport: true, label: targetRoom?.name });
             }}
           >
             {outline.length > 0 && <>
@@ -611,8 +688,8 @@ export function Walkthrough({
               </g>
             </g>
           </svg>
-          <div className="mt-1.5 flex items-center justify-between px-0.5 text-[11px] text-neutral-200">
-            <span>點地圖或地板移動</span>
+          <div className="mt-1.5 flex items-center justify-between px-0.5 text-xs text-neutral-200">
+            <span>點地圖或房間前往</span>
             <button
               type="button"
               onClick={() => setShowMinimap(false)}
@@ -622,6 +699,24 @@ export function Walkthrough({
               收合
             </button>
           </div>
+          {layout.rooms.length > 1 && (
+            <div className="mt-1.5 flex flex-wrap gap-1 border-t border-neutral-800 pt-1.5">
+              {layout.rooms.map((room) => (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => jumpToRoomRef.current(room.id)}
+                  className={`rounded-lg px-2 py-1 text-xs font-semibold transition-colors ${
+                    currentRoomId === room.id
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-neutral-800 text-neutral-200 hover:bg-neutral-700 hover:text-white'
+                  }`}
+                >
+                  {room.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <button type="button" className={button} onClick={() => setShowMinimap(true)}>
@@ -813,7 +908,7 @@ export function Walkthrough({
               <ChevronDown className="ml-1 inline" size={13} />
             </button>
             {exportMenuOpen && (
-              <div className="absolute bottom-full right-0 z-30 mb-2 w-60 rounded-xl border border-neutral-700 bg-neutral-900/98 p-1.5 text-left shadow-2xl backdrop-blur-md">
+              <div className="absolute bottom-full right-0 z-30 mb-2 w-64 rounded-xl border border-neutral-700 bg-neutral-900/95 p-1.5 text-left shadow-2xl backdrop-blur-md">
                 <a
                   href={capture}
                   download="roomwise-view.jpg"
@@ -823,7 +918,7 @@ export function Walkthrough({
                   <Download size={14} className="mt-0.5 flex-shrink-0 text-neutral-300" />
                   <div>
                     <div className="font-bold text-white">3D 視角原圖 (.jpg)</div>
-                    <div className="text-[10px] text-neutral-400">保留精準空間比例的幾何視角</div>
+                    <div className="text-xs text-neutral-400">保留精準空間比例的幾何視角</div>
                   </div>
                 </a>
                 {depthCapture && (
@@ -836,7 +931,7 @@ export function Walkthrough({
                     <Layers size={14} className="mt-0.5 flex-shrink-0 text-sky-300" />
                     <div>
                       <div className="font-bold text-white">深度圖 Depth Map (.png)</div>
-                      <div className="text-[10px] text-neutral-400">可用於 ControlNet Depth / ComfyUI 鎖定結構</div>
+                      <div className="text-xs text-neutral-400">可用於 ControlNet Depth / ComfyUI 鎖定結構</div>
                     </div>
                   </a>
                 )}
@@ -852,7 +947,7 @@ export function Walkthrough({
                     <Camera size={14} className="mt-0.5 flex-shrink-0 text-indigo-300" />
                     <div>
                       <div className="font-bold text-white">相機位姿 JSON</div>
-                      <div className="text-[10px] text-neutral-400">Nerfstudio / 3DGS 相容內外參</div>
+                      <div className="text-xs text-neutral-400">Nerfstudio / 3DGS 相容內外參</div>
                     </div>
                   </button>
                 )}

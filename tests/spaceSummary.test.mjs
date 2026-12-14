@@ -47,7 +47,7 @@ test('sample apartment has zero opening warnings, reachable rooms, and valid wal
   assert.ok(report.rooms.some((r) => r.id === 'sample-bath' && r.name === '衛浴'));
   assert.ok(Math.abs(report.totalAreaSqM - 58.8) < 0.1);
   assert.ok(report.furnitureRows.some((r) => r.source === 'custom_glb' && r.label === 'Nordic Lounge Chair'));
-  assert.ok(report.furnitureRows.some((r) => r.key === 'wardrobe' && r.widthCm === 180));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'wardrobe' && r.widthCm === 170));
   assert.ok(report.furnitureRows.some((r) => r.key === 'bath_vanity'));
   assert.ok(report.furnitureRows.some((r) => r.key === 'bath_toilet'));
   assert.ok(report.furnitureRows.some((r) => r.key === 'bath_tub'));

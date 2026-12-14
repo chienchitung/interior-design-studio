@@ -226,7 +226,7 @@ export const MaskCanvasOverlay: React.FC<MaskCanvasOverlayProps> = ({
         aria-label="局部修改塗抹遮罩"
       />
       {active && (
-        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-indigo-400/40 bg-neutral-950/92 px-3 py-1.5 text-[11px] text-white shadow-2xl backdrop-blur-md">
+        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-indigo-400/40 bg-neutral-950/95 px-3 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md">
           <span className="hidden text-indigo-200 sm:inline">塗抹想修改的區域</span>
           <div className="flex items-center gap-0.5 rounded-full bg-neutral-900 p-0.5">
             {BRUSH_PRESETS.map((preset) => (

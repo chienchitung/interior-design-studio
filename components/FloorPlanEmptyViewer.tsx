@@ -62,7 +62,7 @@ interface FloorPlanEmptyViewerProps {
   furnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFurnishing?: EmptyRoomFurnishingKey | null;
   onSelectFurnishing?: (key: EmptyRoomFurnishingKey, roomId:string|null) => void;
-  onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => void;
+  onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform, roomId?: string | null) => void;
   onDeleteFurnishing?: (key: EmptyRoomFurnishingKey) => void;
   realScenes?: File[];
   onSaveWalkCapture?: (imageDataUrl: string, styleLabel: string) => void;
@@ -667,6 +667,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const onScenePrefsChangeRef = useRef(onScenePrefsChange);
   onScenePrefsChangeRef.current = onScenePrefsChange;
   const furnitureTransformsRef = useRef(furnitureTransforms);
+  const roomFurnitureRef = useRef(roomFurniture);
+  roomFurnitureRef.current = roomFurniture;
+  const selectedFurnishingRef = useRef(selectedFurnishing);
+  selectedFurnishingRef.current = selectedFurnishing;
   const selectionHelperRef = useRef<THREE.BoxHelper | null>(null);
 
   useEffect(() => {
@@ -1003,6 +1007,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
     let dragState: {
       key?: EmptyRoomFurnishingKey;
+      roomId?: string | null;
       customGlbId?: string;
       group: THREE.Group;
       startPoint: THREE.Vector3;
@@ -1030,7 +1035,26 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       while (object && !object.userData.furnishingKey && !object.userData.customGlbId) object = object.parent;
       return object instanceof THREE.Group ? object : null;
     };
-    const startDrag = (event: PointerEvent, group: THREE.Group, ids: { key?: EmptyRoomFurnishingKey; customGlbId?: string }) => {
+    const isDraggableInCurrentView = (group: THREE.Group | null) => {
+      if (!group || cameraViewRef.current === 'front') return false;
+      if (group.userData.customGlbId) return true;
+      if (!group.userData.furnishingKey || !onFurnitureTransformChangeRef.current) return false;
+      // In 3D perspective view, require clicking a flat rug once to select it before dragging so
+      // normal empty-floor camera orbit never accidentally slides the living-room rug.
+      if (
+        group.userData.kind === 'area_rug' &&
+        cameraViewRef.current === 'perspective' &&
+        selectedFurnishingRef.current !== group.userData.furnishingKey
+      ) {
+        return false;
+      }
+      return true;
+    };
+    const startDrag = (
+      event: PointerEvent,
+      group: THREE.Group,
+      ids: { key?: EmptyRoomFurnishingKey; roomId?: string | null; customGlbId?: string },
+    ) => {
       const startPoint = new THREE.Vector3();
       if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return false;
       const box = new THREE.Box3().setFromObject(group);
@@ -1052,26 +1076,34 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       return true;
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (walkingRef.current) return;
+      if (walkingRef.current || event.button !== 0) return;
       pointerStart = { x: event.clientX, y: event.clientY };
       const group = findFurnitureGroup(event);
       if (group?.userData.customGlbId) {
         const customGlbId = group.userData.customGlbId as string;
         setSelectedCustomGlbId(customGlbId);
-        if (cameraViewRef.current !== 'top') return;
+        if (cameraViewRef.current === 'front') return;
         startDrag(event, group, { customGlbId });
         return;
       }
       if (!group?.userData.furnishingKey) return;
       setSelectedCustomGlbId(null);
       const key = group.userData.furnishingKey as EmptyRoomFurnishingKey;
-      onSelectFurnishingRef.current?.(key, group.userData.roomId);
-      if (group.userData.roomId !== activeRoomRef.current) { pointerStart = null; return; }
-      if (cameraViewRef.current !== 'top' || !onFurnitureTransformChangeRef.current) return;
-      startDrag(event, group, { key });
+      const roomId = (group.userData.roomId as string | null) ?? null;
+      const canDragNow = isDraggableInCurrentView(group);
+      onSelectFurnishingRef.current?.(key, roomId);
+      if (!canDragNow) return;
+      startDrag(event, group, { key, roomId });
     };
     const onPointerMove = (event: PointerEvent) => {
-      if (!dragState) return;
+      if (walkingRef.current) return;
+      if (!dragState) {
+        if (event.buttons === 0 && cameraViewRef.current !== 'front') {
+          const hovered = findFurnitureGroup(event);
+          renderer.domElement.style.cursor = isDraggableInCurrentView(hovered) ? 'grab' : '';
+        }
+        return;
+      }
       setPointer(event);
       const currentPoint = new THREE.Vector3();
       if (!raycaster.ray.intersectPlane(floorPlane, currentPoint)) return;
@@ -1113,12 +1145,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             dragState.group.position.copy(dragState.startPosition);
           }
         } else if (dragState.key) {
-          const previous = furnitureTransformsRef.current[dragState.key] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
-          if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) onFurnitureTransformChangeRef.current?.(dragState.key, {
-            ...previous,
-            offsetXcm: Math.round(previous.offsetXcm + deltaXcm),
-            offsetZcm: Math.round(previous.offsetZcm + deltaZcm),
-          });
+          const dragScope = dragState.roomId ?? 'whole';
+          const previous =
+            roomFurnitureRef.current[dragScope]?.transforms[dragState.key] ??
+            furnitureTransformsRef.current[dragState.key] ??
+            { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+          if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) {
+            onFurnitureTransformChangeRef.current?.(
+              dragState.key,
+              {
+                ...previous,
+                offsetXcm: Math.round(previous.offsetXcm + deltaXcm),
+                offsetZcm: Math.round(previous.offsetZcm + deltaZcm),
+              },
+              dragState.roomId ?? null,
+            );
+          }
           dragState.group.position.copy(dragState.startPosition);
         }
         selectionHelperRef.current?.setFromObject(dragState.group);
@@ -2077,9 +2119,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
       {/* Live drag clearance HUD */}
       {liveClearances && liveClearances.clearances.length > 0 && (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-neutral-600 bg-neutral-950/95 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xl shadow-black/60 backdrop-blur-md">
           {(liveClearances.snappedX || liveClearances.snappedZ) && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/25 px-2 py-0.5 text-xs text-sky-200">
               <Magnet size={11} />已貼牆
             </span>
           )}
@@ -2097,14 +2139,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               </span>
             );
           })}
-          <span className="hidden text-xs font-normal text-neutral-400 sm:inline">按住 Shift 暫停磁吸</span>
+          <span className="hidden text-xs font-normal text-neutral-300 sm:inline">按住 Shift 暫停磁吸</span>
         </div>
       )}
 
       {/* Contextual Wall Calibration Popup */}
       {selectedWall && (
         <form
-          className="absolute bottom-20 left-1/2 z-20 max-w-[95%] -translate-x-1/2 rounded-2xl border border-indigo-400/40 bg-neutral-950/95 p-3 text-xs text-white shadow-2xl backdrop-blur-md"
+          className="absolute bottom-20 left-1/2 z-20 max-w-[95%] -translate-x-1/2 rounded-2xl border border-indigo-400/50 bg-neutral-950/95 p-3 text-xs text-white shadow-2xl shadow-black/60 backdrop-blur-md"
           onPointerDown={(e) => e.stopPropagation()}
           onSubmit={event => {
             event.preventDefault();
@@ -2116,7 +2158,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         >
           <div className="flex items-center justify-between gap-4">
             <span className="font-bold">牆中心線全長 {Math.round(model.pieces.filter(p => p.id === wallId).reduce((sum,p) => sum+p.length, 0))} cm</span>
-            <button type="button" aria-label="關閉牆面尺寸" onClick={() => setWallId(null)} className="text-neutral-400 hover:text-white">✕</button>
+            <button type="button" aria-label="關閉牆面尺寸" onClick={() => setWallId(null)} className="text-neutral-300 hover:text-white">✕</button>
           </div>
           {!layout.locked && !selectedWall.controlPoints?.length && <div className="mt-2 flex gap-2">
             <input type="number" min="1" step="any" required placeholder="實測長度 cm" value={measurement}
@@ -2129,17 +2171,17 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Contextual Imported GLB Inspector */}
       {selectedCustomGlb && (
         <div
-          className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-teal-400/40 bg-neutral-950/95 px-3.5 py-2 text-xs text-white shadow-2xl backdrop-blur-md"
+          className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-teal-400/50 bg-neutral-950/95 px-3.5 py-2 text-xs text-white shadow-2xl shadow-black/60 backdrop-blur-md"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="min-w-0 pr-1">
             <p className="max-w-44 truncate font-bold text-teal-200">{selectedCustomGlb.name}</p>
-            <p className="text-xs tabular-nums text-neutral-400">
+            <p className="text-xs tabular-nums text-neutral-300">
               {Math.round(selectedCustomGlb.baseWidthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseDepthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseHeightCm * selectedCustomGlb.scale)} cm
-              {cameraView === 'top' ? ' · 可拖曳或方向鍵移動' : ' · 方向鍵微調 / R 轉向'}
+              {cameraView === 'front' ? ' · 方向鍵微調 / R 轉向' : ' · 可直接拖曳或方向鍵移動'}
             </p>
           </div>
-          <label className="flex items-center gap-1.5 text-xs text-neutral-300">
+          <label className="flex items-center gap-1.5 text-xs text-neutral-200">
             比例
             <input
               type="range"
@@ -2157,14 +2199,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           <button
             type="button"
             onClick={() => updateCustomGlb(selectedCustomGlb.id, (asset) => ({ ...asset, rotationDeg: (asset.rotationDeg + 90) % 360 }))}
-            className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 font-bold hover:bg-neutral-800"
+            className="flex items-center gap-1 rounded-lg border border-neutral-600 bg-neutral-800 px-2.5 py-1.5 font-bold text-white hover:bg-neutral-700"
           >
             <RotateCw size={12} />90°
           </button>
           <button
             type="button"
             onClick={() => removeCustomGlb(selectedCustomGlb.id)}
-            className="flex items-center gap-1 rounded-lg border border-red-900/60 bg-red-950/50 px-2 py-1.5 font-bold text-red-200 hover:bg-red-900/60"
+            className="flex items-center gap-1 rounded-lg border border-red-500/50 bg-red-950/80 px-2.5 py-1.5 font-bold text-red-100 hover:bg-red-900/90"
           >
             <Trash2 size={12} />移除
           </button>
@@ -2172,7 +2214,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             type="button"
             aria-label="關閉模型操作列"
             onClick={() => setSelectedCustomGlbId(null)}
-            className="px-1 text-neutral-400 hover:text-white"
+            className="px-1 text-neutral-300 hover:text-white"
           >✕</button>
         </div>
       )}
@@ -2180,14 +2222,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Contextual Selected Furniture Quick Shortcut Bar */}
       {!selectedCustomGlb && !selectedWall && selectedFurnishing && (
         <div
-          className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md"
+          className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-neutral-600 bg-neutral-950/95 px-3.5 py-2 text-xs text-white shadow-2xl shadow-black/60 backdrop-blur-md"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <span className="font-bold text-indigo-200">
+          <span className="font-bold text-indigo-300">
             {FLOOR_PLAN_FURNISHING_ITEMS.find((item) => item.key === kindOf(selectedFurnishing))?.name ?? selectedFurnishing}
           </span>
-          <span className="hidden text-neutral-300 sm:inline">
-            方向鍵 5cm（Shift 1cm）· R 轉 90° · Del 移除
+          <span className="hidden text-neutral-200 sm:inline">
+            {cameraView === 'front'
+              ? '方向鍵 5cm（Shift 1cm）· R 轉 90° · Del 移除'
+              : '可直接拖曳移動 · 方向鍵 5cm（Shift 1cm）· R 轉 90° · Del 移除'}
           </span>
           {onFurnitureTransformChange && (
             <button
@@ -2196,7 +2240,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
                 onFurnitureTransformChange(selectedFurnishing, { ...prev, rotationDeg: (prev.rotationDeg + 90) % 360 });
               }}
-              className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 font-bold hover:bg-neutral-800"
+              className="flex items-center gap-1 rounded-lg border border-neutral-600 bg-neutral-800 px-2.5 py-1 font-bold text-white hover:bg-neutral-700"
               title="旋轉 90° (快捷鍵 R)"
             >
               <RotateCw size={12} />90°
@@ -2206,7 +2250,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             <button
               type="button"
               onClick={() => onDeleteFurnishing(selectedFurnishing)}
-              className="flex items-center gap-1 rounded-lg border border-red-900/60 bg-red-950/50 px-2 py-1 font-bold text-red-200 hover:bg-red-900/60"
+              className="flex items-center gap-1 rounded-lg border border-red-500/50 bg-red-950/80 px-2.5 py-1 font-bold text-red-100 hover:bg-red-900/90"
               title="移除此項目 (快捷鍵 Delete)"
             >
               <Trash2 size={12} />移除

@@ -86,12 +86,12 @@ export function createSampleApartmentData(): {
     makeOpening('op-bath-win', 'window', 420, 30, 90, Math.PI / 2, 'w-right', 135),
     // Study room window (right wall)
     makeOpening('op-study-win', 'window', 420, 230, 120, Math.PI / 2, 'w-right', 90),
-    // Interior door to Master Bedroom
-    makeOpening('op-bed-door', 'door', 60, -105, 86, Math.PI / 2, 'w-mid-v'),
-    // Interior door to Bathroom
-    makeOpening('op-bath-door', 'door', 60, 30, 80, Math.PI / 2, 'w-mid-v'),
-    // Interior door to Study Room
-    makeOpening('op-study-door', 'door', 60, 230, 86, Math.PI / 2, 'w-mid-v'),
+    // Interior door to Master Bedroom (90cm comfortable swing doorway)
+    makeOpening('op-bed-door', 'door', 60, -108, 90, Math.PI / 2, 'w-mid-v'),
+    // Interior door to Bathroom (84cm accessible wet-room doorway)
+    makeOpening('op-bath-door', 'door', 60, 32, 84, Math.PI / 2, 'w-mid-v'),
+    // Interior door to Study Room (90cm comfortable doorway)
+    makeOpening('op-study-door', 'door', 60, 230, 90, Math.PI / 2, 'w-mid-v'),
   ];
 
   const rooms: EmptySpaceLayout['rooms'] = [
@@ -219,28 +219,28 @@ export function createSampleApartmentData(): {
     'sample-master': {
       items: ['bedroom_bed', 'bedroom_stands', 'wardrobe', 'plant'],
       transforms: {
-        // Headboard on East wall (rot 270 => faces West), keeping North window unobstructed
-        bedroom_bed: { originCm: { x: 300, y: -205 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
-        bedroom_stands: { originCm: { x: 382, y: -205 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
+        // Headboard on East wall (rot 270 => faces West) leaving generous walkway in front of wardrobe
+        bedroom_bed: { originCm: { x: 308, y: -205 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
+        bedroom_stands: { originCm: { x: 386, y: -205 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
         wardrobe: {
-          originCm: { x: 96, y: -248 },
+          originCm: { x: 96, y: -252 },
           offsetXcm: 0,
           offsetZcm: 0,
           rotationDeg: 90,
           scale: 1,
-          dimensions: { width: 180, depth: 55, height: 220 },
+          dimensions: { width: 170, depth: 55, height: 220 },
         },
-        plant: { originCm: { x: 180, y: -305 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.9 },
+        plant: { originCm: { x: 382, y: -312 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.85 },
       },
     },
     'sample-bath': {
       items: ['bath_vanity', 'bath_toilet', 'bath_tub', 'plant'],
       transforms: {
-        // Vanity & toilet on North wall (rot 0 => face South); soaking tub under East window
+        // Vanity & toilet on North wall (rot 0 => face South); soaking tub under East window; open full-length aisle
         bath_vanity: { originCm: { x: 155, y: -16 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
-        bath_toilet: { originCm: { x: 252, y: -7 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
-        bath_tub: { originCm: { x: 346, y: 30 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 0.9 },
-        plant: { originCm: { x: 215, y: 74 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.72 },
+        bath_toilet: { originCm: { x: 256, y: -8 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
+        bath_tub: { originCm: { x: 354, y: 30 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 0.88 },
+        plant: { originCm: { x: 96, y: 84 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.62 },
       },
     },
     'sample-study': {

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { buildFloorPlanModel } from '../services/floorPlanModel.ts';
 import { createWalkSpace } from '../services/walkSpace.ts';
 import { createSampleApartmentData } from '../services/sampleFloorPlan.ts';
-import { traceRooms } from '../services/planRooms.ts';
+import { insidePolygon, traceRooms } from '../services/planRooms.ts';
+import { buildSpaceSummaryReport } from '../services/spaceSummary.ts';
 
 const bounds = { minX:-300, maxX:300, minY:-250, maxY:250 };
 const wall = { id:'wall', x1:0, x2:0, y1:-250, y2:250, thicknessCm:12 };
@@ -41,8 +42,50 @@ test('entry routes account for furniture blocking an interior or exterior door',
   const blocked = (obstacles) => createWalkSpace(layout.bounds, pieces, obstacles, outline)
     .unreachableRooms(layout.rooms).map(r => r.id);
   assert.deepEqual(blocked([]), []);
-  assert.deepEqual(blocked([{minX:25,maxX:50,minY:-150,maxY:-55}]), ['sample-master']);
+  assert.deepEqual(blocked([{minX:25,maxX:50,minY:-160,maxY:-55}]), ['sample-master']);
   assert.equal(blocked([{minX:-355,maxX:-190,minY:300,maxY:345}]).length, layout.rooms.length);
   assert.equal(createWalkSpace(layout.bounds, pieces, []).unreachableRooms(layout.rooms), null);
   assert.equal(createWalkSpace(layout.bounds, [], [], outline).unreachableRooms(layout.rooms), null);
+});
+
+test('findPath steers around walls through doorways and reaches deep inside every sample room', () => {
+  const { layout, roomFurniture, heightCm } = createSampleApartmentData();
+  const { pieces } = buildFloorPlanModel(layout, heightCm);
+  const { outline } = traceRooms(layout.walls);
+  const report = buildSpaceSummaryReport(layout, heightCm, roomFurniture, new Map());
+
+  const nonBlocking = new Set(['area_rug', 'wall_art', 'kitchen_upper', 'kitchen_hood']);
+  const obstacles = [];
+  for (const [roomId, bundle] of Object.entries(roomFurniture)) {
+    const room = layout.rooms.find((r) => r.id === roomId);
+    for (const key of bundle.items) {
+      if (nonBlocking.has(key.split('#')[0])) continue;
+      const t = bundle.transforms[key];
+      const row = report.furnitureRows.find((r) => r.roomName === room.name && r.key === key);
+      if (!t || !row) continue;
+      const rot = ((t.rotationDeg ?? 0) % 180) !== 0;
+      const w = rot ? row.depthCm : row.widthCm;
+      const d = rot ? row.widthCm : row.depthCm;
+      const cx = t.originCm.x + (t.offsetXcm ?? 0);
+      const cz = t.originCm.y + (t.offsetZcm ?? 0);
+      obstacles.push({ minX: cx - w / 2, maxX: cx + w / 2, minY: cz - d / 2, maxY: cz + d / 2 });
+    }
+  }
+
+  const space = createWalkSpace(layout.bounds, pieces, obstacles, outline);
+  const living = layout.rooms.find((r) => r.id === 'sample-living');
+  const spawn = space.spawn(living.polygon);
+  assert.ok(spawn && insidePolygon(living.polygon, spawn.x, spawn.z), 'expected spawn inside living room');
+
+  // Must be able to pathfind from living room into every other room including deep inside bathroom & bedroom
+  for (const room of layout.rooms) {
+    const cx = room.polygon.reduce((s, p) => s + p.x, 0) / room.polygon.length;
+    const cz = room.polygon.reduce((s, p) => s + p.y, 0) / room.polygon.length;
+    const spot = space.nearestClear(cx, cz, 200, room.polygon);
+    assert.ok(spot, `expected walkable spot inside ${room.name}`);
+    const path = space.findPath(spawn.x, spawn.z, spot.x, spot.y);
+    assert.ok(path && path.length > 0, `expected doorway path from living room to ${room.name}`);
+  }
+  assert.ok(space.findPath(spawn.x, spawn.z, 280, 55), 'expected full path deep into bathroom near tub/toilet');
+  assert.ok(space.findPath(spawn.x, spawn.z, 280, -305), 'expected full path to north side of master bed');
 });
