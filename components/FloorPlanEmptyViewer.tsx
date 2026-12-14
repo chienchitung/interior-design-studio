@@ -53,7 +53,7 @@ import {
 } from '../services/rotationGizmo';
 import { buildSpaceSummaryReport, type ModelSizesByRoom } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
-import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Sun, Trash2, Upload, Wrench } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Sun, Trash2, Upload, Wrench, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -71,7 +71,7 @@ interface FloorPlanEmptyViewerProps {
   targetRoomId?: string | null;
   furnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFurnishing?: EmptyRoomFurnishingKey | null;
-  onSelectFurnishing?: (key: EmptyRoomFurnishingKey, roomId:string|null) => void;
+  onSelectFurnishing?: (key: EmptyRoomFurnishingKey | null, roomId: string | null) => void;
   onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform, roomId?: string | null) => void;
   onDeleteFurnishing?: (key: EmptyRoomFurnishingKey) => void;
   realScenes?: File[];
@@ -1406,6 +1406,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) return;
       const group = findFurnitureGroup(event);
       if (group?.userData.customGlbId) {
+        onSelectFurnishingRef.current?.(null, null);
         setSelectedCustomGlbId(group.userData.customGlbId as string);
         return;
       }
@@ -1415,6 +1416,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         return;
       }
       setSelectedCustomGlbId(null);
+      onSelectFurnishingRef.current?.(null, null);
       const hit = raycaster.intersectObject(structure, true).find(item => item.object.visible);
       const wall = layout.walls.find(w => w.id === hit?.object.parent?.userData.wallId);
       setWallId(wall?.id ?? null);
@@ -2301,6 +2303,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
       }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedCustomGlbId(null);
+        onSelectFurnishingRef.current?.(null, null);
+        return;
+      }
       const step = e.shiftKey ? 1 : 5;
       let dx = 0;
       let dz = 0;
@@ -2893,6 +2901,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               </button>
             </>
           )}
+          <button
+            type="button"
+            onClick={() => onSelectFurnishing?.(null, null)}
+            aria-label="取消選取家具"
+            title="取消選取（亦可點擊空白處或按 Esc）"
+            className="rounded-full p-1 text-neutral-500 transition-colors hover:bg-white/[0.08] hover:text-white"
+          >
+            <X size={13} />
+          </button>
         </div>
       )}
 
@@ -3122,7 +3139,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               type="button"
               aria-pressed={wallSnapEnabled}
               onClick={() => setWallSnapEnabled((v) => !v)}
-              title="拖曳家具時自動貼齊牆面並顯示走道淨距（拖曳時按住 Shift 可暫時關閉）"
+              title={
+                wallSnapEnabled
+                  ? '目前：靠牆磁吸 — 拖曳家具靠近牆面 18 cm 內會自動留 2 cm 貼齊牆面；點此切換為「自由移動」（或拖曳時按住 Shift 暫時關閉）'
+                  : '目前：自由移動 — 拖曳家具不會被牆面吸住，可依 5 cm 格點任意停放；點此切回「靠牆磁吸」'
+              }
               className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                 wallSnapEnabled
                   ? 'bg-[#96a585]/20 text-[#d5e0c8]'

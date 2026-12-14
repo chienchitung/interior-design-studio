@@ -2460,6 +2460,10 @@ const App: React.FC = () => {
                                   setVersionRecords(prev => [...prev, record]);
                                 }}
                                 onSelectFurnishing={(key, roomId) => {
+                                  if (key === null) {
+                                    setSelectedFloorPlanFurnitureKey(null);
+                                    return;
+                                  }
                                   setSelectedFloorPlanRoomId(roomId);
                                   setSelectedFloorPlanFurnitureKey(key);
                                   setShowFloorPlanFurnishingPanel(true);
