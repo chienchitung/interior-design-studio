@@ -1262,11 +1262,11 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <p className="truncate text-sm font-bold text-white">解析工作台</p>
             <p className="truncate text-xs text-neutral-500">{layout.imageName}</p>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-shrink-0 items-center gap-1.5">
             {(onUndo || onRedo) && (
               <div className="flex items-center rounded-lg border border-neutral-800 bg-neutral-900/70 p-0.5">
-                <button type="button" onClick={onUndo} disabled={!canUndo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="復原上一步"><Undo2 size={13} /></button>
-                <button type="button" onClick={onRedo} disabled={!canRedo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="重做"><Redo2 size={13} /></button>
+                <button type="button" onClick={onUndo} disabled={!canUndo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="復原上一步 (Ctrl+Z / ⌘Z)"><Undo2 size={13} /></button>
+                <button type="button" onClick={onRedo} disabled={!canRedo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="重做 (Ctrl+Y / ⌘⇧Z)"><Redo2 size={13} /></button>
               </div>
             )}
             {onSetLocked && (
@@ -1274,7 +1274,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 type="button"
                 disabled={!isLocked && !canLockLayout}
                 onClick={() => onSetLocked(!isLocked)}
-                className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${isLocked ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-neutral-800 text-neutral-400 hover:border-neutral-700 hover:text-white'}`}
+                className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${isLocked ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-neutral-800 text-neutral-400 hover:border-neutral-700 hover:text-white'}`}
                 title={isLocked ? '解除鎖定後才能編輯格局' : canLockLayout ? '鎖定格局避免誤觸':'請先完成格局核對'}
               >
                 {isLocked ? <UnlockKeyhole size={13} /> : <LockKeyhole size={13} />}
@@ -1284,7 +1284,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <button
               onClick={onReanalyze}
               disabled={isAnalyzing || isLocked}
-              className="rounded-lg border border-neutral-800 p-2 text-neutral-400 transition-colors hover:border-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-shrink-0 rounded-lg border border-neutral-800 p-2 text-neutral-400 transition-colors hover:border-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               title={isLocked ? '請先解除鎖定' : '重新解析'}
             >
               <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
@@ -1298,10 +1298,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           <div className={`rounded-xl border p-3 ${isLocked ? 'border-emerald-500/30 bg-emerald-500/8' : totalPendingCount > 0 ? 'border-amber-500/25 bg-amber-500/8' : 'border-neutral-800 bg-neutral-900/60'}`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {isLocked ? <LockKeyhole size={14} className="text-emerald-300" /> : <BadgeCheck size={14} className={totalPendingCount > 0 ? 'text-amber-300' : 'text-emerald-300'} />}
+                {isLocked ? <LockKeyhole size={14} className="flex-shrink-0 text-emerald-300" /> : <BadgeCheck size={14} className={`flex-shrink-0 ${totalPendingCount > 0 ? 'text-amber-300' : 'text-emerald-300'}`} />}
                 <div>
                   <p className={`text-xs font-bold ${isLocked ? 'text-emerald-100' : 'text-neutral-200'}`}>{isLocked ? '格局已鎖定' : totalPendingCount > 0 ? `還有 ${totalPendingCount} 項待確認` : '牆線與門窗皆已確認'}</p>
-                  <p className="mt-0.5 text-xs text-neutral-500">牆線 {pendingWallCount} · 門窗 {pendingOpeningCount}</p>
+                  <p className="mt-0.5 text-xs text-neutral-500">
+                    {totalPendingCount > 0
+                      ? `待確認牆線 ${pendingWallCount} · 門窗 ${pendingOpeningCount}`
+                      : `已確認牆線 ${layout.walls.length} 段 · 門窗 ${layout.openings.length} 處`}
+                  </p>
                 </div>
               </div>
               {!isLocked && totalPendingCount > 0 && <span className="text-xs font-bold text-amber-200">{activePendingItem ? `${activePendingIndex + 1}/${pendingReviewItems.length}` : '尚未開始'}</span>}
@@ -1345,12 +1349,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <button
                 type="button"
                 onClick={() => setShowAdvancedTools(value => !value)}
-                className={`flex flex-shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${showAdvancedTools ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100' : 'border-neutral-700 text-neutral-500 hover:text-white'}`}
+                className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${showAdvancedTools ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100' : 'border-neutral-700 text-neutral-500 hover:text-white'}`}
               >
                 <SlidersHorizontal size={11} />進階
               </button>
             </div>
-            <div className="flex gap-1 overflow-x-auto pb-1 scrollbar-none" aria-label="格局確認步驟">
+            <div className="flex flex-wrap gap-1.5" aria-label="格局確認步驟">
               {([
                 { key: 'scale' as const, label: '1 比例', done: layout.scale.confidence === 'calibrated' },
                 { key: 'room' as const, label: '2 房間', done: layout.rooms.length > 0 && !pendingRooms },
@@ -1362,7 +1366,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   type="button"
                   key={step.key}
                   onClick={() => setGuideStep(step.key)}
-                  className={`flex flex-shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${guideStep === step.key ? 'bg-white text-black' : 'bg-neutral-950 text-neutral-500 hover:text-white'}`}
+                  className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${guideStep === step.key ? 'bg-white text-black' : 'bg-neutral-950 text-neutral-500 hover:text-white'}`}
                 >
                   {step.done && <CheckCircle2 size={11} className={guideStep === step.key ? 'text-emerald-600' : 'text-emerald-400'} />}
                   {step.label}

@@ -622,6 +622,75 @@ const App: React.FC = () => {
       customGlbs.length > 0)
   );
 
+  const undoActionRef = useRef<() => void>(() => {});
+  const redoActionRef = useRef<() => void>(() => {});
+  undoActionRef.current = () => {
+    if (viewMode === '3d') {
+      if (workbenchTab === 'analysis' && floorPlanLayout?.locked) return;
+      handleUndoFloorPlanLayout();
+    } else if (historyIndex > 0) {
+      setHistoryIndex(prev => prev - 1);
+      setIsComparing(false);
+    }
+  };
+  redoActionRef.current = () => {
+    if (viewMode === '3d') {
+      if (workbenchTab === 'analysis' && floorPlanLayout?.locked) return;
+      handleRedoFloorPlanLayout();
+    } else if (historyIndex < history.length - 1) {
+      setHistoryIndex(prev => prev + 1);
+      setIsComparing(false);
+    }
+  };
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        if (showTipsPopover) {
+          e.preventDefault();
+          setShowTipsPopover(false);
+          return;
+        }
+        if (showApiKeyModal) {
+          e.preventDefault();
+          setShowApiKeyModal(false);
+          return;
+        }
+        if (showLightbox) {
+          e.preventDefault();
+          setShowLightbox(false);
+          return;
+        }
+        return;
+      }
+
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (showTipsPopover || showApiKeyModal || showLightbox) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undoActionRef.current();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redoActionRef.current();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [showTipsPopover, showApiKeyModal, showLightbox]);
+
   useEffect(() => {
     let active = true;
     const restoreProject = async () => {
@@ -948,6 +1017,7 @@ const App: React.FC = () => {
   const openFloorPlanModel = () => {
     setViewMode('3d');
     setThreeDSpaceSource('floor_plan');
+    setIsSidebarCollapsed(true);
     if (floorPlanLayout) setWorkbenchTab(floorPlanLayout.walls.length ? '3d' : 'analysis');
     else if (config.floorPlan) void handleAnalyzeFloorPlanLayout(true);
   };
@@ -1516,21 +1586,24 @@ const App: React.FC = () => {
                     {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.badge ?? '最新'}
                   </span>
                 </div>
-                <select
-                  id="roomwise-text-model"
-                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-indigo-400"
-                  value={textModel}
-                  onChange={event => {
-                    localStorage.setItem(MODEL_SETTING, event.target.value);
-                    setTextModel(event.target.value);
-                  }}
-                >
-                  {TEXT_MODEL_OPTIONS.map(model => (
-                    <option key={model.id} value={model.id}>
-                      {model.label} ({model.id})
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    id="roomwise-text-model"
+                    className="w-full appearance-none truncate rounded-lg border border-neutral-700 bg-neutral-900 py-2 pl-2.5 pr-8 text-xs font-medium text-white outline-none focus:border-indigo-400"
+                    value={textModel}
+                    onChange={event => {
+                      localStorage.setItem(MODEL_SETTING, event.target.value);
+                      setTextModel(event.target.value);
+                    }}
+                  >
+                    {TEXT_MODEL_OPTIONS.map(model => (
+                      <option key={model.id} value={model.id}>
+                        {model.label} ({model.id})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                </div>
                 <p className="text-[11px] text-neutral-400">
                   {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.description}
                 </p>
@@ -1545,21 +1618,24 @@ const App: React.FC = () => {
                     {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.badge ?? '最新'}
                   </span>
                 </div>
-                <select
-                  id="roomwise-image-model"
-                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-indigo-400"
-                  value={imageModel}
-                  onChange={event => {
-                    localStorage.setItem(IMAGE_MODEL_SETTING, event.target.value);
-                    setImageModel(event.target.value);
-                  }}
-                >
-                  {IMAGE_MODEL_OPTIONS.map(model => (
-                    <option key={model.id} value={model.id}>
-                      {model.label} ({model.id})
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    id="roomwise-image-model"
+                    className="w-full appearance-none truncate rounded-lg border border-neutral-700 bg-neutral-900 py-2 pl-2.5 pr-8 text-xs font-medium text-white outline-none focus:border-indigo-400"
+                    value={imageModel}
+                    onChange={event => {
+                      localStorage.setItem(IMAGE_MODEL_SETTING, event.target.value);
+                      setImageModel(event.target.value);
+                    }}
+                  >
+                    {IMAGE_MODEL_OPTIONS.map(model => (
+                      <option key={model.id} value={model.id}>
+                        {model.label} ({model.id})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                </div>
                 <p className="text-[11px] text-neutral-400">
                   {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.description}
                 </p>
@@ -1883,30 +1959,46 @@ const App: React.FC = () => {
 	          <div className="h-px bg-white/[0.06]" />
 
 	          {/* Step 2: Style & Needs */}
-	          <div className="space-y-3.5">
+	          <div className="space-y-3.5 pb-3">
 	            <h2 className="text-[11px] font-semibold tracking-[0.1em] text-neutral-400 uppercase">風格與需求</h2>
 
 	            <div className="grid grid-cols-2 gap-2.5">
-	              <div className="space-y-1">
+	              <div className="space-y-1 min-w-0">
 	                <label className="text-[11px] text-neutral-500">空間</label>
-	                <select
-	                  className="w-full bg-white/[0.05] hover:bg-white/[0.08] rounded-xl px-3 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors"
-	                  value={config.roomType}
-	                  onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
-	                >
-	                  {ROOM_TYPES.map(t => <option key={t} value={t} className="bg-[#151517] text-white">{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
-	                </select>
+	                <div className="relative">
+	                  <select
+	                    aria-label="空間類型"
+	                    className="w-full appearance-none truncate bg-white/[0.05] hover:bg-white/[0.08] rounded-xl pl-3 pr-8 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors cursor-pointer"
+	                    value={config.roomType}
+	                    onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
+	                  >
+	                    {ROOM_TYPES.map(t => (
+	                      <option key={t} value={t} className="bg-[#151517] text-white">
+	                        {(ROOM_TYPE_LABELS[t as RoomType] || t).split(' (')[0]}
+	                      </option>
+	                    ))}
+	                  </select>
+	                  <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+	                </div>
 	              </div>
 
-	              <div className="space-y-1">
+	              <div className="space-y-1 min-w-0">
 	                <label className="text-[11px] text-neutral-500">風格</label>
-	                <select
-	                  className="w-full bg-white/[0.05] hover:bg-white/[0.08] rounded-xl px-3 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors"
-	                  value={config.style}
-	                  onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
-	                >
-	                  {DESIGN_STYLES.map(s => <option key={s} value={s} className="bg-[#151517] text-white">{DESIGN_STYLE_LABELS[s as DesignStyle] || s}</option>)}
-	                </select>
+	                <div className="relative">
+	                  <select
+	                    aria-label="設計風格"
+	                    className="w-full appearance-none truncate bg-white/[0.05] hover:bg-white/[0.08] rounded-xl pl-3 pr-8 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors cursor-pointer"
+	                    value={config.style}
+	                    onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
+	                  >
+	                    {DESIGN_STYLES.map(s => (
+	                      <option key={s} value={s} className="bg-[#151517] text-white">
+	                        {(DESIGN_STYLE_LABELS[s as DesignStyle] || s).split(' (')[0]}
+	                      </option>
+	                    ))}
+	                  </select>
+	                  <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+	                </div>
 	              </div>
 	            </div>
 
@@ -1923,9 +2015,9 @@ const App: React.FC = () => {
 	                type="button"
 	                onClick={() => setShowAdvancedOptions(v => !v)}
 	                aria-expanded={showAdvancedOptions}
-	                className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-neutral-400 transition-colors hover:text-[#f4f1ea]"
+	                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-neutral-400 transition-colors hover:text-[#f4f1ea]"
 	              >
-	                <span className="truncate">
+	                <span className="min-w-0 truncate">
 	                  尺寸與光線 ·{' '}
 	                  <span className="text-neutral-200 font-medium">
 	                    {roomDimensions.length && roomDimensions.width
@@ -1953,7 +2045,7 @@ const App: React.FC = () => {
 	                            placeholder={['500', '400', '280'][i]}
 	                            value={roomDimensions[dim]}
 	                            onChange={e => setRoomDimensions(prev => ({ ...prev, [dim]: e.target.value }))}
-	                            className="w-full bg-[#0e0e10]/80 rounded-lg px-2.5 py-1.5 text-xs text-[#f4f1ea] placeholder:text-neutral-600 focus:ring-1 focus:ring-[#96a585] outline-none"
+	                            className="no-spinner w-full bg-[#0e0e10]/80 rounded-lg px-2.5 py-1.5 text-xs tabular-nums text-[#f4f1ea] placeholder:text-neutral-600 focus:ring-1 focus:ring-[#96a585] outline-none"
 	                          />
 	                        </div>
 	                      ))}
@@ -2180,14 +2272,17 @@ const App: React.FC = () => {
                               輸入單一空間長寬高，立即產生帶門窗與基礎家具的 3D 房間，可直接換材質並 AI 寫實化。
                             </p>
                             <div className="mt-4 space-y-2.5">
-                              <select
-                                aria-label="單房空間類型"
-                                value={singleRoomDraft.roomType}
-                                onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
-                                className="w-full rounded-xl bg-[#0e0e10]/80 px-3 py-2 text-xs font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
-                              >
-                                {ROOM_TYPES.map(t => <option key={t} value={t} className="bg-[#151517] text-white">{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
-                              </select>
+                              <div className="relative">
+                                <select
+                                  aria-label="單房空間類型"
+                                  value={singleRoomDraft.roomType}
+                                  onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
+                                  className="w-full appearance-none truncate rounded-xl bg-[#0e0e10]/80 pl-3 pr-8 py-2 text-xs font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] cursor-pointer"
+                                >
+                                  {ROOM_TYPES.map(t => <option key={t} value={t} className="bg-[#151517] text-white">{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
+                                </select>
+                                <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                              </div>
                               <div className="grid grid-cols-3 gap-2">
                                 {([
                                   { key: 'widthCm', label: '寬 cm' },
@@ -2203,7 +2298,7 @@ const App: React.FC = () => {
                                       step="1"
                                       value={singleRoomDraft[field.key]}
                                       onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, [field.key]: e.target.value }))}
-                                      className="w-full rounded-xl bg-[#0e0e10]/80 px-2.5 py-1.5 text-xs tabular-nums text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
+                                      className="no-spinner w-full rounded-xl bg-[#0e0e10]/80 px-2.5 py-1.5 text-xs tabular-nums text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
                                     />
                                   </label>
                                 ))}
@@ -2302,7 +2397,7 @@ const App: React.FC = () => {
                               )}
                               <div className="flex items-center gap-0.5 rounded-full bg-white/[0.04] px-1 py-0.5">
                                 <button
-                                  title="復原上一步（包含家具、位置角度、材質與牆高）"
+                                  title="復原上一步 (Ctrl+Z / ⌘Z) — 包含家具、位置角度、材質與牆高"
                                   aria-label="復原配置"
                                   disabled={!floorPlanUndoRef.current.length}
                                   className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
@@ -2311,7 +2406,7 @@ const App: React.FC = () => {
                                   <Undo2 size={14} />
                                 </button>
                                 <button
-                                  title="重做配置"
+                                  title="重做下一步 (Ctrl+Y / Ctrl+Shift+Z / ⌘⇧Z)"
                                   aria-label="重做配置"
                                   disabled={!floorPlanRedoRef.current.length}
                                   className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"

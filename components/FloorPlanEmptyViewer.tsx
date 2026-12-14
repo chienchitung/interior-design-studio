@@ -969,6 +969,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isInitialHigh ? 2 : 1.25));
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
     const disposeEnvironment = applyPhotorealisticRenderer(renderer, scene, initialPreset.exposure);
     mount.appendChild(renderer.domElement);
 
@@ -1712,13 +1715,28 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const bounds = new THREE.Box3().setFromObject(structure).expandByObject(floor);
     cameraRigRef.current = { camera, controls, bounds };
     let cameraInitialized = false;
+    let lastResizeW = 0;
+    let lastResizeH = 0;
+    const renderNow = () => {
+      if (isContextLost || renderer.getContext().isContextLost()) return;
+      try {
+        if (!walkingRef.current) controls.update();
+        renderer.render(scene, walkingRef.current ? eyes : camera);
+      } catch (err) {
+        console.error('[FloorPlanEmptyViewer] render error:', err);
+      }
+    };
     const resize = () => {
       if (isContextLost) return;
       const rect = mount.getBoundingClientRect();
       if (rect.width < 2 || rect.height < 2) return;
-      const width = Math.max(1, rect.width);
-      const height = Math.max(1, rect.height);
-      renderer.setSize(width, height);
+      const width = Math.max(1, Math.round(rect.width));
+      const height = Math.max(1, Math.round(rect.height));
+      if (width === lastResizeW && height === lastResizeH) return;
+      lastResizeW = width;
+      lastResizeH = height;
+      // Pass updateStyle=false so Three.js never fights CSS 100% sizing or triggers a ResizeObserver loop.
+      renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       eyes.aspect = camera.aspect;
@@ -1727,30 +1745,25 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         cameraInitialized = true;
         applyCameraView(cameraViewRef.current);
       }
-      invalidate.current();
+      // Render immediately in the same frame after resizing the drawing buffer so the canvas never flashes blank.
+      renderNow();
     };
-
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(mount);
-    resize();
 
     let animationFrame = 0;
     const requestRender = () => {
       if (animationFrame || isContextLost) return;
       animationFrame = requestAnimationFrame(() => {
         animationFrame = 0;
-        if (isContextLost || renderer.getContext().isContextLost()) return;
-        try {
-          if (!walkingRef.current) controls.update();
-          renderer.render(scene, walkingRef.current ? eyes : camera);
-        } catch (err) {
-          console.error('[FloorPlanEmptyViewer] render error:', err);
-        }
+        renderNow();
       });
     };
     controls.addEventListener('change', requestRender);
     invalidate.current = requestRender;
     walkRig.current = {camera:eyes, renderer, scene, render:requestRender};
+
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(mount);
+    resize();
     requestRender();
 
     return () => {

@@ -377,14 +377,17 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
           {rooms.length > 0 ? (
             <label className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs font-medium text-neutral-400">
               <span className="flex-shrink-0">配置範圍</span>
-              <select
-                value={selectedRoomId ?? ''}
-                onChange={event => onRoomChange(event.target.value || null)}
-                className="min-w-0 flex-1 rounded-lg bg-[#0e0e10]/80 px-2.5 py-1.5 text-xs font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
-              >
-                <option value="">跨房自由擺放（獨立圖層）</option>
-                {rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
-              </select>
+              <span className="relative min-w-0 flex-1">
+                <select
+                  value={selectedRoomId ?? ''}
+                  onChange={event => onRoomChange(event.target.value || null)}
+                  className="w-full appearance-none truncate rounded-lg bg-[#0e0e10]/80 py-1.5 pl-2.5 pr-7 text-xs font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
+                >
+                  <option value="">跨房自由擺放（獨立圖層）</option>
+                  {rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
+                </select>
+                <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400" />
+              </span>
             </label>
           ) : (
             <div className="rounded-xl bg-[#d9b166]/10 px-3 py-2 text-xs leading-relaxed text-[#e8cf99]">
@@ -431,7 +434,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
 
               {isTransformOpen && editingItem && (
                 <div className="border-t border-white/[0.06] px-3 py-3">
-                  <div className="mb-3 flex gap-2">
+                  <div className="relative mb-3">
                     <select
                       aria-label="選擇家具" value={editingKey ?? ''}
                       onChange={event => {
@@ -439,13 +442,14 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                         setEditingKey(key);
                         onFurnitureSelect?.(key);
                       }}
-                      className="min-w-0 flex-1 rounded-lg bg-[#0e0e10]/80 px-2.5 py-2 text-xs text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
+                      className="w-full appearance-none truncate rounded-lg bg-[#0e0e10]/80 py-2 pl-2.5 pr-7 text-xs text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
                     >
                       {selected.map(key => {
                         const item = FLOOR_PLAN_FURNISHING_ITEMS.find(candidate => candidate.key === kindOf(key));
                         return <option key={key} value={key}>{item?.name ?? key}{key.includes('#')?' '+key.split('#')[1]:''}</option>;
                       })}
                     </select>
+                    <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400" />
                   </div>
                   {editingKey && measurements[editingKey] && <FurnitureSizeEditor key={(selectedRoomId??'whole')+editingKey}
                     id={editingKey} base={measurements[editingKey]!} transform={editingTransform}
