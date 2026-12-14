@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, RefreshCw, CheckCircle2, Loader2, LayoutDashboard, AlertCircle, ImageIcon, Paperclip, FileText, X, Maximize2, Minimize2, Sparkles, ChevronDown, Archive } from 'lucide-react';
+import { Send, Trash2, CheckCircle2, Loader2, LayoutDashboard, AlertCircle, ImageIcon, Paperclip, FileText, X, Maximize2, Minimize2, Sparkles, ChevronDown, Archive } from 'lucide-react';
 import { BrandLogo } from './BrandMark';
 import {
   chatWithDesigner,
@@ -11,6 +11,11 @@ import {
   GeminiRetryEvent,
   RoomInfo,
 } from '../services/geminiService';
+import {
+  deleteChatMessageAt,
+  INITIAL_ADVISOR_MESSAGE,
+  sanitizeChatMessages,
+} from '../services/aiChatHelpers';
 import { ProjectBrief } from '../types';
 
 interface Props {
@@ -63,10 +68,7 @@ const stripRenderTag = (text: string) =>
     .replace(/\n?\[渲染指令:[\s\S]+?\][\s]*$/, '')
     .trim();
 
-const INITIAL_MESSAGE: ChatMessage = {
-  role: 'assistant',
-  content: '你好，我是你的 AI 室內設計師。可以直接告訴我你的設計想法，也可以上傳平面圖、報價單或補充資料，我會陪你一起梳理生活需求、預算與風格方向。',
-};
+const INITIAL_MESSAGE = INITIAL_ADVISOR_MESSAGE;
 
 const QUICK_START_PROMPTS = [
   '幫我整理目前還缺哪些需求',
@@ -370,11 +372,15 @@ const ChatBubble = ({
   content,
   surface,
   showCursor = false,
+  onDelete,
+  deleteDisabled = false,
 }: {
   message: ChatMessage;
   content: string;
   surface: ChatSurface;
   showCursor?: boolean;
+  onDelete?: () => void;
+  deleteDisabled?: boolean;
 }) => {
   const isUser = message.role === 'user';
   const attachmentMarker = '\n\n已附加參考資料：';
@@ -386,12 +392,26 @@ const ChatBubble = ({
       ? 'max-w-[min(720px,82%)]'
       : 'max-w-[min(820px,88%)]'
     : isUser
-      ? 'max-w-[82%]'
-      : 'max-w-[84%]';
+      ? 'max-w-[80%]'
+      : 'max-w-[82%]';
+
+  const deleteBtn = onDelete ? (
+    <button
+      type="button"
+      onClick={onDelete}
+      disabled={deleteDisabled}
+      title="刪除此訊息"
+      aria-label="刪除此訊息"
+      className={`${surface === 'expanded' ? 'h-7 w-7 rounded-lg' : 'h-6 w-6 rounded-md'} mt-1 flex flex-shrink-0 items-center justify-center text-neutral-500 opacity-60 transition-all hover:bg-red-950/50 hover:text-red-300 focus:opacity-100 disabled:pointer-events-none disabled:opacity-20 sm:opacity-0 sm:group-hover:opacity-100`}
+    >
+      <Trash2 size={surface === 'expanded' ? 14 : 12} />
+    </button>
+  ) : null;
 
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'} ${surface === 'expanded' ? 'gap-3' : 'gap-1.5'} w-full`}>
+    <div className={`group flex items-start ${isUser ? 'justify-end' : 'justify-start'} ${surface === 'expanded' ? 'gap-2.5' : 'gap-1.5'} w-full`}>
       {!isUser && <DesignerAvatar />}
+      {isUser && deleteBtn}
       <div className={`${bubbleWidth} ${surface === 'expanded' ? 'px-5 py-4 rounded-2xl text-[15px] sm:text-base' : 'px-3 py-2 rounded-xl text-xs'} break-words ${
         isUser
           ? 'bg-neutral-700 text-white rounded-br-sm'
@@ -412,6 +432,7 @@ const ChatBubble = ({
           <span className="inline-block w-0.5 h-[1em] bg-neutral-400 ml-0.5 align-middle animate-pulse" />
         )}
       </div>
+      {!isUser && deleteBtn}
     </div>
   );
 };
@@ -426,14 +447,9 @@ const AIDesignerSidebar: React.FC<Props> = ({
   isGenerating,
 }) => {
   const initialSessionRef = useRef<PersistedAISession>(loadAISession());
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const saved = initialSessionRef.current.messages;
-    if (!saved?.length) return [INITIAL_MESSAGE];
-    // Clean up any consecutive duplicate assistant recognition banners persisted from earlier sessions
-    return saved.filter((msg, idx, arr) =>
-      idx === 0 || !(msg.role === 'assistant' && arr[idx - 1].role === 'assistant' && msg.content === arr[idx - 1].content)
-    );
-  });
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    sanitizeChatMessages(initialSessionRef.current.messages)
+  );
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -718,21 +734,9 @@ const AIDesignerSidebar: React.FC<Props> = ({
         const rooms = await analyzeFloorPlanRooms(files);
         if (identity !== prevFloorPlanName.current) return;
         setRoomList(rooms);
-
-        const roomNames = rooms.map(r => r.zhName).join('、');
-        const recognitionContent = roomNames
-          ? `我已識別到：${roomNames}。請選擇想先渲染的空間，接著我會幫你整理視角、採光與風格需求。`
-          : '我已讀取平面圖，但沒有穩定識別到房間名稱。你可以直接輸入想渲染的空間，例如客廳、主臥或廚房。';
-        setMessages(prev => {
-          const last = prev[prev.length - 1];
-          const isTrailingRecognition =
-            last?.role === 'assistant' &&
-            (last.content.startsWith('我已識別到：') || last.content.startsWith('我已讀取平面圖，但沒有穩定識別到房間名稱'));
-          if (isTrailingRecognition) {
-            return [...prev.slice(0, -1), { role: 'assistant', content: recognitionContent }];
-          }
-          return [...prev, { role: 'assistant', content: recognitionContent }];
-        });
+        if (rooms.length === 0) {
+          setError('已讀取平面圖，但未穩定辨識出房間名稱，你可以直接在下方輸入想討論的空間。');
+        }
       } catch (e: any) {
         const message = String(e?.message || '');
         if (identity !== prevFloorPlanName.current) return;
@@ -746,22 +750,10 @@ const AIDesignerSidebar: React.FC<Props> = ({
       }
   };
 
-  // When real scenes change (and floor plan already present), notify AI
+  // Track real scenes count without cluttering the chat thread with system banners
   useEffect(() => {
-    if (!isActive || realScenes.length === 0 || !floorPlan) return;
-    if (prevRealScenesCount.current === realScenes.length) return;
     prevRealScenesCount.current = realScenes.length;
-    if (messages.length === 0) return;
-
-    setMessages(prev => [
-      ...prev,
-      {
-        role: 'assistant',
-        content: `已加入 ${realScenes.length} 張實景照片作為參考。下一步請選擇空間或描述你的設計偏好。`,
-      },
-    ]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, realScenes.length]);
+  }, [realScenes.length]);
 
   // Handle room selection from quick buttons
   const handleSelectRoom = useCallback(async (room: RoomInfo) => {
@@ -874,9 +866,34 @@ const AIDesignerSidebar: React.FC<Props> = ({
     }
   }, [messages, isLoading, referenceFiles, aiContext, roomList, conversationSummary, compressHistory, animateAssistantMessage, isChatExpanded, handleGeminiRetry]);
 
+  const canClearConversation =
+    messages.length > 1 || Boolean(conversationSummary) || Boolean(compactionBanner) || Boolean(renderPrompt);
+
+  const handleDeleteMessage = useCallback((index: number) => {
+    if (isLoading || chatInFlightRef.current) return;
+    if (animatedAssistantIndex !== null) {
+      if (animatedAssistantIndex === index) {
+        if (assistantTypingIntervalRef.current) {
+          window.clearInterval(assistantTypingIntervalRef.current);
+          assistantTypingIntervalRef.current = null;
+        }
+        setAnimatedAssistantIndex(null);
+        setAnimatedAssistantText('');
+      } else if (index < animatedAssistantIndex) {
+        setAnimatedAssistantIndex(animatedAssistantIndex - 1);
+      }
+    }
+    setMessages(prev => deleteChatMessageAt(prev, index));
+  }, [isLoading, animatedAssistantIndex]);
+
   const clearAll = () => {
+    if (assistantTypingIntervalRef.current) {
+      window.clearInterval(assistantTypingIntervalRef.current);
+      assistantTypingIntervalRef.current = null;
+    }
     setMessages([INITIAL_MESSAGE]);
-    setRoomList([]);
+    setTypingPhase('done');
+    setTypedText(INITIAL_MESSAGE.content);
     setSelectedRoom(null);
     setRenderPrompt('');
     setProjectBrief(null);
@@ -885,11 +902,10 @@ const AIDesignerSidebar: React.FC<Props> = ({
     setAnimatedAssistantIndex(null);
     setAnimatedAssistantText('');
     setConversationSummary('');
+    setCompactionBanner(null);
     setError(null);
     setRetryNotice(null);
     setShowRenderPromptDetails(false);
-    prevFloorPlanName.current = '';
-    prevRealScenesCount.current = 0;
     isSummarizingRef.current = false;
   };
 
@@ -897,7 +913,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
     surface: ChatSurface,
     anchorRef: React.RefObject<HTMLDivElement | null>
   ) => (
-    <div className={`${surface === 'expanded' ? 'gap-4 py-6 sm:py-8 px-1 sm:px-2' : 'gap-2.5 py-3 pr-3 pl-0.5'} flex flex-col min-h-full`}>
+    <div className={`${surface === 'expanded' ? 'gap-4 py-6 sm:py-8 px-1 sm:px-2' : 'gap-2.5 py-3 pr-2 pl-0.5'} flex flex-col min-h-full`}>
       {messages.length === 0 && !isLoading && !analyzingRooms && (
         <div className="flex flex-col items-center justify-center flex-1 gap-3 py-8">
           <div className={`${surface === 'expanded' ? 'w-14 h-14 rounded-2xl' : 'w-11 h-11 rounded-2xl'} bg-neutral-800 border border-neutral-700 flex items-center justify-center`}>
@@ -953,6 +969,8 @@ const AIDesignerSidebar: React.FC<Props> = ({
             content={content}
             surface={surface}
             showCursor={msg.role === 'assistant' && animatedAssistantIndex === i}
+            onDelete={() => handleDeleteMessage(i)}
+            deleteDisabled={isLoading}
           />
         );
       })}
@@ -1065,13 +1083,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
         </div>
         <div className="flex items-center gap-1">
           <button
-            onClick={clearAll}
-            className={`${surface === 'expanded' ? 'w-8 h-8 rounded-xl' : 'w-6 h-6 rounded-lg'} text-neutral-600 hover:text-neutral-400 hover:bg-neutral-700 flex items-center justify-center transition-all`}
-            title="清除所有對話"
-          >
-            <RefreshCw size={surface === 'expanded' ? 14 : 10} />
-          </button>
-          <button
+            type="button"
             onClick={() => send(input)}
             disabled={(!input.trim() && referenceFiles.length === 0) || isLoading || analyzingRooms || isComposing}
             className={`${surface === 'expanded' ? 'w-9 h-9 rounded-xl' : 'w-6 h-6 rounded-lg'} bg-neutral-600 hover:bg-neutral-500 disabled:bg-neutral-700 disabled:text-neutral-600 text-white flex items-center justify-center transition-all`}
@@ -1083,6 +1095,34 @@ const AIDesignerSidebar: React.FC<Props> = ({
       </div>
     </div>
   );
+
+  const renderQuickPrompts = (surface: ChatSurface) => {
+    if (renderPrompt || isLoading || analyzingRooms) return null;
+
+    return (
+      <div className={surface === 'expanded' ? 'space-y-1.5' : 'space-y-1.5'}>
+        <p className="text-[11px] font-medium text-neutral-400">
+          不知道怎麼開始？點選引導問題
+        </p>
+        <div className={`flex flex-wrap ${surface === 'expanded' ? 'gap-2' : 'gap-1.5'}`}>
+          {QUICK_START_PROMPTS.map(prompt => (
+            <button
+              key={prompt}
+              type="button"
+              onClick={() => void send(prompt)}
+              className={`${
+                surface === 'expanded'
+                  ? 'px-3.5 py-1.5 text-xs'
+                  : 'px-2.5 py-1 text-[11px] leading-snug text-left'
+              } rounded-full border border-neutral-700/90 bg-neutral-900/90 font-medium text-neutral-300 transition-colors hover:border-indigo-500/60 hover:bg-indigo-500/10 hover:text-white`}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   const renderGenerateButton = (surface: ChatSurface) => {
     if (!renderPrompt) return null;
@@ -1218,17 +1258,31 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
       {/* Image status bar — read-only, managed by manual settings */}
       <div className="pb-3 border-b border-neutral-800/60 flex-shrink-0">
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between gap-2 mb-2">
           <span className="text-xs font-bold tracking-[0.12em] text-neutral-500 uppercase">AI 對話</span>
-          <button
-            type="button"
-            onClick={() => setIsChatExpanded(true)}
-            className="h-7 px-2.5 rounded-lg border border-neutral-800 bg-neutral-950 text-xs font-bold text-neutral-300 hover:text-white hover:border-neutral-600 hover:bg-neutral-800 flex items-center gap-1.5 transition-all"
-            title="展開全幅對話"
-          >
-            <Maximize2 size={12} />
-            展開
-          </button>
+          <div className="flex items-center gap-1.5">
+            {canClearConversation && (
+              <button
+                type="button"
+                onClick={clearAll}
+                disabled={isLoading || analyzingRooms}
+                className="h-7 px-2.5 rounded-lg border border-neutral-800 bg-neutral-950 text-xs font-medium text-neutral-400 hover:text-red-300 hover:border-red-900/60 hover:bg-red-950/30 disabled:opacity-40 flex items-center gap-1 transition-all"
+                title="清空所有對話紀錄，只保留顧問開場白"
+              >
+                <Trash2 size={12} />
+                清空對話
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsChatExpanded(true)}
+              className="h-7 px-2.5 rounded-lg border border-neutral-800 bg-neutral-950 text-xs font-bold text-neutral-300 hover:text-white hover:border-neutral-600 hover:bg-neutral-800 flex items-center gap-1.5 transition-all"
+              title="展開全幅對話"
+            >
+              <Maximize2 size={12} />
+              展開
+            </button>
+          </div>
         </div>
         {floorPlan ? (
           <div className="flex items-center gap-2 px-2.5 py-2 bg-neutral-800/60 rounded-lg border border-neutral-700/60">
@@ -1297,29 +1351,6 @@ const AIDesignerSidebar: React.FC<Props> = ({
         </div>
       )}
 
-      {!renderPrompt && !isLoading && !analyzingRooms && (
-        <div className="flex-shrink-0 border-b border-neutral-800/60 py-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-xs font-bold text-neutral-300">不知道怎麼開始？選一個問題</p>
-            <span className="text-xs text-neutral-600">
-              {projectBrief?.summary ? '需求已整理' : floorPlan || realScenes.length > 0 ? '已有空間資料' : '尚未加入空間資料'}
-            </span>
-          </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-            {QUICK_START_PROMPTS.map(prompt => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => void send(prompt)}
-                className="flex-shrink-0 rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-indigo-500/60 hover:bg-indigo-500/10 hover:text-white"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Chat messages — scrollable region with proper padding so scrollbar never overlaps content */}
       <div className="flex-1 overflow-y-auto min-h-0 scrollbar-thin scrollbar-thumb-neutral-700 scrollbar-track-transparent">
         {renderChatThread('sidebar', bottomRef)}
@@ -1327,8 +1358,9 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
       {renderDesignDirectionCard()}
 
-      {/* Input bar */}
+      {/* Guided quick prompts + Input bar */}
       <div className="pt-2 space-y-2 flex-shrink-0 border-t border-neutral-800/60">
+        {renderQuickPrompts('sidebar')}
         {renderChatComposer('sidebar', inputRef, referenceFileInputRef)}
         {renderGenerateButton('sidebar')}
       </div>
@@ -1338,15 +1370,29 @@ const AIDesignerSidebar: React.FC<Props> = ({
           <div className="flex-shrink-0 border-b border-neutral-800 bg-neutral-900">
             <div className="mx-auto flex min-h-[88px] w-full max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
               <BrandLockup surface="expanded" />
-              <button
-                type="button"
-                onClick={() => setIsChatExpanded(false)}
-                className="flex h-11 flex-shrink-0 items-center gap-2 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 text-sm font-bold text-neutral-300 transition-all hover:border-neutral-600 hover:bg-neutral-800 hover:text-white"
-                title="收合對話"
-              >
-                <Minimize2 size={14} />
-                收合
-              </button>
+              <div className="flex items-center gap-2">
+                {canClearConversation && (
+                  <button
+                    type="button"
+                    onClick={clearAll}
+                    disabled={isLoading || analyzingRooms}
+                    className="flex h-11 flex-shrink-0 items-center gap-2 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 text-sm font-medium text-neutral-400 transition-all hover:border-red-900/60 hover:bg-red-950/30 hover:text-red-300 disabled:opacity-40"
+                    title="清空所有對話紀錄，只保留顧問開場白"
+                  >
+                    <Trash2 size={14} />
+                    清空對話
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsChatExpanded(false)}
+                  className="flex h-11 flex-shrink-0 items-center gap-2 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 text-sm font-bold text-neutral-300 transition-all hover:border-neutral-600 hover:bg-neutral-800 hover:text-white"
+                  title="收合對話"
+                >
+                  <Minimize2 size={14} />
+                  收合
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1358,6 +1404,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
           <div className="flex-shrink-0 border-t border-neutral-800 bg-neutral-950">
             <div className="mx-auto w-full max-w-4xl px-5 py-4 sm:px-8 space-y-3">
+              {renderQuickPrompts('expanded')}
               {renderChatComposer('expanded', expandedInputRef, expandedReferenceFileInputRef)}
               {renderGenerateButton('expanded')}
             </div>
