@@ -22,6 +22,7 @@ import {
   createWoodFurnitureMaterial,
   DEFAULT_SCENE_PREFS,
   detectDefaultRenderQuality,
+  disposeMaterialSafely,
   FLOOR_FINISH_PRESETS,
   LIGHTING_PRESETS,
   resolveRoomFloorFinish,
@@ -720,6 +721,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const activePrefs = scenePrefs ?? localScenePrefs;
   const { lightingPreset, floorFinish, roomFloorFinishes, wallFinish, cabinetFinish } = activePrefs;
   const renderQuality: RenderQualityPreset = activePrefs.renderQuality ?? detectDefaultRenderQuality();
+  const renderQualityRef = useRef<RenderQualityPreset>(renderQuality);
+  renderQualityRef.current = renderQuality;
+  const [contextLost, setContextLost] = useState(false);
+  const [recoveryNonce, setRecoveryNonce] = useState(0);
   const [floorEditScope, setFloorEditScope] = useState<'whole' | 'room'>('whole');
   const updateScenePrefs = useCallback((updater: (prev: SceneMaterialPrefs) => SceneMaterialPrefs) => {
     const base = scenePrefs ?? localScenePrefs;
@@ -938,12 +943,33 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     sceneRef.current = scene;
     scene.background = new THREE.Color(initialPreset.backgroundOrbit);
 
+    const isInitialHigh = renderQualityRef.current === 'high';
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
     const eyes = new THREE.PerspectiveCamera(68,1,0.025,200);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isInitialHigh ? 2 : 1.25));
     const disposeEnvironment = applyPhotorealisticRenderer(renderer, scene, initialPreset.exposure);
     mount.appendChild(renderer.domElement);
+
+    let isContextLost = false;
+    setContextLost(false);
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      setContextLost(true);
+    };
+    const handleContextRestored = () => {
+      isContextLost = false;
+      setContextLost(false);
+      invalidate.current();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -953,6 +979,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerStart: { x: number; y: number } | null = null;
+    let lastHoverCheckAt = 0;
     let snapGuideGroup: THREE.Group | null = null;
     const clearSnapGuides = () => {
       if (!snapGuideGroup) return;
@@ -973,14 +1000,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const y = 0.62;
       for (const seg of clearances) {
         const color = seg.status === 'snapped' ? 0x38bdf8 : seg.status === 'tight' ? 0xf59e0b : 0x34d399;
-        const pts = [
-          new THREE.Vector3(seg.from.x / 100, y, seg.from.y / 100),
-          new THREE.Vector3(seg.to.x / 100, y, seg.to.y / 100),
-        ];
+        const pStart = new THREE.Vector3(seg.from.x / 100, y, seg.from.y / 100);
+        const pEnd = new THREE.Vector3(seg.to.x / 100, y, seg.to.y / 100);
+        const pts = [pStart, pEnd];
         // Add tiny end-ticks perpendicular to the dimension line
         const isHoriz = seg.direction === 'left' || seg.direction === 'right';
         const tick = 0.07;
-        for (const p of pts) {
+        for (const p of [pStart, pEnd]) {
           if (isHoriz) {
             pts.push(new THREE.Vector3(p.x, y, p.z - tick), new THREE.Vector3(p.x, y, p.z + tick));
           } else {
@@ -1038,11 +1064,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const setPointer = (event: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return false;
       pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
+      return true;
     };
     const findFurnitureGroup = (event: PointerEvent) => {
-      setPointer(event);
+      if (!setPointer(event)) return null;
       const candidates = [
         ...furnitureGroupsRef.current,
         ...customGlbsRef.current.map((a) => a.group),
@@ -1087,41 +1115,58 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         snappedDeltaXcm: 0,
         snappedDeltaZcm: 0,
       };
+      // Stop OrbitControls from receiving this pointerdown so camera rotation never fights furniture drag
+      event.stopImmediatePropagation();
+      event.preventDefault();
       controls.enabled = false;
       renderer.domElement.style.cursor = 'grabbing';
-      renderer.domElement.setPointerCapture(event.pointerId);
+      try {
+        renderer.domElement.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported on synthetic/touch events
+      }
       return true;
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (walkingRef.current || event.button !== 0) return;
+      if (walkingRef.current || event.button !== 0 || isContextLost) return;
       pointerStart = { x: event.clientX, y: event.clientY };
       const group = findFurnitureGroup(event);
       if (group?.userData.customGlbId) {
         const customGlbId = group.userData.customGlbId as string;
-        setSelectedCustomGlbId(customGlbId);
-        if (cameraViewRef.current === 'front') return;
-        startDrag(event, group, { customGlbId });
-        return;
-      }
-      if (!group?.userData.furnishingKey) return;
-      setSelectedCustomGlbId(null);
-      const key = group.userData.furnishingKey as EmptyRoomFurnishingKey;
-      const roomId = (group.userData.roomId as string | null) ?? null;
-      const canDragNow = isDraggableInCurrentView(group);
-      onSelectFurnishingRef.current?.(key, roomId);
-      if (!canDragNow) return;
-      startDrag(event, group, { key, roomId });
-    };
-    const onPointerMove = (event: PointerEvent) => {
-      if (walkingRef.current) return;
-      if (!dragState) {
-        if (event.buttons === 0 && cameraViewRef.current !== 'front') {
-          const hovered = findFurnitureGroup(event);
-          renderer.domElement.style.cursor = isDraggableInCurrentView(hovered) ? 'grab' : '';
+        if (cameraViewRef.current !== 'front') {
+          startDrag(event, group, { customGlbId });
         }
         return;
       }
-      setPointer(event);
+      if (!group?.userData.furnishingKey) return;
+      const key = group.userData.furnishingKey as EmptyRoomFurnishingKey;
+      const roomId = (group.userData.roomId as string | null) ?? null;
+      if (!isDraggableInCurrentView(group)) return;
+      // Do NOT open/resize the right sidebar mid-drag; selection commits cleanly on pointerup
+      startDrag(event, group, { key, roomId });
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (walkingRef.current || isContextLost) return;
+      if (!dragState) {
+        if (event.buttons === 0 && cameraViewRef.current !== 'front') {
+          const now = performance.now();
+          if (now - lastHoverCheckAt >= 75) {
+            lastHoverCheckAt = now;
+            const hovered = findFurnitureGroup(event);
+            renderer.domElement.style.cursor = isDraggableInCurrentView(hovered) ? 'grab' : '';
+          }
+        }
+        return;
+      }
+      if (!dragState.group.parent) {
+        dragState = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = '';
+        clearSnapGuides();
+        setLiveClearances(null);
+        return;
+      }
+      if (!setPointer(event)) return;
       const currentPoint = new THREE.Vector3();
       if (!raycaster.ray.intersectPlane(floorPlane, currentPoint)) return;
       const rawXcm = (dragState.startPosition.x + currentPoint.x - dragState.startPoint.x) * 100;
@@ -1136,7 +1181,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       dragState.snappedDeltaXcm = snapRes.xCm - dragState.startPosition.x * 100;
       dragState.snappedDeltaZcm = snapRes.zCm - dragState.startPosition.z * 100;
       dragState.group.position.set(snapRes.xCm / 100, dragState.startPosition.y, snapRes.zCm / 100);
-      selectionHelperRef.current?.setFromObject(dragState.group);
+      if (selectionHelperRef.current && dragState.group.parent) {
+        selectionHelperRef.current.setFromObject(dragState.group);
+      }
       renderSnapGuides(snapRes.clearances);
       setLiveClearances({
         snappedX: snapRes.snappedX,
@@ -1148,44 +1195,58 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const onPointerUp = (event: PointerEvent) => {
       if (walkingRef.current) return;
       if (dragState) {
+        const activeDrag = dragState;
+        dragState = null;
         clearSnapGuides();
         setLiveClearances(null);
-        const deltaXcm = dragState.snappedDeltaXcm;
-        const deltaZcm = dragState.snappedDeltaZcm;
-        if (dragState.customGlbId) {
-          const glbId = dragState.customGlbId;
-          if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) {
-            const nextX = Math.round(dragState.group.position.x * 100);
-            const nextZ = Math.round(dragState.group.position.z * 100);
+        controls.enabled = true;
+        renderer.domElement.style.cursor = '';
+        try {
+          if (renderer.domElement.hasPointerCapture(event.pointerId)) {
+            renderer.domElement.releasePointerCapture(event.pointerId);
+          }
+        } catch {
+          // Ignore release errors
+        }
+        const deltaXcm = activeDrag.snappedDeltaXcm;
+        const deltaZcm = activeDrag.snappedDeltaZcm;
+        const moved = event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1;
+        if (activeDrag.customGlbId) {
+          const glbId = activeDrag.customGlbId;
+          setSelectedCustomGlbId(glbId);
+          if (moved) {
+            const nextX = Math.round(activeDrag.group.position.x * 100);
+            const nextZ = Math.round(activeDrag.group.position.z * 100);
             updateCustomGlb(glbId, (asset) => ({ ...asset, xCm: nextX, zCm: nextZ }));
           } else {
-            dragState.group.position.copy(dragState.startPosition);
+            activeDrag.group.position.copy(activeDrag.startPosition);
           }
-        } else if (dragState.key) {
-          const dragScope = dragState.roomId ?? 'whole';
+        } else if (activeDrag.key) {
+          setSelectedCustomGlbId(null);
+          const dragScope = activeDrag.roomId ?? 'whole';
           const previous =
-            roomFurnitureRef.current[dragScope]?.transforms[dragState.key] ??
-            furnitureTransformsRef.current[dragState.key] ??
+            roomFurnitureRef.current[dragScope]?.transforms[activeDrag.key] ??
+            furnitureTransformsRef.current[activeDrag.key] ??
             { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
-          if (event.type !== 'pointercancel' && Math.hypot(deltaXcm, deltaZcm) > 1) {
+          if (moved) {
             onFurnitureTransformChangeRef.current?.(
-              dragState.key,
+              activeDrag.key,
               {
                 ...previous,
                 offsetXcm: Math.round(previous.offsetXcm + deltaXcm),
                 offsetZcm: Math.round(previous.offsetZcm + deltaZcm),
               },
-              dragState.roomId ?? null,
+              activeDrag.roomId ?? null,
             );
+          } else {
+            activeDrag.group.position.copy(activeDrag.startPosition);
           }
-          dragState.group.position.copy(dragState.startPosition);
+          onSelectFurnishingRef.current?.(activeDrag.key, activeDrag.roomId ?? null);
         }
-        selectionHelperRef.current?.setFromObject(dragState.group);
+        if (selectionHelperRef.current && activeDrag.group.parent) {
+          selectionHelperRef.current.setFromObject(activeDrag.group);
+        }
         invalidate.current();
-        dragState = null;
-        controls.enabled = true;
-        renderer.domElement.style.cursor = '';
-        if (renderer.domElement.hasPointerCapture(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
         return;
       }
       if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) return;
@@ -1205,7 +1266,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       setWallId(wall?.id ?? null);
       setMeasurement('');
     };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    // Register pointerdown in CAPTURE phase so furniture drag preempts OrbitControls cleanly
+    renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerUp);
@@ -1218,7 +1280,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     keyLight.position.set(...shadowCfg.position);
     keyLight.target.position.set(shadowCfg.centerX, 0, shadowCfg.centerZ);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    const initialShadowSize = isInitialHigh ? 2048 : 1024;
+    keyLight.shadow.mapSize.set(initialShadowSize, initialShadowSize);
     keyLight.shadow.camera.left = -shadowCfg.halfExtent;
     keyLight.shadow.camera.right = shadowCfg.halfExtent;
     keyLight.shadow.camera.top = shadowCfg.halfExtent;
@@ -1458,15 +1521,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
     const bounds = new THREE.Box3().setFromObject(structure).expandByObject(floor);
     cameraRigRef.current = { camera, controls, bounds };
+    let cameraInitialized = false;
     const resize = () => {
+      if (isContextLost) return;
       const rect = mount.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
       const width = Math.max(1, rect.width);
       const height = Math.max(1, rect.height);
       renderer.setSize(width, height);
       camera.aspect = width / height;
+      camera.updateProjectionMatrix();
       eyes.aspect = camera.aspect;
       eyes.updateProjectionMatrix();
-      applyCameraView(cameraViewRef.current);
+      if (!cameraInitialized) {
+        cameraInitialized = true;
+        applyCameraView(cameraViewRef.current);
+      }
       invalidate.current();
     };
 
@@ -1476,11 +1546,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
     let animationFrame = 0;
     const requestRender = () => {
-      if (animationFrame) return;
+      if (animationFrame || isContextLost) return;
       animationFrame = requestAnimationFrame(() => {
         animationFrame = 0;
-        if (!walkingRef.current) controls.update();
-        renderer.render(scene, walkingRef.current ? eyes : camera);
+        if (isContextLost || renderer.getContext().isContextLost()) return;
+        try {
+          if (!walkingRef.current) controls.update();
+          renderer.render(scene, walkingRef.current ? eyes : camera);
+        } catch (err) {
+          console.error('[FloorPlanEmptyViewer] render error:', err);
+        }
       });
     };
     controls.addEventListener('change', requestRender);
@@ -1503,7 +1578,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
       controls.dispose();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored, false);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown, true);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerUp);
@@ -1511,20 +1588,27 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (sceneRef.current === scene) sceneRef.current = null;
       keyLight.shadow.dispose();
       disposeEnvironment();
-      const currentFloorMat = floor.material as THREE.MeshStandardMaterial;
-      currentFloorMat.map?.dispose();
-      renderer.dispose();
       scene.traverse(object => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material) ? object.material : [object.material];
-          materials.forEach(material => material.dispose());
+          materials.forEach(material => disposeMaterialSafely(material));
         }
       });
-      mount.removeChild(renderer.domElement);
+      renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context was already lost
+      }
+      if (renderer.domElement.parentNode === mount) {
+        mount.removeChild(renderer.domElement);
+      }
     };
-  }, [applyCameraView, layout, heightCm, model]);
+  }, [applyCameraView, layout, heightCm, model, recoveryNonce]);
 
+  // Effect 1: Build 3D furniture geometry (isolated from targetRoomId/selection so selecting or
+  // dragging across rooms NEVER destroys & rebuilds furniture groups mid-drag).
   React.useLayoutEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -1534,15 +1618,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       root.traverse(object => {
         if (!(object instanceof THREE.Mesh)) return;
         object.geometry.dispose();
-        const isSharedDecal = Boolean(object.userData?.isContactShadow);
         const materials = Array.isArray(object.material) ? object.material : [object.material];
-        materials.forEach(material => {
-          if (!isSharedDecal && 'map' in material && material.map instanceof THREE.Texture) {
-            // Preserve shared procedural textures; dispose only unique textures from catalog GLBs
-            if (root.userData?.isCatalogGlb) material.map.dispose();
-          }
-          material.dispose();
-        });
+        materials.forEach(material => disposeMaterialSafely(material));
       });
     };
 
@@ -1580,31 +1657,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
     });
 
-    const measured:FurnitureSizes={};
-    const tooTall:string[]=[];
-    const placements = furnitureGroupsRef.current.flatMap(group => {
-      if (group.userData.roomId!==targetRoomId) return [];
-      const key = group.userData.kind;
-      const id=group.userData.furnishingKey as EmptyRoomFurnishingKey;
-      const label=(FLOOR_PLAN_FURNISHING_ITEMS.find(item=>item.key===key)?.name??key)
-        +(id.includes('#')?' '+id.split('#')[1]:'');
-      const box=new THREE.Box3().setFromObject(group);
-      measured[id]={...group.userData.base,footprint:{
-        minX:box.min.x*100,maxX:box.max.x*100,minY:box.min.z*100,maxY:box.max.z*100
-      }};
-      if(box.max.y*100>heightCm+.01) tooTall.push(label+'超過牆高');
-      if (['area_rug','curtains','table_lamp','wall_art','mirror','vase','diffuser'].includes(key)) return [];
-      group.updateMatrixWorld(true);
-      // Keep separate parts so the empty space between two bedside stands stays usable.
-      const parts = group.children.flatMap(child => {
-        if (!(child instanceof THREE.Mesh) || child.userData?.isContactShadow) return [];
-        const { min, max } = new THREE.Box3().setFromObject(child);
-        return [{ minX: min.x*100, maxX: max.x*100, minY: min.z*100, maxY: max.z*100 }];
-      });
-      return [{ label, parts, minH:box.min.y*100, maxH:box.max.y*100, fitted:isKitchen(key) }];
-    });
-
-    // Attach baked ground contact shadows AFTER BOM & placement checks so they never affect measurements
+    // Attach baked ground contact shadows (excluded from Box3 measurements & placement checks)
     for (const group of furnitureGroupsRef.current) {
       const kind = group.userData.kind as string;
       if (noShadowKinds.has(kind)) continue;
@@ -1649,15 +1702,55 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     );
 
     setModelSizes(nextSizes);
-    onMeasurements?.(measured);
-    onPlacementWarnings([...tooTall,...checkPlacements(layout, targetRoomId, placements)]);
+    invalidate.current();
 
     return () => {
       cancelled = true;
       furnitureGroupsRef.current.forEach(disposeGroup);
       furnitureGroupsRef.current = [];
     };
-  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, onMeasurements, onPlacementWarnings]);
+  }, [roomFurniture, layout, style, heightCm, cabinetFinish, renderQuality, recoveryNonce]);
+
+  // Effect 2: Measure active-room furniture footprints & placement warnings without rebuilding meshes.
+  React.useLayoutEffect(() => {
+    const measured: FurnitureSizes = {};
+    const tooTall: string[] = [];
+    const placements = furnitureGroupsRef.current.flatMap(group => {
+      if (group.userData.roomId !== targetRoomId) return [];
+      const key = group.userData.kind;
+      const id = group.userData.furnishingKey as EmptyRoomFurnishingKey;
+      const label = (FLOOR_PLAN_FURNISHING_ITEMS.find(item => item.key === key)?.name ?? key)
+        + (id.includes('#') ? ' ' + id.split('#')[1] : '');
+      const box = new THREE.Box3();
+      group.updateMatrixWorld(true);
+      group.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.visible && !child.userData?.isContactShadow) {
+          box.expandByObject(child);
+        }
+      });
+      if (box.isEmpty()) return [];
+      measured[id] = {
+        ...group.userData.base,
+        footprint: {
+          minX: box.min.x * 100,
+          maxX: box.max.x * 100,
+          minY: box.min.z * 100,
+          maxY: box.max.z * 100,
+        },
+      };
+      if (box.max.y * 100 > heightCm + 0.01) tooTall.push(label + '超過牆高');
+      if (['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser'].includes(key)) return [];
+      // Keep separate parts so the empty space between two bedside stands stays usable.
+      const parts = group.children.flatMap(child => {
+        if (!(child instanceof THREE.Mesh) || child.userData?.isContactShadow) return [];
+        const { min, max } = new THREE.Box3().setFromObject(child);
+        return [{ minX: min.x * 100, maxX: max.x * 100, minY: min.z * 100, maxY: max.z * 100 }];
+      });
+      return [{ label, parts, minH: box.min.y * 100, maxH: box.max.y * 100, fitted: isKitchen(key) }];
+    });
+    onMeasurements?.(measured);
+    onPlacementWarnings([...tooTall, ...checkPlacements(layout, targetRoomId, placements)]);
+  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, recoveryNonce, onMeasurements, onPlacementWarnings]);
 
   // A drag changes only the visible mesh. Release commits one undoable edit.
   React.useLayoutEffect(()=>{
@@ -1781,8 +1874,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const oldMat = rig.floor.material as THREE.MeshStandardMaterial;
     const nextMat = createFloorMaterial(floorFinish, rig.isShapeFloor, rig.widthM, rig.depthM);
     rig.floor.material = nextMat;
-    oldMat.map?.dispose();
-    oldMat.dispose();
+    disposeMaterialSafely(oldMat);
     invalidate.current();
   }, [floorFinish]);
 
@@ -1796,9 +1888,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       existing.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
-          const m = obj.material as THREE.MeshStandardMaterial;
-          m.map?.dispose();
-          m.dispose();
+          disposeMaterialSafely(obj.material as THREE.Material);
         }
       });
     }
@@ -1827,20 +1917,18 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
-          const m = obj.material as THREE.MeshStandardMaterial;
-          m.map?.dispose();
-          m.dispose();
+          disposeMaterialSafely(obj.material as THREE.Material);
         }
       });
     };
-  }, [layout, floorFinish, roomFloorFinishes]);
+  }, [layout, floorFinish, roomFloorFinishes, recoveryNonce]);
 
   useEffect(() => {
     const rig = sceneRigRef.current;
     if (!rig) return;
     rig.wallMat.color.setHex(WALL_FINISH_PRESETS[wallFinish].colorHex);
     invalidate.current();
-  }, [wallFinish]);
+  }, [wallFinish, recoveryNonce]);
 
   useEffect(() => {
     const rig = sceneRigRef.current;
@@ -1850,9 +1938,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     rig.renderer.setPixelRatio(Math.min(dpr, isHigh ? 2 : 1.25));
     const shadowSize = isHigh ? 2048 : 1024;
     if (rig.keyLight.shadow.mapSize.x !== shadowSize) {
+      rig.keyLight.shadow.dispose();
       rig.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-      rig.keyLight.shadow.map?.dispose();
-      rig.keyLight.shadow.map = null;
+      rig.keyLight.shadow.needsUpdate = true;
     }
     for (const asset of customGlbsRef.current) {
       asset.group.traverse((obj) => {
@@ -1860,7 +1948,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
     }
     invalidate.current();
-  }, [renderQuality]);
+  }, [renderQuality, recoveryNonce]);
 
   // 3D keyboard editing shortcuts for selected furniture or custom GLB (Arrows 5cm / Shift 1cm, R +90°, Delete remove)
   useEffect(() => {
@@ -2050,6 +2138,24 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       }}
     >
       <div ref={mountRef} className="h-full w-full" />
+      {contextLost && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-neutral-950/90 p-4 text-center backdrop-blur-sm">
+          <p className="text-sm font-bold text-white">3D 繪圖環境暫時中斷（WebGL Context Lost）</p>
+          <p className="max-w-xs text-xs text-neutral-300">
+            可能是瀏覽器分頁休眠或顯示卡記憶體重整，點擊下方按鈕即可無損恢復目前配置。
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setContextLost(false);
+              setRecoveryNonce((n) => n + 1);
+            }}
+            className="rounded-xl bg-white px-4 py-2 text-xs font-bold text-black hover:bg-neutral-200"
+          >
+            立即恢復 3D 畫面
+          </button>
+        </div>
+      )}
       <input
         ref={glbInputRef}
         type="file"

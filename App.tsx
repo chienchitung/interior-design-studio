@@ -37,26 +37,35 @@ const FloorPlanEmptyViewer = lazy(() =>
 
 class ThreeViewerErrorBoundary extends React.Component<
   { children: React.ReactNode },
-  { hasError: boolean }
+  { hasError: boolean; message: string }
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, message: '' };
   }
-  static getDerivedStateFromError() { return { hasError: true }; }
+  static getDerivedStateFromError(err: Error) {
+    return { hasError: true, message: err?.message || '' };
+  }
   componentDidCatch(err: Error) { console.error('[ThreeRoomViewer]', err); }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center gap-4 text-neutral-500 h-full">
-          <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-xl text-center space-y-3">
-            <p className="text-sm text-neutral-300">3D 場景載入失敗</p>
-            <p className="text-xs text-neutral-600">可能是 WebGL 不支援或 GPU 資源不足</p>
+        <div className="flex flex-col items-center justify-center gap-4 text-neutral-400 h-full">
+          <div className="max-w-sm p-5 bg-neutral-900 border border-neutral-800 rounded-xl text-center space-y-3">
+            <p className="text-sm font-bold text-neutral-200">3D 場景暫時中斷</p>
+            <p className="text-xs text-neutral-400">
+              可能是瀏覽器 GPU 資源切換或 WebGL 暫時重設所致，點擊下方即可立即恢復。
+            </p>
+            {this.state.message && (
+              <p className="truncate rounded bg-neutral-950 px-2 py-1 font-mono text-xs text-neutral-500" title={this.state.message}>
+                {this.state.message}
+              </p>
+            )}
             <button
-              onClick={() => this.setState({ hasError: false })}
+              onClick={() => this.setState({ hasError: false, message: '' })}
               className="px-4 py-2 bg-white text-black text-xs font-semibold rounded-lg hover:bg-neutral-200 transition-colors"
             >
-              重新嘗試
+              重新載入 3D 畫面
             </button>
           </div>
         </div>

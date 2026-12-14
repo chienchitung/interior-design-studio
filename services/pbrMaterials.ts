@@ -487,9 +487,25 @@ function getOrCreateCanvasTexture(
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
+  texture.userData = { isSharedTexture: true };
   texture.needsUpdate = true;
   sharedTextureCache.set(key, texture);
   return texture;
+}
+
+/**
+ * Safely disposes a Three.js material and its unique textures while preserving
+ * shared procedural textures stored in `sharedTextureCache` (preventing WebGL
+ * use-after-dispose crashes and black surfaces on finish switches or rebuilds).
+ */
+export function disposeMaterialSafely(material: THREE.Material | null | undefined): void {
+  if (!material) return;
+  for (const value of Object.values(material)) {
+    if (value instanceof THREE.Texture && !value.userData?.isSharedTexture) {
+      value.dispose();
+    }
+  }
+  material.dispose();
 }
 
 export function createFloorMaterial(

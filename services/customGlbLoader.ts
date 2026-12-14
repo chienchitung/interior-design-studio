@@ -163,7 +163,9 @@ export function disposeCustomGlbGroup(group: THREE.Group): void {
       if (!mat) continue;
       if (!isSharedDecal) {
         for (const value of Object.values(mat)) {
-          if (value instanceof THREE.Texture) value.dispose();
+          if (value instanceof THREE.Texture && !value.userData?.isSharedTexture) {
+            value.dispose();
+          }
         }
       }
       mat.dispose();

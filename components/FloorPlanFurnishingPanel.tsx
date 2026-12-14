@@ -413,7 +413,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                     remove={()=>onToggle(editingKey)}/>}
                   <div className="mt-3 flex items-center gap-2 text-xs">
                     <button className="rounded border border-neutral-700 px-2 py-1.5 text-white" onClick={()=>updateTransform({rotationDeg:(editingTransform.rotationDeg+90)%360})}>旋轉 90°</button>
-                    <span className="text-neutral-400">俯視時拖曳移動</span>
+                    <span className="text-neutral-300">3D / 俯視皆可直接拖曳</span>
                   </div>
                   <details className="mt-3 text-xs">
                     <summary className="cursor-pointer text-neutral-300">位置微調</summary>
