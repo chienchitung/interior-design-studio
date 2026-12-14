@@ -13,6 +13,7 @@ import {
   CABINET_FINISH_PRESETS,
   computeShadowCameraConfig,
   createCabinetFrontMaterial,
+  createContactShadowMesh,
   createFabricFurnitureMaterial,
   createFloorMaterial,
   createPlasterWallMaterial,
@@ -20,12 +21,14 @@ import {
   createWindowGlassMaterial,
   createWoodFurnitureMaterial,
   DEFAULT_SCENE_PREFS,
+  detectDefaultRenderQuality,
   FLOOR_FINISH_PRESETS,
   LIGHTING_PRESETS,
   resolveRoomFloorFinish,
   WALL_FINISH_PRESETS,
   type CabinetFinishPreset,
   type FloorFinishPreset,
+  type RenderQualityPreset,
   type SceneLightingPreset,
   type SceneMaterialPrefs,
   type WallFinishPreset,
@@ -36,6 +39,7 @@ import {
   type CustomGlbAsset,
   type PersistedCustomGlb,
 } from '../services/customGlbLoader';
+import { loadCatalogFurnitureClone } from '../services/furnitureCatalog';
 import {
   computeWallSnapAndClearances,
   type ClearanceSegment,
@@ -715,6 +719,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   }));
   const activePrefs = scenePrefs ?? localScenePrefs;
   const { lightingPreset, floorFinish, roomFloorFinishes, wallFinish, cabinetFinish } = activePrefs;
+  const renderQuality: RenderQualityPreset = activePrefs.renderQuality ?? detectDefaultRenderQuality();
   const [floorEditScope, setFloorEditScope] = useState<'whole' | 'room'>('whole');
   const updateScenePrefs = useCallback((updater: (prev: SceneMaterialPrefs) => SceneMaterialPrefs) => {
     const base = scenePrefs ?? localScenePrefs;
@@ -733,6 +738,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     });
   const setWallFinish = (v: WallFinishPreset) => updateScenePrefs((p) => ({ ...p, wallFinish: v }));
   const setCabinetFinish = (v: CabinetFinishPreset) => updateScenePrefs((p) => ({ ...p, cabinetFinish: v }));
+  const setRenderQuality = (v: RenderQualityPreset) => updateScenePrefs((p) => ({ ...p, renderQuality: v }));
   const [wallSnapEnabled, setWallSnapEnabled] = useState(true);
   const wallSnapRef = useRef(wallSnapEnabled);
   wallSnapRef.current = wallSnapEnabled;
@@ -989,15 +995,26 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       snapGuideGroup = g;
     };
 
+    const computeFurnitureBox = (group: THREE.Group): THREE.Box3 => {
+      const box = new THREE.Box3();
+      group.updateMatrixWorld(true);
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.visible && !obj.userData?.isContactShadow) {
+          box.expandByObject(obj);
+        }
+      });
+      return box;
+    };
+
     const collectObstacleFootprints = (excludeGroup: THREE.Group): FootprintRect[] => {
       const nonFloorKinds = new Set(['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser']);
-      const dragBox = new THREE.Box3().setFromObject(excludeGroup);
+      const dragBox = computeFurnitureBox(excludeGroup);
       const hasDragHeight = !dragBox.isEmpty();
       const all = [...furnitureGroupsRef.current, ...customGlbsRef.current.map((a) => a.group)];
       return all.flatMap((g) => {
         if (g === excludeGroup) return [];
         if (g.userData.kind && nonFloorKinds.has(g.userData.kind)) return [];
-        const b = new THREE.Box3().setFromObject(g);
+        const b = computeFurnitureBox(g);
         if (b.isEmpty()) return [];
         // Vertically separated items (e.g. lower base cabinets vs. upper wall cabinets / hood) never block each other
         if (hasDragHeight && (dragBox.max.y <= b.min.y + 0.02 || dragBox.min.y >= b.max.y - 0.02)) return [];
@@ -1057,7 +1074,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     ) => {
       const startPoint = new THREE.Vector3();
       if (!raycaster.ray.intersectPlane(floorPlane, startPoint)) return false;
-      const box = new THREE.Box3().setFromObject(group);
+      const box = computeFurnitureBox(group);
       const size = box.getSize(new THREE.Vector3());
       dragState = {
         ...ids,
@@ -1511,19 +1528,43 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   React.useLayoutEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
+    let cancelled = false;
+
+    const disposeObject3D = (root: THREE.Object3D) => {
+      root.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const isSharedDecal = Boolean(object.userData?.isContactShadow);
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => {
+          if (!isSharedDecal && 'map' in material && material.map instanceof THREE.Texture) {
+            // Preserve shared procedural textures; dispose only unique textures from catalog GLBs
+            if (root.userData?.isCatalogGlb) material.map.dispose();
+          }
+          material.dispose();
+        });
+      });
+    };
 
     const disposeGroup = (group: THREE.Group) => {
       scene.remove(group);
-      group.traverse(object => {
-        if (!(object instanceof THREE.Mesh)) return;
-        object.geometry.dispose();
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        materials.forEach(material => material.dispose());
-      });
+      disposeObject3D(group);
     };
 
     furnitureGroupsRef.current.forEach(disposeGroup);
     const nextSizes: ModelSizesByRoom = new Map();
+    const noShadowKinds = new Set([
+      'area_rug',
+      'curtains',
+      'table_lamp',
+      'wall_art',
+      'mirror',
+      'vase',
+      'diffuser',
+      'kitchen_upper',
+      'kitchen_hood',
+    ]);
+
     furnitureGroupsRef.current = Object.entries(roomFurniture).flatMap(([scope, furniture]) => {
       const roomId = scope === 'whole' ? null : scope;
       if (roomId && !layout.rooms.some(room=>room.id===roomId)) return [];
@@ -1556,21 +1597,67 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       group.updateMatrixWorld(true);
       // Keep separate parts so the empty space between two bedside stands stays usable.
       const parts = group.children.flatMap(child => {
-        if (!(child instanceof THREE.Mesh)) return [];
+        if (!(child instanceof THREE.Mesh) || child.userData?.isContactShadow) return [];
         const { min, max } = new THREE.Box3().setFromObject(child);
         return [{ minX: min.x*100, maxX: max.x*100, minY: min.z*100, maxY: max.z*100 }];
       });
       return [{ label, parts, minH:box.min.y*100, maxH:box.max.y*100, fitted:isKitchen(key) }];
     });
+
+    // Attach baked ground contact shadows AFTER BOM & placement checks so they never affect measurements
+    for (const group of furnitureGroupsRef.current) {
+      const kind = group.userData.kind as string;
+      if (noShadowKinds.has(kind)) continue;
+      const baseSize = group.userData.base as FurnitureSize | undefined;
+      if (!baseSize) continue;
+      const shadow = createContactShadowMesh(
+        baseSize.width / 100,
+        baseSize.depth / 100,
+        renderQuality === 'high' ? 0.34 : 0.24,
+      );
+      shadow.visible = renderQuality === 'high';
+      group.add(shadow);
+    }
+
+    // Progressively hydrate built-in Blender GLB models when published in /models/furniture/manifest.json
+    const styleColors = getFurnishingPalette(style);
+    const cabinetHex =
+      cabinetFinish === 'style' ? styleColors.wood : CABINET_FINISH_PRESETS[cabinetFinish].colorHex;
+    const slotPalette = {
+      fabricHex: styleColors.fabric,
+      accentHex: styleColors.accent,
+      woodHex: styleColors.wood,
+      cabinetHex,
+      metalHex: styleColors.metal,
+    };
+    const groupsSnapshot = [...furnitureGroupsRef.current];
+    void Promise.all(
+      groupsSnapshot.map(async (group) => {
+        const kind = group.userData.kind as string;
+        const baseSize = group.userData.base as FurnitureSize | undefined;
+        const glbClone = await loadCatalogFurnitureClone(kind, renderQuality, slotPalette, baseSize);
+        if (cancelled || !glbClone || !group.parent) return;
+        const contactShadow = group.children.find((c) => c.userData?.isContactShadow) ?? null;
+        for (const child of [...group.children]) {
+          if (child === contactShadow) continue;
+          group.remove(child);
+          disposeObject3D(child);
+        }
+        group.add(glbClone);
+        invalidate.current();
+      }),
+    );
+
     setModelSizes(nextSizes);
     onMeasurements?.(measured);
     onPlacementWarnings([...tooTall,...checkPlacements(layout, targetRoomId, placements)]);
 
     return () => {
+      cancelled = true;
       furnitureGroupsRef.current.forEach(disposeGroup);
       furnitureGroupsRef.current = [];
     };
-  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, onMeasurements, onPlacementWarnings]);
+  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, onMeasurements, onPlacementWarnings]);
 
   // A drag changes only the visible mesh. Release commits one undoable edit.
   React.useLayoutEffect(()=>{
@@ -1754,6 +1841,26 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     rig.wallMat.color.setHex(WALL_FINISH_PRESETS[wallFinish].colorHex);
     invalidate.current();
   }, [wallFinish]);
+
+  useEffect(() => {
+    const rig = sceneRigRef.current;
+    if (!rig) return;
+    const isHigh = renderQuality === 'high';
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    rig.renderer.setPixelRatio(Math.min(dpr, isHigh ? 2 : 1.25));
+    const shadowSize = isHigh ? 2048 : 1024;
+    if (rig.keyLight.shadow.mapSize.x !== shadowSize) {
+      rig.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+      rig.keyLight.shadow.map?.dispose();
+      rig.keyLight.shadow.map = null;
+    }
+    for (const asset of customGlbsRef.current) {
+      asset.group.traverse((obj) => {
+        if (obj.userData?.isContactShadow) obj.visible = isHigh;
+      });
+    }
+    invalidate.current();
+  }, [renderQuality]);
 
   // 3D keyboard editing shortcuts for selected furniture or custom GLB (Arrows 5cm / Shift 1cm, R +90°, Delete remove)
   useEffect(() => {
@@ -2437,11 +2544,33 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   ))}
                 </div>
               </div>
+              <div className="mt-3 border-t border-neutral-800 pt-2.5">
+                <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">畫質與模型細節 (LOD)</p>
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="畫質與模型細節">
+                  {([
+                    { id: 'high' as const, label: '高精細（桌機）' },
+                    { id: 'standard' as const, label: '省電流暢（行動）' },
+                  ]).map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      onClick={() => setRenderQuality(opt.id)}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                        renderQuality === opt.id
+                          ? 'bg-white text-black'
+                          : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>
 
-        {cameraView === 'top' && (
+        {cameraView !== 'front' && (
           <>
             <div className="h-4 w-px bg-neutral-800" />
             <button

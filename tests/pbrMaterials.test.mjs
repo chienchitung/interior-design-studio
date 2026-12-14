@@ -5,6 +5,7 @@ import {
   CABINET_FINISH_PRESETS,
   computeShadowCameraConfig,
   createCabinetFrontMaterial,
+  createContactShadowMesh,
   createFabricFurnitureMaterial,
   createFloorMaterial,
   createPlasterWallMaterial,
@@ -66,6 +67,7 @@ test('PBR material helpers work safely in headless environments and expose prese
   );
   assert.equal(DEFAULT_SCENE_PREFS.floorFinish, 'oak');
   assert.equal(DEFAULT_SCENE_PREFS.cabinetFinish, 'style');
+  assert.equal(DEFAULT_SCENE_PREFS.renderQuality, 'high');
 
   const floor = createFloorMaterial('parquet_square', true, 6, 4);
   const oak = createFloorMaterial('oak', true, 6, 4);
@@ -86,6 +88,10 @@ test('PBR material helpers work safely in headless environments and expose prese
   assert.equal(styleCabinet, wood);
   assert.notEqual(sageCabinet, wood);
   assert.ok(sageCabinet.roughness > 0.4 && oakCabinet.roughness > 0.5);
+
+  const shadow = createContactShadowMesh(2.2, 0.9, 0.34);
+  assert.equal(shadow.userData.isContactShadow, true);
+  assert.ok(shadow.position.y > 0 && shadow.position.y < 0.01);
 });
 
 test('resolveRoomFloorFinish defaults wet rooms to waterproof terrazzo and honors explicit overrides', () => {

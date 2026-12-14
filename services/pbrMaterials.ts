@@ -6,6 +6,7 @@ export type SceneLightingPreset = 'daylight' | 'warm' | 'evening';
 export type FloorFinishPreset = 'oak' | 'parquet_square' | 'ash' | 'herringbone' | 'walnut' | 'terrazzo' | 'marble';
 export type WallFinishPreset = 'warm_white' | 'wabi_beige' | 'sage_green' | 'slate_gray';
 export type CabinetFinishPreset = 'style' | 'cream_white' | 'nordic_oak' | 'sage_green' | 'charcoal';
+export type RenderQualityPreset = 'high' | 'standard';
 
 export interface SceneMaterialPrefs {
   lightingPreset: SceneLightingPreset;
@@ -13,7 +14,15 @@ export interface SceneMaterialPrefs {
   roomFloorFinishes: Record<string, FloorFinishPreset>;
   wallFinish: WallFinishPreset;
   cabinetFinish: CabinetFinishPreset;
+  renderQuality?: RenderQualityPreset;
 }
+
+export const detectDefaultRenderQuality = (): RenderQualityPreset => {
+  if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768) {
+    return 'standard';
+  }
+  return 'high';
+};
 
 export const DEFAULT_SCENE_PREFS: SceneMaterialPrefs = {
   lightingPreset: 'daylight',
@@ -21,6 +30,7 @@ export const DEFAULT_SCENE_PREFS: SceneMaterialPrefs = {
   roomFloorFinishes: {},
   wallFinish: 'warm_white',
   cabinetFinish: 'style',
+  renderQuality: 'high',
 };
 
 export interface CabinetFinishConfig {
@@ -385,8 +395,9 @@ export function buildNeuralCameraPose(pose: {
 }
 
 /**
- * Enables ACES filmic tone mapping, soft PCF shadows, and an indoor RoomEnvironment IBL
- * so metals, glass, wood, and painted surfaces reflect realistic room light instead of black.
+ * Enables ACES filmic tone mapping, soft PCF shadows, and an architectural Scandinavian
+ * studio-interior PMREM IBL (skylight + window softboxes + warm oak bounce) so metals,
+ * glass, wood, and fabrics reflect natural indoor light instead of flat gray.
  */
 export function applyPhotorealisticRenderer(
   renderer: THREE.WebGLRenderer,
@@ -402,11 +413,37 @@ export function applyPhotorealisticRenderer(
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const roomEnv = new RoomEnvironment();
+
+  // Augment RoomEnvironment with warm Scandinavian studio softboxes & wood floor bounce
+  const softboxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.32, 2.18) });
+  const skyPanel = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 7.5), softboxMat);
+  skyPanel.position.set(0, 4.8, 0);
+  skyPanel.rotation.x = Math.PI / 2;
+  roomEnv.add(skyPanel);
+
+  const windowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.55, 2.45) });
+  const northWindow = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 3.2), windowMat);
+  northWindow.position.set(0, 2.2, -5.8);
+  roomEnv.add(northWindow);
+
+  const bounceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.45, 0.34) });
+  const warmFloor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), bounceMat);
+  warmFloor.position.set(0, -0.2, 0);
+  warmFloor.rotation.x = -Math.PI / 2;
+  roomEnv.add(warmFloor);
+
   const envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
   scene.environment = envRenderTarget.texture;
   if ('environmentIntensity' in scene) {
-    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.72;
+    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.78;
   }
+
+  skyPanel.geometry.dispose();
+  northWindow.geometry.dispose();
+  warmFloor.geometry.dispose();
+  softboxMat.dispose();
+  windowMat.dispose();
+  bounceMat.dispose();
   roomEnv.dispose();
   pmrem.dispose();
 
@@ -866,4 +903,49 @@ export function createCabinetFrontMaterial(
     metalness: 0.04,
     envMapIntensity: 0.62,
   });
+}
+
+/**
+ * Generates a soft baked ground-contact ambient-occlusion decal placed at y = 0.004
+ * beneath floor-standing furniture so legs, plinths, and bases look physically anchored
+ * to the wood/tile floor rather than floating under soft PCF shadow maps.
+ */
+export function createContactShadowMesh(
+  widthM: number,
+  depthM: number,
+  opacity = 0.34,
+): THREE.Mesh {
+  const safeW = Math.max(0.24, widthM * 1.18);
+  const safeD = Math.max(0.24, depthM * 1.18);
+  const map = getOrCreateCanvasTexture('contact-shadow:soft-rect:v1', 128, THREE.SRGBColorSpace, (ctx, size) => {
+    ctx.clearRect(0, 0, size, size);
+    const half = size / 2;
+    // Layered soft elliptical radial gradients create a smooth, natural penumbra
+    const outer = ctx.createRadialGradient(half, half, size * 0.08, half, half, half);
+    outer.addColorStop(0.0, 'rgba(20, 16, 12, 0.85)');
+    outer.addColorStop(0.45, 'rgba(20, 16, 12, 0.56)');
+    outer.addColorStop(0.75, 'rgba(20, 16, 12, 0.18)');
+    outer.addColorStop(1.0, 'rgba(20, 16, 12, 0.0)');
+    ctx.fillStyle = outer;
+    ctx.fillRect(0, 0, size, size);
+  });
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x16120e,
+    map,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(safeW, safeD), mat);
+  mesh.name = 'ContactShadow';
+  mesh.userData = { isContactShadow: true };
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.004;
+  mesh.renderOrder = 1;
+  mesh.raycast = () => {}; // Never intercept pointer clicks/drags on furniture or floor
+  return mesh;
 }

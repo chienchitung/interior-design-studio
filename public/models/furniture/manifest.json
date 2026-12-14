@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-14",
+  "notes": "Hybrid Blender GLB Furniture Asset Catalog. Run `blender --background <model.blend> --python scripts/blender_export_furniture.py -- --kind living_sofa --out public/models/furniture --width-cm 234` to populate entries automatically. Any kind omitted here seamlessly renders using the built-in parametric Three.js model.",
+  "assets": {}
+}

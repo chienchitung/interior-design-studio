@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createContactShadowMesh } from './pbrMaterials.ts';
 
 export interface PersistedCustomGlb {
   id: string;
@@ -15,6 +16,43 @@ export interface CustomGlbAsset extends PersistedCustomGlb {
   baseWidthCm: number;
   baseDepthCm: number;
   baseHeightCm: number;
+}
+
+let sharedDracoLoaderPromise: Promise<unknown> | null = null;
+
+function resolvePublicBasePath(): string {
+  try {
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+    if (typeof base === 'string' && base.length > 0) {
+      return base.endsWith('/') ? base : `${base}/`;
+    }
+  } catch {
+    // Node test environment fallback
+  }
+  return '/';
+}
+
+/**
+ * Returns a GLTFLoader preconfigured with the locally bundled Draco WASM decoder (`/draco/`)
+ * so Blender-exported Draco-compressed `.glb` assets decode offline with zero CDN dependency.
+ */
+export async function createConfiguredGltfLoader() {
+  const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+    import('three/examples/jsm/loaders/GLTFLoader.js'),
+    import('three/examples/jsm/loaders/DRACOLoader.js'),
+  ]);
+  if (!sharedDracoLoaderPromise) {
+    sharedDracoLoaderPromise = Promise.resolve().then(() => {
+      const draco = new DRACOLoader();
+      draco.setDecoderPath(`${resolvePublicBasePath()}draco/`);
+      draco.setDecoderConfig({ type: 'wasm' });
+      return draco;
+    });
+  }
+  const loader = new GLTFLoader();
+  const draco = (await sharedDracoLoaderPromise) as InstanceType<typeof DRACOLoader>;
+  loader.setDRACOLoader(draco);
+  return loader;
 }
 
 /**
@@ -35,16 +73,16 @@ export function computeGlbNormalizationScale(sizeMeters: { x: number; y: number;
 }
 
 /**
- * Parses a local .glb or .gltf File via Three.js GLTFLoader, grounds its bottom pivot to y = 0,
- * centers X/Z, enables shadow casting/receiving, and hooks materials into scene.environment IBL.
+ * Parses a local .glb or .gltf File via Three.js GLTFLoader (with local Draco support),
+ * grounds its bottom pivot to y = 0, centers X/Z, enables shadow casting/receiving,
+ * attaches a soft ground contact shadow, and hooks materials into scene.environment IBL.
  */
 export async function loadCustomGlbFile(
   file: File,
   spawnCm: { x: number; z: number },
   existing?: { id: string; name?: string; rotationDeg?: number; scale?: number },
 ): Promise<CustomGlbAsset> {
-  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-  const loader = new GLTFLoader();
+  const loader = await createConfiguredGltfLoader();
   const buffer = await file.arrayBuffer();
 
   const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
@@ -83,6 +121,7 @@ export async function loadCustomGlbFile(
     }
   });
 
+  const finalSize = scaledBox.getSize(new THREE.Vector3());
   const wrapper = new THREE.Group();
   const cleanName = existing?.name || file.name.replace(/\.(glb|gltf)$/i, '') || '匯入寫實家具';
   const id = existing?.id || `glb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -94,11 +133,11 @@ export async function loadCustomGlbFile(
     customGlbName: cleanName,
   };
   wrapper.add(modelRoot);
+  wrapper.add(createContactShadowMesh(finalSize.x, finalSize.z, 0.34));
   wrapper.position.set(spawnCm.x / 100, 0, spawnCm.z / 100);
   wrapper.rotation.y = THREE.MathUtils.degToRad(rotationDeg);
   wrapper.scale.setScalar(scale);
 
-  const finalSize = scaledBox.getSize(new THREE.Vector3());
   return {
     id,
     name: cleanName,
@@ -118,11 +157,14 @@ export function disposeCustomGlbGroup(group: THREE.Group): void {
   group.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     obj.geometry?.dispose();
+    const isSharedDecal = Boolean(obj.userData?.isContactShadow);
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
       if (!mat) continue;
-      for (const value of Object.values(mat)) {
-        if (value instanceof THREE.Texture) value.dispose();
+      if (!isSharedDecal) {
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
       }
       mat.dispose();
     }
