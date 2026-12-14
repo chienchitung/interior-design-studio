@@ -2007,6 +2007,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     if (walking || showSpecModal) return;
     if (!selectedFurnishing && !selectedCustomGlbId) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      // Never hijack browser/OS shortcuts (e.g. Ctrl+R / Cmd+R refresh, Ctrl+S, Alt+Arrow navigation)
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
