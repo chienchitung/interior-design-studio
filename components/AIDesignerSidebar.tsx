@@ -347,17 +347,17 @@ const CompactionBanner = ({ summary, surface }: { summary: string; surface: Chat
         <div className="flex-1 h-px bg-neutral-700/50" />
         <button
           onClick={() => setExpanded(e => !e)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-800/80 border border-neutral-700/60 text-neutral-500 hover:text-neutral-300 hover:border-neutral-600 transition-colors text-[10px] whitespace-nowrap select-none"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-800/80 border border-neutral-700/60 text-neutral-400 hover:text-neutral-200 hover:border-neutral-600 transition-colors text-xs whitespace-nowrap select-none"
         >
-          <Archive size={10} />
+          <Archive size={11} />
           <span>較早的對話摘要</span>
-          <ChevronDown size={10} className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
+          <ChevronDown size={11} className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
         </button>
         <div className="flex-1 h-px bg-neutral-700/50" />
       </div>
       {expanded && summary && (
-        <div className={`w-full text-neutral-400 bg-neutral-800/50 border border-neutral-700/40 rounded-lg leading-relaxed ${surface === 'expanded' ? 'text-xs px-4 py-3' : 'text-[10px] px-3 py-2'}`}>
-          <p className="text-neutral-500 font-semibold mb-1">對話摘要</p>
+        <div className={`w-full text-neutral-300 bg-neutral-800/50 border border-neutral-700/40 rounded-lg leading-relaxed text-xs ${surface === 'expanded' ? 'px-4 py-3' : 'px-3 py-2'}`}>
+          <p className="text-neutral-400 font-semibold mb-1">對話摘要</p>
           {summary}
         </div>
       )}
@@ -403,7 +403,7 @@ const ChatBubble = ({
         {attachmentSummary && (
           <div className={`${visibleContent ? 'mt-2' : ''} flex items-start gap-2 rounded-lg border border-neutral-600/70 bg-neutral-900/70 px-2.5 py-2 text-neutral-300`}>
             <FileText size={surface === 'expanded' ? 15 : 12} className="mt-0.5 flex-shrink-0 text-indigo-300" />
-            <span className={`${surface === 'expanded' ? 'text-sm' : 'text-[10px]'} leading-relaxed`}>
+            <span className={`${surface === 'expanded' ? 'text-sm' : 'text-xs'} leading-relaxed`}>
               {attachmentSummary}
             </span>
           </div>
@@ -965,14 +965,14 @@ const AIDesignerSidebar: React.FC<Props> = ({
       )}
 
       {retryNotice && (
-        <div className={`${surface === 'expanded' ? 'ml-11 text-xs px-3 py-2 max-w-3xl' : 'ml-8 mr-1 text-[10px] px-2.5 py-1.5'} inline-flex w-fit items-center gap-2 rounded-lg border border-amber-700/40 bg-amber-950/20 text-amber-200`}>
-          <Loader2 size={surface === 'expanded' ? 13 : 10} className="flex-shrink-0 animate-spin" />
+        <div className={`${surface === 'expanded' ? 'ml-11 text-xs px-3 py-2 max-w-3xl' : 'ml-8 mr-1 text-xs px-2.5 py-1.5'} inline-flex w-fit items-center gap-2 rounded-lg border border-amber-700/40 bg-amber-950/20 text-amber-200`}>
+          <Loader2 size={surface === 'expanded' ? 13 : 11} className="flex-shrink-0 animate-spin" />
           <span>{retryNotice}</span>
         </div>
       )}
 
       {error && (
-        <div className={`${surface === 'expanded' ? 'text-sm px-3 py-2 max-w-3xl' : 'text-[10px] px-2.5 py-1.5 mr-1'} text-red-400 bg-red-950/30 border border-red-900/40 rounded-lg`}>
+        <div className={`${surface === 'expanded' ? 'text-sm px-3 py-2 max-w-3xl' : 'text-xs px-2.5 py-1.5 mr-1'} text-red-400 bg-red-950/30 border border-red-900/40 rounded-lg`}>
           {error}
         </div>
       )}
@@ -1005,8 +1005,8 @@ const AIDesignerSidebar: React.FC<Props> = ({
             >
               <FileText size={surface === 'expanded' ? 15 : 12} className="text-indigo-300 flex-shrink-0" />
               <div className="min-w-0 flex-1">
-                <p className={`${surface === 'expanded' ? 'text-sm' : 'text-[10px]'} font-medium text-neutral-200 truncate`}>{file.name}</p>
-                <p className={`${surface === 'expanded' ? 'text-xs' : 'text-[9px]'} text-neutral-500`}>{formatFileSize(file.size)}</p>
+                <p className={`${surface === 'expanded' ? 'text-sm' : 'text-xs'} font-medium text-neutral-200 truncate`}>{file.name}</p>
+                <p className="text-xs text-neutral-400">{formatFileSize(file.size)}</p>
               </div>
               <button
                 type="button"
@@ -1055,9 +1055,9 @@ const AIDesignerSidebar: React.FC<Props> = ({
             className={`${surface === 'expanded' ? 'w-8 h-8 rounded-xl' : 'w-6 h-6 rounded-lg'} text-neutral-500 hover:text-neutral-200 hover:bg-neutral-700 disabled:text-neutral-700 disabled:hover:bg-transparent flex items-center justify-center transition-all`}
             title="上傳報價單或參考資料"
           >
-            <Paperclip size={surface === 'expanded' ? 15 : 11} />
+            <Paperclip size={surface === 'expanded' ? 15 : 12} />
           </button>
-          <span className={`${surface === 'expanded' ? 'text-xs' : 'text-[9px]'} text-neutral-600 select-none truncate`}>
+          <span className="text-xs text-neutral-500 select-none truncate">
             {referenceFiles.length > 0
               ? `${referenceFiles.length} 個附件本輪會送給 AI`
               : 'Enter 送出　Shift+Enter 換行'}
@@ -1135,7 +1135,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
                 {directionTags.map(tag => (
                   <span
                     key={tag}
-                    className="rounded-full border border-emerald-700/40 bg-neutral-950/50 px-2 py-0.5 text-[10px] font-semibold text-emerald-100"
+                    className="rounded-full border border-emerald-700/40 bg-neutral-950/50 px-2 py-0.5 text-xs font-semibold text-emerald-100"
                   >
                     {tag}
                   </span>
@@ -1151,7 +1151,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
               onProjectBriefChange?.(null);
               setShowRenderPromptDetails(false);
             }}
-            className="flex-shrink-0 rounded-lg px-2 py-1 text-[10px] font-medium text-neutral-500 transition-colors hover:bg-neutral-900 hover:text-neutral-300"
+            className="flex-shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-900 hover:text-neutral-200"
             title="清除 AI 整理結果"
           >
             清除整理
@@ -1167,7 +1167,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setIsEditingBrief(prev => !prev)}
-              className="inline-flex items-center rounded-lg border border-emerald-800/50 bg-emerald-950/30 px-2.5 py-1.5 text-[10px] font-bold text-emerald-300 transition-all hover:border-emerald-700"
+              className="inline-flex items-center rounded-lg border border-emerald-800/50 bg-emerald-950/30 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition-all hover:border-emerald-700"
             >
               {isEditingBrief ? '完成需求編輯' : '編輯需求'}
             </button>
@@ -1175,7 +1175,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setShowRenderPromptDetails(prev => !prev)}
-            className="inline-flex items-center rounded-lg border border-neutral-800 bg-neutral-950/50 px-2.5 py-1.5 text-[10px] font-bold text-neutral-400 transition-all hover:border-neutral-700 hover:text-white"
+            className="inline-flex items-center rounded-lg border border-neutral-800 bg-neutral-950/50 px-2.5 py-1.5 text-xs font-bold text-neutral-300 transition-all hover:border-neutral-700 hover:text-white"
           >
             {showRenderPromptDetails ? '收合渲染指令' : '查看渲染指令'}
           </button>
@@ -1190,12 +1190,12 @@ const AIDesignerSidebar: React.FC<Props> = ({
               ['lifestyleNotes', '生活習慣'], ['summary', '需求摘要'],
             ] as [keyof ProjectBrief, string][]).map(([field, label]) => (
               <label key={field} className={field === 'summary' ? 'sm:col-span-2' : ''}>
-                <span className="mb-1 block text-[9px] font-semibold text-neutral-500">{label}</span>
+                <span className="mb-1 block text-xs font-semibold text-neutral-400">{label}</span>
                 <textarea
                   value={projectBrief[field]}
                   onChange={event => updateBriefField(field, event.target.value)}
                   rows={field === 'summary' ? 2 : 1}
-                  className="w-full resize-y rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-[10px] leading-relaxed text-neutral-200 outline-none focus:border-emerald-700"
+                  className="w-full resize-y rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-xs leading-relaxed text-neutral-200 outline-none focus:border-emerald-700"
                 />
               </label>
             ))}
@@ -1204,7 +1204,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
         {showRenderPromptDetails && (
           <div className="mt-2 max-h-28 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/70 p-2.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-neutral-700">
-            <p className="whitespace-pre-wrap text-[10px] leading-relaxed text-neutral-500">
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-neutral-400">
               {renderPrompt}
             </p>
           </div>
@@ -1219,11 +1219,11 @@ const AIDesignerSidebar: React.FC<Props> = ({
       {/* Image status bar — read-only, managed by manual settings */}
       <div className="pb-3 border-b border-neutral-800/60 flex-shrink-0">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[10px] font-bold tracking-[0.12em] text-neutral-600 uppercase">AI 對話</span>
+          <span className="text-xs font-bold tracking-[0.12em] text-neutral-500 uppercase">AI 對話</span>
           <button
             type="button"
             onClick={() => setIsChatExpanded(true)}
-            className="h-7 px-2.5 rounded-lg border border-neutral-800 bg-neutral-950 text-[10px] font-bold text-neutral-400 hover:text-white hover:border-neutral-600 hover:bg-neutral-800 flex items-center gap-1.5 transition-all"
+            className="h-7 px-2.5 rounded-lg border border-neutral-800 bg-neutral-950 text-xs font-bold text-neutral-300 hover:text-white hover:border-neutral-600 hover:bg-neutral-800 flex items-center gap-1.5 transition-all"
             title="展開全幅對話"
           >
             <Maximize2 size={12} />
@@ -1232,15 +1232,15 @@ const AIDesignerSidebar: React.FC<Props> = ({
         </div>
         {floorPlan ? (
           <div className="flex items-center gap-2 px-2.5 py-2 bg-neutral-800/60 rounded-lg border border-neutral-700/60">
-            <ImageIcon size={11} className="text-emerald-400 flex-shrink-0" />
+            <ImageIcon size={12} className="text-emerald-400 flex-shrink-0" />
             <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-semibold text-emerald-400 truncate">{floorPlan.name}</p>
-              <p className="text-[9px] text-neutral-500">
+              <p className="text-xs font-semibold text-emerald-400 truncate">{floorPlan.name}</p>
+              <p className="text-xs text-neutral-400">
                 平面配置圖已載入
                 {realScenes.length > 0 && `・${realScenes.length} 張實景照片`}
                 {analyzingRooms && (
                   <span className="ml-1 text-indigo-400 inline-flex items-center gap-0.5">
-                    <Loader2 size={8} className="animate-spin" /> 識別中...
+                    <Loader2 size={10} className="animate-spin" /> 識別中...
                   </span>
                 )}
               </p>
@@ -1253,8 +1253,8 @@ const AIDesignerSidebar: React.FC<Props> = ({
           </div>
         ) : (
           <div className="flex items-center gap-2 px-2.5 py-2 bg-neutral-900/60 rounded-lg border border-neutral-800 border-dashed">
-            <AlertCircle size={11} className="text-neutral-600 flex-shrink-0" />
-            <p className="text-[10px] text-neutral-600">請先在「需求資料」上傳平面圖或現場照片</p>
+            <AlertCircle size={12} className="text-neutral-500 flex-shrink-0" />
+            <p className="text-xs text-neutral-500">請先在「需求資料」上傳平面圖或現場照片</p>
           </div>
         )}
       </div>
@@ -1262,8 +1262,8 @@ const AIDesignerSidebar: React.FC<Props> = ({
       {/* Room selection chips (shown after floor plan analysis) */}
       {roomList.length > 0 && !selectedRoom && (
         <div className="py-2.5 border-b border-neutral-800/60 flex-shrink-0">
-          <p className="text-[10px] font-bold text-neutral-500 mb-2 flex items-center gap-1">
-            <LayoutDashboard size={10} />
+          <p className="text-xs font-bold text-neutral-400 mb-2 flex items-center gap-1">
+            <LayoutDashboard size={12} />
             已識別 {roomList.length} 個空間，選擇要渲染的房間：
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -1272,7 +1272,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
                 key={room.key}
                 onClick={() => handleSelectRoom(room)}
                 disabled={isLoading}
-                className="text-[11px] font-semibold px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 hover:border-neutral-500 text-neutral-200 rounded-lg transition-all disabled:opacity-50"
+                className="text-xs font-semibold px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 hover:border-neutral-500 text-neutral-200 rounded-lg transition-all disabled:opacity-50"
               >
                 {room.zhName}
               </button>
@@ -1284,13 +1284,13 @@ const AIDesignerSidebar: React.FC<Props> = ({
       {/* Selected room badge */}
       {selectedRoom && !renderPrompt && (
         <div className="py-1.5 border-b border-neutral-800/60 flex-shrink-0 flex items-center gap-2">
-          <span className="text-[10px] text-neutral-500">渲染目標：</span>
-          <span className="text-[11px] font-bold text-white bg-neutral-800 border border-neutral-700 px-2 py-0.5 rounded-md">
+          <span className="text-xs text-neutral-400">渲染目標：</span>
+          <span className="text-xs font-bold text-white bg-neutral-800 border border-neutral-700 px-2 py-0.5 rounded-md">
             {selectedRoom.zhName}
           </span>
           <button
             onClick={() => setSelectedRoom(null)}
-            className="text-[9px] text-neutral-600 hover:text-neutral-400 ml-auto"
+            className="text-xs text-neutral-400 hover:text-neutral-200 ml-auto"
           >
             更換
           </button>

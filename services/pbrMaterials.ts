@@ -5,6 +5,92 @@ import type { EmptySpaceLayout } from '../types';
 export type SceneLightingPreset = 'daylight' | 'warm' | 'evening';
 export type FloorFinishPreset = 'oak' | 'parquet_square' | 'ash' | 'herringbone' | 'walnut' | 'terrazzo' | 'marble';
 export type WallFinishPreset = 'warm_white' | 'wabi_beige' | 'sage_green' | 'slate_gray';
+export type CabinetFinishPreset = 'style' | 'cream_white' | 'nordic_oak' | 'sage_green' | 'charcoal';
+
+export interface SceneMaterialPrefs {
+  lightingPreset: SceneLightingPreset;
+  floorFinish: FloorFinishPreset;
+  roomFloorFinishes: Record<string, FloorFinishPreset>;
+  wallFinish: WallFinishPreset;
+  cabinetFinish: CabinetFinishPreset;
+}
+
+export const DEFAULT_SCENE_PREFS: SceneMaterialPrefs = {
+  lightingPreset: 'daylight',
+  floorFinish: 'oak',
+  roomFloorFinishes: {},
+  wallFinish: 'warm_white',
+  cabinetFinish: 'style',
+};
+
+export interface CabinetFinishConfig {
+  id: CabinetFinishPreset;
+  label: string;
+  colorHex: number;
+  swatchHex: string;
+  isWood: boolean;
+  roughness: number;
+}
+
+export const CABINET_FINISH_PRESETS: Record<CabinetFinishPreset, CabinetFinishConfig> = {
+  style: {
+    id: 'style',
+    label: '跟隨風格',
+    colorHex: 0xc9a378,
+    swatchHex: 'linear-gradient(135deg, #d2b38c 50%, #ede9e1 50%)',
+    isWood: true,
+    roughness: 0.54,
+  },
+  cream_white: {
+    id: 'cream_white',
+    label: '奶油霧白',
+    colorHex: 0xf1ede5,
+    swatchHex: '#f1ede5',
+    isWood: false,
+    roughness: 0.42,
+  },
+  nordic_oak: {
+    id: 'nordic_oak',
+    label: '北歐淺橡',
+    colorHex: 0xd2b38c,
+    swatchHex: '#d2b38c',
+    isWood: true,
+    roughness: 0.56,
+  },
+  sage_green: {
+    id: 'sage_green',
+    label: '鼠尾草綠',
+    colorHex: 0x7d8f7e,
+    swatchHex: '#7d8f7e',
+    isWood: false,
+    roughness: 0.48,
+  },
+  charcoal: {
+    id: 'charcoal',
+    label: '深岩灰霧',
+    colorHex: 0x3c4148,
+    swatchHex: '#3c4148',
+    isWood: false,
+    roughness: 0.46,
+  },
+};
+
+/**
+ * Resolves a room's effective floor finish:
+ * 1) explicit per-room user override, 2) wet-zone waterproof tile default for Bathrooms,
+ * 3) whole-home default floor finish.
+ */
+export function resolveRoomFloorFinish(
+  roomId: string,
+  roomType: string | undefined,
+  wholeFloor: FloorFinishPreset,
+  roomOverrides: Record<string, FloorFinishPreset> = {},
+): FloorFinishPreset {
+  const override = roomOverrides[roomId];
+  if (override && Object.hasOwn(FLOOR_FINISH_PRESETS, override)) return override;
+  if (roomType === 'Bathroom' || roomType === 'laundry') return 'terrazzo';
+  return wholeFloor;
+}
 
 export interface WallFinishConfig {
   id: WallFinishPreset;
@@ -764,5 +850,20 @@ export function createWindowGlassMaterial(): THREE.MeshPhysicalMaterial {
     clearcoat: 1.0,
     clearcoatRoughness: 0.05,
     depthWrite: false,
+  });
+}
+
+export function createCabinetFrontMaterial(
+  presetId: CabinetFinishPreset,
+  fallbackWoodMat: THREE.MeshStandardMaterial,
+): THREE.MeshStandardMaterial {
+  if (presetId === 'style') return fallbackWoodMat;
+  const preset = CABINET_FINISH_PRESETS[presetId];
+  if (preset.isWood) return createWoodFurnitureMaterial(preset.colorHex, preset.roughness);
+  return new THREE.MeshStandardMaterial({
+    color: preset.colorHex,
+    roughness: preset.roughness,
+    metalness: 0.04,
+    envMapIntensity: 0.62,
   });
 }

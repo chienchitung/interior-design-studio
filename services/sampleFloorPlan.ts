@@ -97,7 +97,7 @@ export function createSampleApartmentData(): {
   const rooms: EmptySpaceLayout['rooms'] = [
     {
       id: 'sample-living',
-      name: '客餐廳',
+      name: '客餐廚空間',
       type: 'Living Room' as RoomType,
       areaSqM: 33.6,
       reviewStatus: 'confirmed',
@@ -151,7 +151,7 @@ export function createSampleApartmentData(): {
 
   const layout: EmptySpaceLayout = {
     source: 'floor_plan',
-    imageName: '示範戶型-北歐兩房一廳一衛.png',
+    imageName: '示範戶型-北歐兩房一廳一廚一衛.png',
     generatedAt: Date.now(),
     scale: {
       cmPerPixel,
@@ -185,17 +185,32 @@ export function createSampleApartmentData(): {
         'living_coffee_table',
         'living_tv_console',
         'dining_set',
+        'kitchen_fridge',
+        'kitchen_sink',
+        'kitchen_base',
+        'kitchen_hob',
+        'kitchen_upper',
+        'kitchen_upper#2',
+        'kitchen_hood',
         'floor_lamp',
         'plant',
         'wall_art',
       ],
       transforms: {
-        // Sofa at East side (rot 90 => faces West directly toward TV console on West wall)
+        // Living zone: Sofa on East side (rot 90 => faces West directly toward TV console on West wall)
         area_rug: { originCm: { x: -225, y: -135 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1.25 },
         living_sofa: { originCm: { x: -125, y: -135 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
         living_coffee_table: { originCm: { x: -255, y: -135 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         living_tv_console: { originCm: { x: -388, y: -135 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
+        // Dining & Open Nordic Straight-Line Kitchen along South-West wall (faces East toward dining table, 136cm aisle)
         dining_set: { originCm: { x: -115, y: 175 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
+        kitchen_fridge: { originCm: { x: -376, y: 65 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
+        kitchen_sink: { originCm: { x: -380, y: 143 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
+        kitchen_base: { originCm: { x: -380, y: 216 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1, dimensions: { width: 65 } },
+        kitchen_hob: { originCm: { x: -380, y: 286 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
+        kitchen_upper: { originCm: { x: -392, y: 143 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
+        'kitchen_upper#2': { originCm: { x: -392, y: 216 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1, dimensions: { width: 65 } },
+        kitchen_hood: { originCm: { x: -388, y: 286 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
         floor_lamp: { originCm: { x: -105, y: -280 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         plant: { originCm: { x: -365, y: -285 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         wall_art: { originCm: { x: -115, y: 334 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 180, scale: 1 },

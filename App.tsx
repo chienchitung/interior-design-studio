@@ -29,6 +29,7 @@ import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStor
 import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
 import { createSingleRoomLayout } from './services/singleRoomLayout';
 import type { PersistedCustomGlb } from './services/customGlbLoader';
+import { DEFAULT_SCENE_PREFS, type SceneMaterialPrefs } from './services/pbrMaterials';
 
 const FloorPlanEmptyViewer = lazy(() =>
   import('./components/FloorPlanEmptyViewer').then(m => ({ default: m.FloorPlanEmptyViewer }))
@@ -424,6 +425,7 @@ const App: React.FC = () => {
   const [sizePreview,setSizePreview]=useState<SizePreview|null>(null);
   const [roomFurniture, setRoomFurniture] = useState<RoomFurniture>({});
   const [customGlbs, setCustomGlbs] = useState<PersistedCustomGlb[]>([]);
+  const [scenePrefs, setScenePrefs] = useState<SceneMaterialPrefs>(DEFAULT_SCENE_PREFS);
   const [selectedFloorPlanFurnitureKey, setSelectedFloorPlanFurnitureKey] = useState<EmptyRoomFurnishingKey | null>(null);
   const [selectedFloorPlanRoomId, setSelectedFloorPlanRoomId] = useState<string | null>(null);
   const activeRoom = floorPlanLayout?.rooms.find(room => room.id === selectedFloorPlanRoomId);
@@ -513,6 +515,13 @@ const App: React.FC = () => {
             },
           });
           setCustomGlbs(restored.customGlbs ?? []);
+          if (restored.scenePrefs) {
+            setScenePrefs({
+              ...DEFAULT_SCENE_PREFS,
+              ...restored.scenePrefs,
+              roomFloorFinishes: { ...(restored.scenePrefs.roomFloorFinishes ?? {}) },
+            });
+          }
           setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
         }
         projectHydratedRef.current = true;
@@ -545,6 +554,7 @@ const App: React.FC = () => {
         floorPlanFurnitureTransforms,
         selectedFloorPlanRoomId,
         customGlbs,
+        scenePrefs,
       };
       saveQueueRef.current = saveQueueRef.current
         .catch(() => undefined)
@@ -559,7 +569,7 @@ const App: React.FC = () => {
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs]);
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs, scenePrefs]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -2248,6 +2258,12 @@ const App: React.FC = () => {
                                 realScenes={config.realScenes}
                                 persistedCustomGlbs={customGlbs}
                                 onCustomGlbsChange={setCustomGlbs}
+                                scenePrefs={scenePrefs}
+                                onScenePrefsChange={setScenePrefs}
+                                onDeleteFurnishing={(key) => {
+                                  handleToggleFloorPlanFurnishing(key);
+                                  setSelectedFloorPlanFurnitureKey(null);
+                                }}
                                 onSaveWalkCapture={(imageDataUrl, styleLabel) => {
                                   const blobUrl = base64ToBlobUrl(imageDataUrl);
                                   blobUrlsRef.current.add(blobUrl);
@@ -2871,7 +2887,7 @@ const App: React.FC = () => {
                             </div>
                             <p className="text-sm font-bold text-white">一鍵體驗示範戶型</p>
                             <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
-                              立即載入 17.8 坪北歐風兩房一廳一衛（預設寬版淺橡木地板，可切田字拼橡木，含完整衛浴）。
+                              立即載入 17.8 坪北歐風兩房一廳一廚一衛（含開放式廚房、衛浴防滑水磨石磚與寬版淺橡木地板）。
                             </p>
                           </div>
                           <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-indigo-300 group-hover:text-white">

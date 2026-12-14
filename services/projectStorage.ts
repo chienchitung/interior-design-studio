@@ -10,6 +10,7 @@ import {
   RoomType,
 } from '../types';
 import type { PersistedCustomGlb } from './customGlbLoader';
+import type { SceneMaterialPrefs } from './pbrMaterials';
 
 const DATABASE_NAME = 'roomwise-projects';
 const STORE_NAME = 'snapshots';
@@ -59,6 +60,7 @@ export type ProjectSnapshot = {
   floorPlanFurnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
   customGlbs?: StoredCustomGlb[];
+  scenePrefs?: SceneMaterialPrefs;
 };
 
 export type ProjectSnapshotInput = {
@@ -74,6 +76,7 @@ export type ProjectSnapshotInput = {
   floorPlanFurnitureTransforms: FloorPlanFurnitureTransforms;
   selectedFloorPlanRoomId: string | null;
   customGlbs?: PersistedCustomGlb[];
+  scenePrefs?: SceneMaterialPrefs;
 };
 
 export type RestoredProject = Omit<ProjectSnapshotInput, 'versionRecords'> & {
@@ -168,6 +171,7 @@ export const saveProjectSnapshot = async (input: ProjectSnapshotInput): Promise<
     floorPlanFurnitureTransforms: input.floorPlanFurnitureTransforms,
     selectedFloorPlanRoomId: input.selectedFloorPlanRoomId,
     customGlbs,
+    scenePrefs: input.scenePrefs,
   };
   await runStoreRequest('readwrite', store => store.put(snapshot, ACTIVE_PROJECT_KEY));
   return snapshot.updatedAt;
@@ -214,6 +218,7 @@ export const loadProjectSnapshot = async (): Promise<RestoredProject | null> => 
     floorPlanFurnitureTransforms: snapshot.floorPlanFurnitureTransforms ?? {},
     selectedFloorPlanRoomId: snapshot.selectedFloorPlanRoomId ?? null,
     customGlbs,
+    scenePrefs: snapshot.scenePrefs,
   };
 };
 

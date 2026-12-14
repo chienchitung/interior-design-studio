@@ -51,6 +51,19 @@ test('sample apartment has zero opening warnings, reachable rooms, and valid wal
   assert.ok(report.furnitureRows.some((r) => r.key === 'bath_vanity'));
   assert.ok(report.furnitureRows.some((r) => r.key === 'bath_toilet'));
   assert.ok(report.furnitureRows.some((r) => r.key === 'bath_tub'));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'kitchen_fridge'));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'kitchen_sink'));
+  assert.ok(report.furnitureRows.some((r) => r.key === 'kitchen_hob'));
+
+  // Kitchen ergonomics and Taiwanese renovation budget tiers
+  assert.ok(report.kitchenErgonomics !== null, 'expected kitchen ergonomics report on sample apartment');
+  assert.equal(report.kitchenErgonomics.hasTriangle, true);
+  assert.equal(report.kitchenErgonomics.verdict, 'optimal');
+  assert.ok(report.kitchenErgonomics.prepCounterCm >= 60);
+  assert.equal(report.budgetEstimate.tiers.length, 3);
+  assert.ok(report.budgetEstimate.cabinetLinearMeters > 3);
+  assert.ok(report.budgetEstimate.tiers[0].minWan < report.budgetEstimate.tiers[1].minWan);
+  assert.ok(report.budgetEstimate.tiers[1].minWan < report.budgetEstimate.tiers[2].minWan);
 
   // Living sofa (-Z front) rotated 90° faces -X West directly toward TV console (+Z front rotated 90° faces +X East)
   assert.equal(roomFurniture['sample-living'].transforms.living_sofa?.rotationDeg, 90);
@@ -58,6 +71,7 @@ test('sample apartment has zero opening warnings, reachable rooms, and valid wal
 
   const md = formatSpaceSummaryMarkdown(report, layout.imageName);
   assert.ok(md.includes('Nordic Lounge Chair') && md.includes('坪'));
+  assert.ok(md.includes('廚房動線與檯面檢核') && md.includes('台灣常見裝修預算參考區間'));
   const csv = formatSpaceSummaryCsv(report);
   assert.ok(csv.startsWith('\uFEFF') && csv.includes('Nordic Lounge Chair'));
 });
@@ -84,7 +98,7 @@ test('spec sheet uses final local dimensions per room once and ignores orphaned 
   ]);
   const report = buildSpaceSummaryReport(layout, heightCm, furniture, sizes);
   assert.deepEqual(report.furnitureRows.map(r => [r.roomName, r.widthCm, r.depthCm, r.heightCm]), [
-    ['客餐廳', 63, 58, 89],
+    ['客餐廚空間', 63, 58, 89],
     ['主臥室', 56.7, 52.2, 80.1],
     ['全屋配置', 120, 60, 238.5],
   ]);

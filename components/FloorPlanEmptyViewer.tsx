@@ -10,18 +10,24 @@ import { FLOOR_PLAN_FURNISHING_ITEMS } from './FloorPlanFurnishingPanel';
 import { buildFloorPlanModel, checkPlacements, fitInitialPosition } from '../services/floorPlanModel';
 import {
   applyPhotorealisticRenderer,
+  CABINET_FINISH_PRESETS,
   computeShadowCameraConfig,
+  createCabinetFrontMaterial,
   createFabricFurnitureMaterial,
   createFloorMaterial,
   createPlasterWallMaterial,
   createRugMaterial,
   createWindowGlassMaterial,
   createWoodFurnitureMaterial,
+  DEFAULT_SCENE_PREFS,
   FLOOR_FINISH_PRESETS,
   LIGHTING_PRESETS,
+  resolveRoomFloorFinish,
   WALL_FINISH_PRESETS,
+  type CabinetFinishPreset,
   type FloorFinishPreset,
   type SceneLightingPreset,
+  type SceneMaterialPrefs,
   type WallFinishPreset,
 } from '../services/pbrMaterials';
 import {
@@ -57,10 +63,13 @@ interface FloorPlanEmptyViewerProps {
   selectedFurnishing?: EmptyRoomFurnishingKey | null;
   onSelectFurnishing?: (key: EmptyRoomFurnishingKey, roomId:string|null) => void;
   onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => void;
+  onDeleteFurnishing?: (key: EmptyRoomFurnishingKey) => void;
   realScenes?: File[];
   onSaveWalkCapture?: (imageDataUrl: string, styleLabel: string) => void;
   persistedCustomGlbs?: PersistedCustomGlb[];
   onCustomGlbsChange?: (glbs: PersistedCustomGlb[]) => void;
+  scenePrefs?: SceneMaterialPrefs;
+  onScenePrefsChange?: (prefs: SceneMaterialPrefs) => void;
 }
 
 const getFurnishingPalette = (style: DesignStyle) => {
@@ -126,6 +135,7 @@ const addFurnitureToScene = (
   targetRoomId?: string | null,
   transform?: FloorPlanFurnitureTransform,
   roomHeightCm = 280,
+  cabinetFinish: CabinetFinishPreset = 'style',
 ) => {
   if (furnishings.length === 0) return null;
 
@@ -136,6 +146,7 @@ const addFurnitureToScene = (
   const palette = getFurnishingPalette(style);
   const fabricMat = createFabricFurnitureMaterial(palette.fabric, 0.88);
   const woodMat = createWoodFurnitureMaterial(palette.wood, 0.54);
+  const cabinetMat = createCabinetFrontMaterial(cabinetFinish, woodMat);
   const accentMat = createFabricFurnitureMaterial(palette.accent, 0.84);
   const metalMat = new THREE.MeshStandardMaterial({ color: palette.metal, roughness: 0.24, metalness: 0.86, envMapIntensity: 1.2 });
   const applianceSteelMat = new THREE.MeshStandardMaterial({ color: 0xd5dce2, roughness: 0.28, metalness: 0.78, envMapIntensity: 1.15 });
@@ -181,7 +192,7 @@ const addFurnitureToScene = (
   const lift = kitchen ? (transform?.elevationCm ?? modules[kitchen].lift) : 0;
   if (kitchen) {
     buildKitchenModel(group, kitchen, furnitureSize(modules[kitchen].base, transform), {
-      wood: woodMat,
+      wood: cabinetMat,
       stone: counterStoneMat,
       steel: applianceSteelMat,
       hardware: metalMat,
@@ -350,10 +361,10 @@ const addFurnitureToScene = (
     const plinth = Math.min(0.08, h * 0.08);
     // Recessed plinth kickplate + main cabinet carcass
     addBox(group, [w - 0.02, plinth, d - 0.04], [x, plinth / 2, z - 0.01], darkMat);
-    addBox(group, [w, h - plinth, d - panel], [x, plinth + (h - plinth) / 2, z - panel / 2], woodMat, 0, 0.006);
+    addBox(group, [w, h - plinth, d - panel], [x, plinth + (h - plinth) / 2, z - panel / 2], cabinetMat, 0, 0.006);
     for(let i=0;i<count;i++){
       const cx=x-w/2+(i+.5)*w/count;
-      addBox(group,[w/count-gap,h-plinth-gap,panel],[cx,plinth+(h-plinth)/2,z+d/2-panel/2],woodMat,0,0.004);
+      addBox(group,[w/count-gap,h-plinth-gap,panel],[cx,plinth+(h-plinth)/2,z+d/2-panel/2],cabinetMat,0,0.004);
       const handleX=cx+(i%2?-1:1)*w/count*.38;
       addBox(group,[Math.min(.014,w/10),Math.min(.32,h*.35),Math.min(.016,panel)],[handleX,Math.min(1.08,h*0.52),z+d/2+0.004],metalMat,0,0.004);
     }
@@ -486,9 +497,9 @@ const addFurnitureToScene = (
       addCylinder(group, 0.022, 0.016, 0.24, [x + dx, 0.12, z + dz], woodMat, 14);
     });
     // Oak cabinet body + two drawers with brushed brass handles on +Z
-    addBox(group, [0.90, 0.52, 0.46], [x, 0.50, z], woodMat, 0, 0.014);
-    addBox(group, [0.84, 0.22, 0.018], [x, 0.61, z + 0.232], woodMat, 0, 0.006);
-    addBox(group, [0.84, 0.22, 0.018], [x, 0.37, z + 0.232], woodMat, 0, 0.006);
+    addBox(group, [0.90, 0.52, 0.46], [x, 0.50, z], cabinetMat, 0, 0.014);
+    addBox(group, [0.84, 0.22, 0.018], [x, 0.61, z + 0.232], cabinetMat, 0, 0.006);
+    addBox(group, [0.84, 0.22, 0.018], [x, 0.37, z + 0.232], cabinetMat, 0, 0.006);
     addBox(group, [0.16, 0.016, 0.02], [x, 0.61, z + 0.246], metalMat, 0, 0.005);
     addBox(group, [0.16, 0.016, 0.02], [x, 0.37, z + 0.246], metalMat, 0, 0.005);
     // White stone countertop + oval ceramic vessel sink
@@ -631,10 +642,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   selectedFurnishing = null,
   onSelectFurnishing,
   onFurnitureTransformChange,
+  onDeleteFurnishing,
   realScenes = [],
   onSaveWalkCapture,
   persistedCustomGlbs = [],
   onCustomGlbsChange,
+  scenePrefs,
+  onScenePrefsChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -646,8 +660,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const cameraViewRef = useRef(cameraView);
   const onSelectFurnishingRef = useRef(onSelectFurnishing);
   const onFurnitureTransformChangeRef = useRef(onFurnitureTransformChange);
+  const onDeleteFurnishingRef = useRef(onDeleteFurnishing);
+  onDeleteFurnishingRef.current = onDeleteFurnishing;
   const onCustomGlbsChangeRef = useRef(onCustomGlbsChange);
   onCustomGlbsChangeRef.current = onCustomGlbsChange;
+  const onScenePrefsChangeRef = useRef(onScenePrefsChange);
+  onScenePrefsChangeRef.current = onScenePrefsChange;
   const furnitureTransformsRef = useRef(furnitureTransforms);
   const selectionHelperRef = useRef<THREE.BoxHelper | null>(null);
 
@@ -686,9 +704,31 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   }, []);
 
   const [walking, setWalking] = useState(false);
-  const [lightingPreset, setLightingPreset] = useState<SceneLightingPreset>('daylight');
-  const [floorFinish, setFloorFinish] = useState<FloorFinishPreset>('oak');
-  const [wallFinish, setWallFinish] = useState<WallFinishPreset>('warm_white');
+  const [localScenePrefs, setLocalScenePrefs] = useState<SceneMaterialPrefs>(() => ({
+    ...DEFAULT_SCENE_PREFS,
+    ...(scenePrefs ?? {}),
+    roomFloorFinishes: { ...(scenePrefs?.roomFloorFinishes ?? {}) },
+  }));
+  const activePrefs = scenePrefs ?? localScenePrefs;
+  const { lightingPreset, floorFinish, roomFloorFinishes, wallFinish, cabinetFinish } = activePrefs;
+  const [floorEditScope, setFloorEditScope] = useState<'whole' | 'room'>('whole');
+  const updateScenePrefs = useCallback((updater: (prev: SceneMaterialPrefs) => SceneMaterialPrefs) => {
+    const base = scenePrefs ?? localScenePrefs;
+    const next = updater(base);
+    setLocalScenePrefs(next);
+    onScenePrefsChangeRef.current?.(next);
+  }, [scenePrefs, localScenePrefs]);
+  const setLightingPreset = (v: SceneLightingPreset) => updateScenePrefs((p) => ({ ...p, lightingPreset: v }));
+  const setFloorFinish = (v: FloorFinishPreset) => updateScenePrefs((p) => ({ ...p, floorFinish: v }));
+  const setRoomFloorFinish = (roomId: string, v: FloorFinishPreset | null) =>
+    updateScenePrefs((p) => {
+      const nextMap = { ...p.roomFloorFinishes };
+      if (v === null) delete nextMap[roomId];
+      else nextMap[roomId] = v;
+      return { ...p, roomFloorFinishes: nextMap };
+    });
+  const setWallFinish = (v: WallFinishPreset) => updateScenePrefs((p) => ({ ...p, wallFinish: v }));
+  const setCabinetFinish = (v: CabinetFinishPreset) => updateScenePrefs((p) => ({ ...p, cabinetFinish: v }));
   const [wallSnapEnabled, setWallSnapEnabled] = useState(true);
   const wallSnapRef = useRef(wallSnapEnabled);
   wallSnapRef.current = wallSnapEnabled;
@@ -1448,7 +1488,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const sizes: Partial<Record<EmptyRoomFurnishingKey, FurnitureSize>> = {};
       nextSizes.set(scope, sizes);
       return furniture.items.flatMap(key=>{
-        const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key],heightCm);
+        const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key],heightCm,cabinetFinish);
         if (!group) return [];
         sizes[key] = group.userData.size;
         Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId});
@@ -1488,7 +1528,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       furnitureGroupsRef.current.forEach(disposeGroup);
       furnitureGroupsRef.current = [];
     };
-  }, [roomFurniture, layout, style, targetRoomId, heightCm, onMeasurements, onPlacementWarnings]);
+  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, onMeasurements, onPlacementWarnings]);
 
   // A drag changes only the visible mesh. Release commits one undoable edit.
   React.useLayoutEffect(()=>{
@@ -1590,7 +1630,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       rig.pendantBulbMat.emissiveIntensity =
         lightingPreset === 'evening' ? 2.6 : lightingPreset === 'warm' ? 1.8 : 1.35;
 
-      const showStraightSeams = walking && FLOOR_FINISH_PRESETS[floorFinish].kind === 'wood';
+      const showStraightSeams =
+        walking &&
+        FLOOR_FINISH_PRESETS[floorFinish].kind === 'wood' &&
+        !layout.rooms.some((r) => resolveRoomFloorFinish(r.id, r.type, floorFinish, roomFloorFinishes) !== floorFinish);
       for (const child of scene.children) {
         if (child.name === 'WalkCeiling' || child.name === 'WalkPendants') child.visible = walking;
         else if (child.name === 'FloorJoints') child.visible = showStraightSeams;
@@ -1598,7 +1641,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     }
     if (structure) showWalls(structure, !walking && (lowWalls || cameraView === 'top') ? 55 : heightCm);
     invalidate.current();
-  }, [walking, lowWalls, cameraView, layout, heightCm, lightingPreset, floorFinish]);
+  }, [walking, lowWalls, cameraView, layout, heightCm, lightingPreset, floorFinish, roomFloorFinishes]);
 
   const prevFloorFinishRef = useRef<FloorFinishPreset>(floorFinish);
   useEffect(() => {
@@ -1614,12 +1657,115 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     invalidate.current();
   }, [floorFinish]);
 
+  // Per-room floor overlays (e.g. waterproof terrazzo tile in bathrooms, independent room overrides)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const existing = scene.getObjectByName('RoomFloors');
+    if (existing) {
+      scene.remove(existing);
+      existing.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          const m = obj.material as THREE.MeshStandardMaterial;
+          m.map?.dispose();
+          m.dispose();
+        }
+      });
+    }
+    const group = new THREE.Group();
+    group.name = 'RoomFloors';
+    for (const room of layout.rooms) {
+      if (room.polygon.length < 3) continue;
+      const resolved = resolveRoomFloorFinish(room.id, room.type, floorFinish, roomFloorFinishes);
+      if (resolved === floorFinish) continue;
+      const xs = room.polygon.map((p) => p.x);
+      const ys = room.polygon.map((p) => p.y);
+      const rw = Math.max(0.5, (Math.max(...xs) - Math.min(...xs)) / 100);
+      const rd = Math.max(0.5, (Math.max(...ys) - Math.min(...ys)) / 100);
+      const shape = new THREE.Shape(room.polygon.map((p) => new THREE.Vector2(p.x / 100, -p.y / 100)));
+      const mat = createFloorMaterial(resolved, true, rw, rd);
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.0025;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    if (group.children.length > 0) scene.add(group);
+    invalidate.current();
+    return () => {
+      scene.remove(group);
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          const m = obj.material as THREE.MeshStandardMaterial;
+          m.map?.dispose();
+          m.dispose();
+        }
+      });
+    };
+  }, [layout, floorFinish, roomFloorFinishes]);
+
   useEffect(() => {
     const rig = sceneRigRef.current;
     if (!rig) return;
     rig.wallMat.color.setHex(WALL_FINISH_PRESETS[wallFinish].colorHex);
     invalidate.current();
   }, [wallFinish]);
+
+  // 3D keyboard editing shortcuts for selected furniture or custom GLB (Arrows 5cm / Shift 1cm, R +90°, Delete remove)
+  useEffect(() => {
+    if (walking || showSpecModal) return;
+    if (!selectedFurnishing && !selectedCustomGlbId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      const step = e.shiftKey ? 1 : 5;
+      let dx = 0;
+      let dz = 0;
+      let rotate = false;
+      let remove = false;
+      if (e.key === 'ArrowLeft') dx = -step;
+      else if (e.key === 'ArrowRight') dx = step;
+      else if (e.key === 'ArrowUp') dz = -step;
+      else if (e.key === 'ArrowDown') dz = step;
+      else if (e.key === 'r' || e.key === 'R') rotate = true;
+      else if (e.key === 'Delete' || e.key === 'Backspace') remove = true;
+      else return;
+
+      e.preventDefault();
+      if (selectedCustomGlbId) {
+        if (remove) {
+          removeCustomGlb(selectedCustomGlbId);
+        } else {
+          updateCustomGlb(selectedCustomGlbId, (asset) => ({
+            ...asset,
+            xCm: asset.xCm + dx,
+            zCm: asset.zCm + dz,
+            rotationDeg: rotate ? (asset.rotationDeg + 90) % 360 : asset.rotationDeg,
+          }));
+        }
+        return;
+      }
+      if (selectedFurnishing) {
+        if (remove) {
+          onDeleteFurnishingRef.current?.(selectedFurnishing);
+          return;
+        }
+        const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+        onFurnitureTransformChangeRef.current?.(selectedFurnishing, {
+          ...prev,
+          offsetXcm: prev.offsetXcm + dx,
+          offsetZcm: prev.offsetZcm + dz,
+          rotationDeg: rotate ? (prev.rotationDeg + 90) % 360 : prev.rotationDeg,
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [walking, showSpecModal, selectedFurnishing, selectedCustomGlbId, updateCustomGlb, removeCustomGlb]);
 
   useEffect(() => {
     invalidate.current();
@@ -1788,7 +1934,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Top-Left: Calm single-line architectural status pill */}
       <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
         <div className="flex flex-wrap items-center gap-2 rounded-full border border-neutral-800/90 bg-neutral-950/85 px-3 py-1.5 text-xs text-neutral-300 shadow-lg backdrop-blur-md">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
             spaceReport.calibrated
               ? 'bg-emerald-500/15 text-emerald-300'
               : 'bg-amber-500/15 text-amber-200'
@@ -1799,28 +1945,28 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           <span className="font-bold tabular-nums text-white">
             約 {spaceReport.totalAreaPing.toFixed(1)} 坪
           </span>
-          <span className="hidden text-[11px] tabular-nums text-neutral-400 sm:inline">
+          <span className="hidden text-xs tabular-nums text-neutral-400 sm:inline">
             {spaceReport.totalAreaSqM.toFixed(1)} m² · 高 {heightCm} cm
           </span>
           {activeRoomName && (
-            <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-200">
+            <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-xs font-bold text-indigo-200">
               {activeRoomName}
             </span>
           )}
           {customGlbs.length > 0 && (
-            <span className="rounded-full bg-teal-500/20 px-2 py-0.5 text-[10px] font-bold text-teal-200">
+            <span className="rounded-full bg-teal-500/20 px-2 py-0.5 text-xs font-bold text-teal-200">
               {customGlbs.length} 件 GLB
             </span>
           )}
         </div>
         {!layout.locked && !spaceReport.calibrated && (
-          <div className="rounded-full border border-indigo-500/30 bg-neutral-950/85 px-3 py-1 text-[11px] text-indigo-200 backdrop-blur-md">
+          <div className="rounded-full border border-indigo-500/30 bg-neutral-950/85 px-3 py-1 text-xs text-indigo-200 backdrop-blur-md">
             點擊任一直牆可輸入實測長度校正全圖比例
           </div>
         )}
         {hudWarnings.length > 0 && (
-          <div role="alert" className="flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-neutral-950/90 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg backdrop-blur-md">
-            <AlertTriangle size={12} className="flex-shrink-0 text-amber-400" />
+          <div role="alert" className="flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-neutral-950/90 px-3 py-1.5 text-xs text-amber-200 shadow-lg backdrop-blur-md">
+            <AlertTriangle size={13} className="flex-shrink-0 text-amber-400" />
             <span>{hudWarnings.join(' · ')}</span>
           </div>
         )}
@@ -1847,7 +1993,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             <ChevronDown size={13} className={`transition-transform ${openMenu === 'tools' ? 'rotate-180' : ''}`} />
           </button>
           {openMenu === 'tools' && (
-            <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-1.5 text-left shadow-2xl backdrop-blur-xl">
+            <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-1.5 text-left shadow-2xl backdrop-blur-xl">
               <button
                 type="button"
                 onClick={() => {
@@ -1858,8 +2004,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               >
                 <FileSpreadsheet size={15} className="mt-0.5 flex-shrink-0 text-indigo-300" />
                 <div>
-                  <div className="text-xs font-bold text-white">空間規格表 (BOM)</div>
-                  <div className="text-[10px] font-normal text-neutral-400">查看各室坪數與家具尺寸清單</div>
+                  <div className="text-xs font-bold text-white">空間規格表與提案書</div>
+                  <div className="text-xs font-normal text-neutral-400">坪數、尺寸清單、廚具三角與預算估價</div>
                 </div>
               </button>
               <button
@@ -1874,7 +2020,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 <Upload size={15} className="mt-0.5 flex-shrink-0 text-teal-300" />
                 <div>
                   <div className="text-xs font-bold text-white">{glbLoading ? '載入 GLB 中…' : '匯入寫實 GLB 家具'}</div>
-                  <div className="text-[10px] font-normal text-neutral-400">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
+                  <div className="text-xs font-normal text-neutral-400">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
                 </div>
               </button>
               {cameraView !== 'top' && (
@@ -1890,7 +2036,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   <Layers size={15} className="mt-0.5 flex-shrink-0 text-amber-300" />
                   <div>
                     <div className="text-xs font-bold text-white">{lowWalls ? '恢復完整牆高' : '降低牆面高度'}</div>
-                    <div className="text-[10px] font-normal text-neutral-400">減少遮擋，清楚檢視室內格局</div>
+                    <div className="text-xs font-normal text-neutral-400">減少遮擋，清楚檢視室內格局</div>
                   </div>
                 </button>
               )}
@@ -1907,7 +2053,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 <Download size={15} className="mt-0.5 flex-shrink-0 text-neutral-300" />
                 <div>
                   <div className="text-xs font-bold text-white">{exporting ? '匯出中…' : '匯出 3D 模型 (.glb)'}</div>
-                  <div className="text-[10px] font-normal text-neutral-400">下載可匯入 Blender / SketchUp 的模型檔</div>
+                  <div className="text-xs font-normal text-neutral-400">下載可匯入 Blender / SketchUp 的模型檔</div>
                 </div>
               </button>
             </div>
@@ -1933,7 +2079,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {liveClearances && liveClearances.clearances.length > 0 && (
         <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
           {(liveClearances.snappedX || liveClearances.snappedZ) && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-300">
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
               <Magnet size={11} />已貼牆
             </span>
           )}
@@ -1951,7 +2097,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               </span>
             );
           })}
-          <span className="hidden text-[10px] font-normal text-neutral-500 sm:inline">按住 Shift 暫停磁吸</span>
+          <span className="hidden text-xs font-normal text-neutral-400 sm:inline">按住 Shift 暫停磁吸</span>
         </div>
       )}
 
@@ -1988,12 +2134,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         >
           <div className="min-w-0 pr-1">
             <p className="max-w-44 truncate font-bold text-teal-200">{selectedCustomGlb.name}</p>
-            <p className="text-[11px] tabular-nums text-neutral-400">
+            <p className="text-xs tabular-nums text-neutral-400">
               {Math.round(selectedCustomGlb.baseWidthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseDepthCm * selectedCustomGlb.scale)} × {Math.round(selectedCustomGlb.baseHeightCm * selectedCustomGlb.scale)} cm
-              {cameraView === 'top' ? ' · 可拖曳移動' : ' · 切俯視可拖曳'}
+              {cameraView === 'top' ? ' · 可拖曳或方向鍵移動' : ' · 方向鍵微調 / R 轉向'}
             </p>
           </div>
-          <label className="flex items-center gap-1.5 text-[11px] text-neutral-300">
+          <label className="flex items-center gap-1.5 text-xs text-neutral-300">
             比例
             <input
               type="range"
@@ -2028,6 +2174,44 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             onClick={() => setSelectedCustomGlbId(null)}
             className="px-1 text-neutral-400 hover:text-white"
           >✕</button>
+        </div>
+      )}
+
+      {/* Contextual Selected Furniture Quick Shortcut Bar */}
+      {!selectedCustomGlb && !selectedWall && selectedFurnishing && (
+        <div
+          className="absolute bottom-20 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-indigo-400/35 bg-neutral-950/92 px-3.5 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <span className="font-bold text-indigo-200">
+            {FLOOR_PLAN_FURNISHING_ITEMS.find((item) => item.key === kindOf(selectedFurnishing))?.name ?? selectedFurnishing}
+          </span>
+          <span className="hidden text-neutral-300 sm:inline">
+            方向鍵 5cm（Shift 1cm）· R 轉 90° · Del 移除
+          </span>
+          {onFurnitureTransformChange && (
+            <button
+              type="button"
+              onClick={() => {
+                const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+                onFurnitureTransformChange(selectedFurnishing, { ...prev, rotationDeg: (prev.rotationDeg + 90) % 360 });
+              }}
+              className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 font-bold hover:bg-neutral-800"
+              title="旋轉 90° (快捷鍵 R)"
+            >
+              <RotateCw size={12} />90°
+            </button>
+          )}
+          {onDeleteFurnishing && (
+            <button
+              type="button"
+              onClick={() => onDeleteFurnishing(selectedFurnishing)}
+              className="flex items-center gap-1 rounded-lg border border-red-900/60 bg-red-950/50 px-2 py-1 font-bold text-red-200 hover:bg-red-900/60"
+              title="移除此項目 (快捷鍵 Delete)"
+            >
+              <Trash2 size={12} />移除
+            </button>
+          )}
         </div>
       )}
 
@@ -2079,7 +2263,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </button>
 
           {openMenu === 'scene' && (
-            <div className="absolute bottom-full left-1/2 z-30 mb-3 w-80 -translate-x-1/2 rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3.5 shadow-2xl backdrop-blur-xl">
+            <div className="absolute bottom-full left-1/2 z-30 mb-3 max-h-[70vh] w-80 -translate-x-1/2 overflow-y-auto rounded-2xl border border-neutral-700/90 bg-neutral-950/95 p-3.5 shadow-2xl backdrop-blur-xl">
               <div>
                 <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">光線氛圍</p>
                 <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="光線氛圍">
@@ -2100,36 +2284,81 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 </div>
               </div>
               <div className="mt-3 border-t border-neutral-800 pt-2.5">
-                <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">地板材質</p>
-                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="地板材質">
-                  {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
-                    <button
-                      type="button"
-                      key={key}
-                      onClick={() => setFloorFinish(key)}
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                        floorFinish === key
-                          ? 'bg-white text-black'
-                          : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
-                      }`}
-                    >
-                      {FLOOR_FINISH_PRESETS[key].label}
-                    </button>
-                  ))}
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold tracking-wider text-neutral-400">地板材質</p>
+                  {targetRoomId && activeRoomName && (
+                    <div className="flex rounded-lg border border-neutral-800 bg-neutral-900 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setFloorEditScope('whole')}
+                        className={`rounded-md px-2 py-0.5 font-semibold ${floorEditScope === 'whole' ? 'bg-neutral-700 text-white' : 'text-neutral-400 hover:text-white'}`}
+                      >
+                        全屋
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFloorEditScope('room')}
+                        className={`rounded-md px-2 py-0.5 font-semibold ${floorEditScope === 'room' ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white'}`}
+                      >
+                        僅{activeRoomName}
+                      </button>
+                    </div>
+                  )}
                 </div>
+                {(() => {
+                  const editingRoom = floorEditScope === 'room' && targetRoomId
+                    ? layout.rooms.find((r) => r.id === targetRoomId) ?? null
+                    : null;
+                  const activeFloor = editingRoom
+                    ? resolveRoomFloorFinish(editingRoom.id, editingRoom.type, floorFinish, roomFloorFinishes)
+                    : floorFinish;
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="地板材質">
+                        {(Object.keys(FLOOR_FINISH_PRESETS) as FloorFinishPreset[]).map(key => (
+                          <button
+                            type="button"
+                            key={key}
+                            onClick={() =>
+                              editingRoom
+                                ? setRoomFloorFinish(editingRoom.id, key)
+                                : setFloorFinish(key)
+                            }
+                            className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              activeFloor === key
+                                ? 'bg-white text-black'
+                                : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
+                            }`}
+                          >
+                            {FLOOR_FINISH_PRESETS[key].label}
+                          </button>
+                        ))}
+                      </div>
+                      {editingRoom && roomFloorFinishes[editingRoom.id] && (
+                        <button
+                          type="button"
+                          onClick={() => setRoomFloorFinish(editingRoom.id, null)}
+                          className="mt-1.5 w-full rounded-lg border border-neutral-800 py-1 text-xs text-neutral-400 hover:text-white"
+                        >
+                          恢復{editingRoom.name}預設地板
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
               <div className="mt-3 border-t border-neutral-800 pt-2.5">
-                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">牆面色調</p>
-                <div className="grid grid-cols-2 gap-1" role="group" aria-label="牆面色調">
+                <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">牆面色調</p>
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="牆面色調">
                   {(Object.keys(WALL_FINISH_PRESETS) as WallFinishPreset[]).map(key => (
                     <button
                       type="button"
                       key={key}
                       onClick={() => setWallFinish(key)}
-                      className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                         wallFinish === key
                           ? 'bg-white text-black'
-                          : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white'
+                          : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
                       }`}
                     >
                       <span
@@ -2137,6 +2366,29 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                         style={{ backgroundColor: WALL_FINISH_PRESETS[key].swatchHex }}
                       />
                       <span>{WALL_FINISH_PRESETS[key].label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-3 border-t border-neutral-800 pt-2.5">
+                <p className="mb-2 text-xs font-bold tracking-wider text-neutral-400">系統櫃門片</p>
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="系統櫃門片">
+                  {(Object.keys(CABINET_FINISH_PRESETS) as CabinetFinishPreset[]).map(key => (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => setCabinetFinish(key)}
+                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                        cabinetFinish === key
+                          ? 'bg-white text-black'
+                          : 'bg-neutral-900 text-neutral-200 hover:bg-neutral-800 hover:text-white'
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 flex-shrink-0 rounded-full border border-black/25"
+                        style={{ background: CABINET_FINISH_PRESETS[key].swatchHex }}
+                      />
+                      <span>{CABINET_FINISH_PRESETS[key].label}</span>
                     </button>
                   ))}
                 </div>

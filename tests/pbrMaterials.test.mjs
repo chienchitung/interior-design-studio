@@ -2,15 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildNeuralCameraPose,
+  CABINET_FINISH_PRESETS,
   computeShadowCameraConfig,
+  createCabinetFrontMaterial,
   createFabricFurnitureMaterial,
   createFloorMaterial,
   createPlasterWallMaterial,
   createRugMaterial,
   createWindowGlassMaterial,
   createWoodFurnitureMaterial,
+  DEFAULT_SCENE_PREFS,
   FLOOR_FINISH_PRESETS,
   LIGHTING_PRESETS,
+  resolveRoomFloorFinish,
   WALL_FINISH_PRESETS,
 } from '../services/pbrMaterials.ts';
 
@@ -56,6 +60,12 @@ test('PBR material helpers work safely in headless environments and expose prese
     ['ash', 'herringbone', 'marble', 'oak', 'parquet_square', 'terrazzo', 'walnut'],
   );
   assert.deepEqual(Object.keys(WALL_FINISH_PRESETS).sort(), ['sage_green', 'slate_gray', 'wabi_beige', 'warm_white']);
+  assert.deepEqual(
+    Object.keys(CABINET_FINISH_PRESETS).sort(),
+    ['charcoal', 'cream_white', 'nordic_oak', 'sage_green', 'style'],
+  );
+  assert.equal(DEFAULT_SCENE_PREFS.floorFinish, 'oak');
+  assert.equal(DEFAULT_SCENE_PREFS.cabinetFinish, 'style');
 
   const floor = createFloorMaterial('parquet_square', true, 6, 4);
   const oak = createFloorMaterial('oak', true, 6, 4);
@@ -69,4 +79,25 @@ test('PBR material helpers work safely in headless environments and expose prese
   assert.ok(floor.roughness > 0 && oak.roughness > 0.6 && marble.roughness < 0.3 && wall.roughness > 0.8);
   assert.ok(wood.roughness > 0 && fabric.roughness > 0.8);
   assert.ok(rug.roughness > 0.9 && glass.transparent === true);
+
+  const styleCabinet = createCabinetFrontMaterial('style', wood);
+  const sageCabinet = createCabinetFrontMaterial('sage_green', wood);
+  const oakCabinet = createCabinetFrontMaterial('nordic_oak', wood);
+  assert.equal(styleCabinet, wood);
+  assert.notEqual(sageCabinet, wood);
+  assert.ok(sageCabinet.roughness > 0.4 && oakCabinet.roughness > 0.5);
+});
+
+test('resolveRoomFloorFinish defaults wet rooms to waterproof terrazzo and honors explicit overrides', () => {
+  assert.equal(resolveRoomFloorFinish('sample-bath', 'Bathroom', 'oak', {}), 'terrazzo');
+  assert.equal(resolveRoomFloorFinish('r2', 'laundry', 'oak', {}), 'terrazzo');
+  assert.equal(resolveRoomFloorFinish('sample-living', 'Living Room', 'oak', {}), 'oak');
+  assert.equal(
+    resolveRoomFloorFinish('sample-bath', 'Bathroom', 'oak', { 'sample-bath': 'marble' }),
+    'marble',
+  );
+  assert.equal(
+    resolveRoomFloorFinish('sample-living', 'Living Room', 'oak', { 'sample-living': 'parquet_square' }),
+    'parquet_square',
+  );
 });

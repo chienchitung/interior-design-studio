@@ -45,6 +45,32 @@ export interface FurnitureBomRow {
   source: 'parametric' | 'custom_glb';
 }
 
+export interface KitchenErgonomicsReport {
+  roomName: string;
+  totalCabinetRunCm: number;
+  prepCounterCm: number;
+  hasTriangle: boolean;
+  fridgeToSinkCm?: number;
+  sinkToHobCm?: number;
+  hobToFridgeCm?: number;
+  perimeterCm?: number;
+  verdict: 'optimal' | 'compact' | 'stretched' | 'partial';
+  summary: string;
+}
+
+export interface RenovationBudgetTier {
+  id: 'light' | 'standard' | 'premium';
+  label: string;
+  desc: string;
+  minWan: number;
+  maxWan: number;
+}
+
+export interface RenovationBudgetEstimate {
+  cabinetLinearMeters: number;
+  tiers: RenovationBudgetTier[];
+}
+
 export interface SpaceSummaryReport {
   totalAreaSqM: number;
   totalAreaPing: number;
@@ -54,6 +80,8 @@ export interface SpaceSummaryReport {
   openingCount: number;
   rooms: RoomAreaStat[];
   furnitureRows: FurnitureBomRow[];
+  kitchenErgonomics: KitchenErgonomicsReport | null;
+  budgetEstimate: RenovationBudgetEstimate;
 }
 
 export interface CustomGlbSpec {
@@ -118,6 +146,135 @@ export type ModelSizesByRoom = Map<string, Partial<Record<EmptyRoomFurnishingKey
 
 const cm = (value: number) => Math.round(value * 10) / 10;
 
+function computeKitchenErgonomics(
+  layout: EmptySpaceLayout,
+  roomFurniture: RoomFurniture,
+  furnitureRows: FurnitureBomRow[],
+): KitchenErgonomicsReport | null {
+  for (const [scope, bundle] of Object.entries(roomFurniture)) {
+    const kitchenKeys = bundle.items.filter((k) => isKitchen(kindOf(k)));
+    if (kitchenKeys.length === 0) continue;
+    const roomName = scope === 'whole' ? '全屋配置' : layout.rooms.find((r) => r.id === scope)?.name;
+    if (roomName === undefined) continue;
+
+    const roomRows = furnitureRows.filter(
+      (r) => r.source === 'parametric' && r.roomName === roomName && isKitchen(kindOf(r.key as EmptyRoomFurnishingKey)),
+    );
+    const totalCabinetRunCm = Math.round(
+      roomRows
+        .filter((r) => !['kitchen_upper', 'kitchen_hood'].includes(kindOf(r.key as EmptyRoomFurnishingKey)))
+        .reduce((sum, r) => sum + r.widthCm, 0),
+    );
+    const prepCounterCm = Math.round(
+      roomRows
+        .filter((r) =>
+          ['kitchen_base', 'kitchen_dishwasher', 'kitchen_island'].includes(kindOf(r.key as EmptyRoomFurnishingKey)),
+        )
+        .reduce((sum, r) => sum + r.widthCm, 0),
+    );
+
+    const posOf = (target: 'kitchen_fridge' | 'kitchen_sink' | 'kitchen_hob') => {
+      const k = kitchenKeys.find((item) => kindOf(item) === target);
+      if (!k) return null;
+      const t = bundle.transforms[k];
+      if (!t?.originCm) return null;
+      return { x: t.originCm.x + (t.offsetXcm ?? 0), y: t.originCm.y + (t.offsetZcm ?? 0) };
+    };
+
+    const fridge = posOf('kitchen_fridge');
+    const sink = posOf('kitchen_sink');
+    const hob = posOf('kitchen_hob');
+
+    if (fridge && sink && hob) {
+      const dist = (a: Point2D, b: Point2D) => Math.round(Math.hypot(a.x - b.x, a.y - b.y));
+      const fridgeToSinkCm = dist(fridge, sink);
+      const sinkToHobCm = dist(sink, hob);
+      const hobToFridgeCm = dist(hob, fridge);
+      const perimeterCm = fridgeToSinkCm + sinkToHobCm + hobToFridgeCm;
+      const verdict: KitchenErgonomicsReport['verdict'] =
+        perimeterCm < 360 ? 'compact' : perimeterCm > 790 ? 'stretched' : 'optimal';
+      const summary =
+        verdict === 'optimal'
+          ? `冰箱 → 水槽 → 爐灶總動線 ${(perimeterCm / 100).toFixed(1)} m，落在黃金三角舒適範圍（3.6–7.9 m）${prepCounterCm >= 60 ? '，備餐檯面充裕' : '，建議備餐檯面達 60 cm 以上'}。`
+          : verdict === 'compact'
+            ? `工作動線較緊湊（總長 ${(perimeterCm / 100).toFixed(1)} m），拿取省步數；請確認冰箱開門與料理轉身空間。`
+            : `工作動線偏長（總長 ${(perimeterCm / 100).toFixed(1)} m），建議拉近冰箱、水槽與爐灶距離以減少來回走動。`;
+      return {
+        roomName,
+        totalCabinetRunCm,
+        prepCounterCm,
+        hasTriangle: true,
+        fridgeToSinkCm,
+        sinkToHobCm,
+        hobToFridgeCm,
+        perimeterCm,
+        verdict,
+        summary,
+      };
+    }
+
+    return {
+      roomName,
+      totalCabinetRunCm,
+      prepCounterCm,
+      hasTriangle: false,
+      verdict: 'partial',
+      summary: `已配置廚具總長 ${(totalCabinetRunCm / 100).toFixed(1)} m（備餐檯面 ${prepCounterCm} cm）；齊備冰箱、水槽與爐灶後即可自動評估工作三角。`,
+    };
+  }
+  return null;
+}
+
+function estimateRenovationBudget(
+  totalAreaPing: number,
+  furnitureRows: FurnitureBomRow[],
+): RenovationBudgetEstimate {
+  const cabinetKinds = new Set([
+    'wardrobe',
+    'bookcase',
+    'bath_vanity',
+    'kitchen_base',
+    'kitchen_sink',
+    'kitchen_hob',
+    'kitchen_dishwasher',
+    'kitchen_tall',
+    'kitchen_island',
+  ]);
+  const cabinetCm = furnitureRows
+    .filter((row) => row.source === 'parametric' && cabinetKinds.has(kindOf(row.key as EmptyRoomFurnishingKey)))
+    .reduce((sum, row) => sum + row.widthCm, 0);
+  const cabinetLinearMeters = Number((cabinetCm / 100).toFixed(1));
+  const ping = Math.max(1, totalAreaPing);
+  const round5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
+
+  return {
+    cabinetLinearMeters,
+    tiers: [
+      {
+        id: 'light',
+        label: '輕裝修（油漆＋地板＋軟裝）',
+        desc: '保留原格局、基礎地板牆面與現成家具為主',
+        minWan: round5(ping * 4.2 + cabinetLinearMeters * 1.5),
+        maxWan: round5(ping * 6.2 + cabinetLinearMeters * 2.2),
+      },
+      {
+        id: 'standard',
+        label: '北歐標準（系統櫃＋木作＋廚衛）',
+        desc: '台灣最常見實住配置，含系統收納與照明工程',
+        minWan: round5(ping * 6.8 + cabinetLinearMeters * 2.4),
+        maxWan: round5(ping * 9.5 + cabinetLinearMeters * 3.2),
+      },
+      {
+        id: 'premium',
+        label: '訂製精裝（實木石材＋全室客製）',
+        desc: '天然石材、訂製木作、智慧燈控與高階廚衛設備',
+        minWan: round5(ping * 10.5 + cabinetLinearMeters * 3.5),
+        maxWan: round5(ping * 14.5 + cabinetLinearMeters * 4.8),
+      },
+    ],
+  };
+}
+
 export function buildSpaceSummaryReport(
   layout: EmptySpaceLayout,
   heightCm: number,
@@ -145,6 +302,7 @@ export function buildSpaceSummaryReport(
     Math.max(0, layout.bounds.maxY - layout.bounds.minY) /
     10000;
   const totalAreaSqM = outlineSqM > 0 ? outlineSqM : roomsSumSqM > 0 ? roomsSumSqM : boundsSqM;
+  const totalAreaPing = sqMToPing(totalAreaSqM);
 
   const furnitureRows: FurnitureBomRow[] = [];
   for (const [scope, bundle] of Object.entries(roomFurniture)) {
@@ -185,19 +343,21 @@ export function buildSpaceSummaryReport(
 
   return {
     totalAreaSqM,
-    totalAreaPing: sqMToPing(totalAreaSqM),
+    totalAreaPing,
     calibrated: layout.scale.confidence === 'calibrated',
     heightCm,
     wallCount: layout.walls.length,
     openingCount: layout.openings.length,
     rooms: roomStats,
     furnitureRows,
+    kitchenErgonomics: computeKitchenErgonomics(layout, roomFurniture, furnitureRows),
+    budgetEstimate: estimateRenovationBudget(totalAreaPing, furnitureRows),
   };
 }
 
 export function formatSpaceSummaryMarkdown(report: SpaceSummaryReport, projectName: string): string {
   const lines = [
-    `# 空間與家具規格清單 — ${projectName}`,
+    `# 空間與家具規格提案書 — ${projectName}`,
     '',
     `- **比例狀態**：${report.calibrated ? '已實測校正' : '估算草稿（建議現場覆核）'}`,
     `- **室內面積**：約 ${report.totalAreaSqM.toFixed(1)} m²（約 ${report.totalAreaPing.toFixed(1)} 坪）`,
@@ -205,6 +365,29 @@ export function formatSpaceSummaryMarkdown(report: SpaceSummaryReport, projectNa
     `- **結構幾何**：牆體 ${report.wallCount} 段 · 門窗開口 ${report.openingCount} 處`,
     '',
   ];
+
+  if (report.kitchenErgonomics) {
+    const k = report.kitchenErgonomics;
+    lines.push(
+      '## 廚房動線與檯面檢核',
+      '',
+      `- **空間**：${k.roomName} · 廚具總長 ${(k.totalCabinetRunCm / 100).toFixed(1)} m · 備餐檯面 ${k.prepCounterCm} cm`,
+      ...(k.hasTriangle
+        ? [`- **工作三角**：冰箱→水槽 ${k.fridgeToSinkCm} cm / 水槽→爐灶 ${k.sinkToHobCm} cm / 爐灶→冰箱 ${k.hobToFridgeCm} cm（總長 ${((k.perimeterCm ?? 0) / 100).toFixed(1)} m）`]
+        : []),
+      `- **檢核建議**：${k.summary}`,
+      '',
+    );
+  }
+
+  lines.push(
+    '## 台灣常見裝修預算參考區間（依坪數與櫃體長度粗估，實際以現場丈量報價為準）',
+    '',
+    ...report.budgetEstimate.tiers.map(
+      (t) => `- **${t.label}**：約 NT$ ${t.minWan}–${t.maxWan} 萬（${t.desc}）`,
+    ),
+    '',
+  );
 
   if (report.rooms.length > 0) {
     lines.push('## 分區面積一覽', '', '| 空間名稱 | 面積 (m²) | 面積 (坪) | 已配置家具數 |', '| --- | ---: | ---: | ---: |');

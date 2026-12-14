@@ -168,3 +168,28 @@ test('cabinet footprints follow calibrated rotation but do not scale height', ()
   assert.deepEqual(transforms.kitchen_hob.dimensions, { width: 81, depth: 60 });
   assert.equal(reviewMatches(layout, raw)[0].items[0].footprint, undefined);
 });
+
+test('bathroom fixtures infer bath use and calibrate vanity and tub footprints', () => {
+  const calibrated = { ...layout, scale: { confidence: 'calibrated', cmPerPixel: 1 } };
+  const raw = [
+    {
+      room: 2,
+      items: [
+        { key: 'bath_vanity', box: [150, 560, 240, 680], rotation: 0 },
+        { key: 'bath_toilet', box: [260, 580, 380, 630], rotation: 0 },
+        { key: 'bath_tub', box: [500, 620, 620, 780], rotation: 0 },
+      ],
+    },
+  ];
+  const suggestions = reviewMatches(calibrated, raw);
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].use, 'bath');
+  assert.deepEqual(
+    suggestions[0].items.map((i) => i.key),
+    ['bath_vanity', 'bath_toilet', 'bath_tub'],
+  );
+  const { layout: nextLayout, furniture } = applySuggestions(calibrated, {}, suggestions);
+  assert.equal(nextLayout.rooms[1].type, 'Bathroom');
+  assert.deepEqual(furniture['2'].transforms.bath_vanity.dimensions, { width: 120, depth: 54 });
+  assert.deepEqual(furniture['2'].transforms.bath_tub.dimensions, { width: 160, depth: 72 });
+});

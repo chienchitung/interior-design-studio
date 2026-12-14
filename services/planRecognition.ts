@@ -39,6 +39,9 @@ export const symbols = {
   kitchen_hob: ['爐櫃', modules.kitchen_hob.base.width, modules.kitchen_hob.base.depth],
   kitchen_fridge: ['冰箱', modules.kitchen_fridge.base.width, modules.kitchen_fridge.base.depth],
   kitchen_base: ['下櫃', modules.kitchen_base.base.width, modules.kitchen_base.base.depth],
+  bath_vanity: ['洗手台浴櫃', 92, 50],
+  bath_toilet: ['馬桶', 42, 66],
+  bath_tub: ['浴缸', 152, 76],
 } as const satisfies Partial<Record<EmptyRoomFurnishingKey, readonly [string, number, number]>>;
 export type SymbolKey = keyof typeof symbols;
 export interface SymbolMatch {
@@ -111,6 +114,7 @@ function inferUse(items: SymbolMatch[]): Use | undefined {
   const has = (k: SymbolKey) => items.some((item) => item.key === k);
   if (has('bedroom_bed')) return 'bedroom';
   if (has('living_sofa')) return has('dining_set') ? 'combined' : 'living';
+  if (has('bath_toilet') || has('bath_tub') || has('bath_vanity')) return 'bath';
   if (has('kitchen_hob')) return 'kitchen';
   if (has('dining_set')) return 'dining';
 }
@@ -149,8 +153,8 @@ export function reviewMatches(layout: EmptySpaceLayout, raw: unknown): Suggestio
       const [, sw, sh] = symbols[key];
       if (w / sw < 0.4 || w / sw > 2 || h / sh < 0.4 || h / sh > 2) continue;
       const match: SymbolMatch = { key, center, rotation, scale: closestScale((w / sw + h / sh) / 2) };
-      // A plan gives us a footprint, never the height of the cabinet.
-      if (key === 'wardrobe' || key === 'bookcase' || isKitchen(key)) {
+      // A plan gives us a footprint, never the height of the cabinet or fixture.
+      if (key === 'wardrobe' || key === 'bookcase' || key === 'bath_vanity' || key === 'bath_tub' || isKitchen(key)) {
         match.scale = 1;
         if (layout.scale.confidence === 'calibrated') {
           match.footprint = { width: Math.round(w * 10) / 10, depth: Math.round(h * 10) / 10 };
