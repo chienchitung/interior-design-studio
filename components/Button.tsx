@@ -16,13 +16,13 @@ const Button: React.FC<ButtonProps> = ({
   title,
   ...props 
 }) => {
-  const baseStyles = "inline-flex items-center justify-center px-4 py-2 rounded-lg font-medium transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-neutral-900 disabled:opacity-50 disabled:cursor-not-allowed";
+  const baseStyles = "inline-flex items-center justify-center px-4 py-2 rounded-full font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#96a585]/60 disabled:opacity-45 disabled:cursor-not-allowed";
   
   const variants = {
-    primary: "bg-indigo-600 hover:bg-indigo-700 text-white focus:ring-indigo-500 shadow-lg shadow-indigo-900/20",
-    secondary: "bg-neutral-700 hover:bg-neutral-600 text-white focus:ring-neutral-500",
-    outline: "border border-neutral-600 hover:border-neutral-500 text-neutral-300 hover:text-white focus:ring-neutral-500 bg-transparent",
-    ghost: "text-neutral-400 hover:text-white hover:bg-neutral-800 focus:ring-neutral-500"
+    primary: "bg-[#f4f1ea] hover:bg-white text-[#141413] shadow-sm active:scale-[0.99]",
+    secondary: "bg-white/[0.08] hover:bg-white/[0.13] text-[#f4f1ea]",
+    outline: "bg-white/[0.05] hover:bg-white/[0.1] text-neutral-200 hover:text-white",
+    ghost: "text-neutral-400 hover:text-white hover:bg-white/[0.06]"
   };
 
   return (

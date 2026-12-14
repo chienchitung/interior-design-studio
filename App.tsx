@@ -1571,27 +1571,27 @@ const App: React.FC = () => {
       )}
 
       {/* Sidebar Controls */}
-      <aside className={`flex-shrink-0 bg-neutral-900/95 flex flex-col overflow-y-auto z-10 transition-all duration-300 ${
+      <aside className={`flex-shrink-0 bg-[#151517] flex flex-col overflow-y-auto z-10 transition-all duration-300 ${
         isSidebarCollapsed
           ? 'w-full lg:w-0 h-0 lg:h-full opacity-0 pointer-events-none border-b-0 lg:border-r-0 overflow-hidden'
-          : 'w-full lg:w-[296px] xl:w-[324px] 2xl:w-[368px] h-[42%] lg:h-full border-b lg:border-b-0 lg:border-r border-neutral-800/80 opacity-100'
+          : 'w-full lg:w-[296px] xl:w-[324px] 2xl:w-[368px] h-[42%] lg:h-full border-b lg:border-b-0 lg:border-r border-white/[0.06] opacity-100'
       }`}>
-	        <div className="px-4 xl:px-5 py-3.5 border-b border-neutral-800/80 sticky top-0 bg-neutral-900/95 backdrop-blur-md z-10">
+	        <div className="px-4 xl:px-5 py-3.5 border-b border-white/[0.06] sticky top-0 bg-[#151517]/95 backdrop-blur-md z-10">
 	          <div className="flex items-center justify-between gap-2">
 	            <BrandLogo className="brand-logo--sidebar" />
 	          </div>
 	          {/* Mode toggle */}
-	          <div className="flex items-center gap-1 mt-3 bg-neutral-950 p-1 rounded-xl border border-neutral-800/90">
+	          <div className="flex items-center gap-1 mt-3 bg-white/[0.05] p-1 rounded-full">
 	            <button
 	              onClick={() => setSidebarMode('manual')}
-	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all ${sidebarMode === 'manual' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'}`}
+	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${sidebarMode === 'manual' ? 'bg-[#f4f1ea] text-[#141413] shadow-sm' : 'text-neutral-400 hover:text-white'}`}
 	            >
 	              <SlidersHorizontal size={13} />
 	              空間設定
 	            </button>
 	            <button
 	              onClick={() => setSidebarMode('ai')}
-	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all ${sidebarMode === 'ai' ? 'bg-white text-black shadow-sm' : 'text-neutral-400 hover:text-white'}`}
+	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${sidebarMode === 'ai' ? 'bg-[#f4f1ea] text-[#141413] shadow-sm' : 'text-neutral-400 hover:text-white'}`}
 	            >
               <Sparkles size={13} />
 	              AI 顧問
@@ -1673,14 +1673,14 @@ const App: React.FC = () => {
             />
           </div>
 
-	        {/* Manual mode — calm, clean, progressive disclosure */}
-	        <div className={`px-4 xl:px-5 py-4 xl:py-5 space-y-4 xl:space-y-5 flex-1 flex flex-col ${sidebarMode === 'manual' ? '' : 'hidden'}`}>
+	        {/* Manual mode — calm, borderless, tonal hierarchy */}
+	        <div className={`px-4 xl:px-5 py-4 xl:py-5 space-y-5 flex-1 flex flex-col ${sidebarMode === 'manual' ? '' : 'hidden'}`}>
 
 	          {/* Step 1: Space Assets */}
 	          <div className="space-y-3">
 	            <div className="flex items-center justify-between">
-	              <h2 className="text-xs font-bold tracking-wider text-neutral-300">空間素材</h2>
-	              <label className="cursor-pointer text-xs text-neutral-400 transition-colors hover:text-white">
+	              <h2 className="text-[11px] font-semibold tracking-[0.1em] text-neutral-400 uppercase">空間素材</h2>
+	              <label className="cursor-pointer text-xs text-neutral-400 transition-colors hover:text-[#f4f1ea]">
 	                匯入既有設計圖
 	                <input
 	                  type="file"
@@ -1705,7 +1705,7 @@ const App: React.FC = () => {
 	            {config.floorPlan && (
 	              <button
 	                onClick={openFloorPlanModel}
-	                className="w-full rounded-xl border border-neutral-700 bg-neutral-800/80 py-2.5 text-[0.8125rem] font-bold text-white transition-colors hover:border-neutral-500 hover:bg-neutral-800"
+	                className="w-full rounded-full bg-white/[0.08] py-2.5 text-[0.8125rem] font-semibold text-[#f4f1ea] transition-colors hover:bg-white/[0.14]"
 	              >
 	                {floorPlanLayout ? '開啟 3D 空間配置' : '從平面圖建立 3D 模型'}
 	              </button>
@@ -1722,50 +1722,50 @@ const App: React.FC = () => {
 	            />
 	          </div>
 
-	          <div className="h-px bg-neutral-800/70" />
+	          <div className="h-px bg-white/[0.06]" />
 
 	          {/* Step 2: Style & Needs */}
 	          <div className="space-y-3.5">
-	            <h2 className="text-xs font-bold tracking-wider text-neutral-300">風格與需求</h2>
+	            <h2 className="text-[11px] font-semibold tracking-[0.1em] text-neutral-400 uppercase">風格與需求</h2>
 
 	            <div className="grid grid-cols-2 gap-2.5">
 	              <div className="space-y-1">
-	                <label className="text-xs text-neutral-400">空間</label>
+	                <label className="text-[11px] text-neutral-500">空間</label>
 	                <select
-	                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-2 text-[0.8125rem] font-medium text-white focus:border-neutral-500 outline-none transition-colors"
+	                  className="w-full bg-white/[0.05] hover:bg-white/[0.08] rounded-xl px-3 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors"
 	                  value={config.roomType}
 	                  onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
 	                >
-	                  {ROOM_TYPES.map(t => <option key={t} value={t}>{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
+	                  {ROOM_TYPES.map(t => <option key={t} value={t} className="bg-[#151517] text-white">{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
 	                </select>
 	              </div>
 
 	              <div className="space-y-1">
-	                <label className="text-xs text-neutral-400">風格</label>
+	                <label className="text-[11px] text-neutral-500">風格</label>
 	                <select
-	                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-2 text-[0.8125rem] font-medium text-white focus:border-neutral-500 outline-none transition-colors"
+	                  className="w-full bg-white/[0.05] hover:bg-white/[0.08] rounded-xl px-3 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors"
 	                  value={config.style}
 	                  onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
 	                >
-	                  {DESIGN_STYLES.map(s => <option key={s} value={s}>{DESIGN_STYLE_LABELS[s as DesignStyle] || s}</option>)}
+	                  {DESIGN_STYLES.map(s => <option key={s} value={s} className="bg-[#151517] text-white">{DESIGN_STYLE_LABELS[s as DesignStyle] || s}</option>)}
 	                </select>
 	              </div>
 	            </div>
 
 	            <textarea
-	              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2.5 text-[0.8125rem] text-white focus:border-neutral-500 outline-none min-h-[76px] resize-y placeholder:text-neutral-500 transition-colors leading-relaxed"
+	              className="w-full bg-white/[0.05] focus:bg-white/[0.075] rounded-xl px-3.5 py-2.5 text-[0.8125rem] text-[#f4f1ea] focus:ring-1 focus:ring-[#96a585]/70 outline-none min-h-[76px] resize-y placeholder:text-neutral-500 transition-colors leading-relaxed"
 	              placeholder="補充想法（選填），例如：明亮、淺木色、收納充足…"
 	              value={config.prompt}
 	              onChange={(e) => setConfig(prev => ({ ...prev, prompt: e.target.value }))}
 	            />
 
 	            {/* Collapsible Advanced: Dimensions + Lighting */}
-	            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/60">
+	            <div className="rounded-xl bg-white/[0.035]">
 	              <button
 	                type="button"
 	                onClick={() => setShowAdvancedOptions(v => !v)}
 	                aria-expanded={showAdvancedOptions}
-	                className="flex w-full items-center justify-between px-3 py-2.5 text-xs text-neutral-300 transition-colors hover:text-white"
+	                className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-neutral-400 transition-colors hover:text-[#f4f1ea]"
 	              >
 	                <span className="truncate">
 	                  尺寸與光線 ·{' '}
@@ -1781,13 +1781,13 @@ const App: React.FC = () => {
 	              </button>
 
 	              {showAdvancedOptions && (
-	                <div className="space-y-3 border-t border-neutral-800/80 px-3 py-3">
+	                <div className="space-y-3 border-t border-white/[0.06] px-3.5 py-3">
 	                  <div className="space-y-1">
-	                    <label className="text-xs text-neutral-400">空間尺寸（選填・cm）</label>
+	                    <label className="text-[11px] text-neutral-400">空間尺寸（選填・cm）</label>
 	                    <div className="grid grid-cols-3 gap-2">
 	                      {(['length', 'width', 'height'] as const).map((dim, i) => (
 	                        <div key={dim} className="space-y-0.5">
-	                          <span className="text-xs text-neutral-400">{['長', '寬', '高'][i]}</span>
+	                          <span className="text-[11px] text-neutral-500">{['長', '寬', '高'][i]}</span>
 	                          <input
 	                            type="number"
 	                            min="0"
@@ -1795,7 +1795,7 @@ const App: React.FC = () => {
 	                            placeholder={['500', '400', '280'][i]}
 	                            value={roomDimensions[dim]}
 	                            onChange={e => setRoomDimensions(prev => ({ ...prev, [dim]: e.target.value }))}
-	                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:border-neutral-500 outline-none"
+	                            className="w-full bg-[#0e0e10]/80 rounded-lg px-2.5 py-1.5 text-xs text-[#f4f1ea] placeholder:text-neutral-600 focus:ring-1 focus:ring-[#96a585] outline-none"
 	                          />
 	                        </div>
 	                      ))}
@@ -1803,17 +1803,17 @@ const App: React.FC = () => {
 	                  </div>
 
 	                  <div className="space-y-1.5">
-	                    <label className="text-xs text-neutral-400">光線時段</label>
+	                    <label className="text-[11px] text-neutral-400">光線時段</label>
 	                    <div className="grid grid-cols-3 gap-1.5">
 	                      {LIGHTING_OPTIONS.map(o => (
 	                        <button
 	                          key={o.key}
 	                          type="button"
 	                          onClick={() => setLightingTime(o.key)}
-	                          className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+	                          className={`py-1.5 rounded-full text-xs font-medium transition-colors ${
 	                            lightingTime === o.key
-	                              ? 'bg-white text-black'
-	                              : 'bg-neutral-900 text-neutral-300 hover:text-white'
+	                              ? 'bg-[#f4f1ea] text-[#141413] font-semibold'
+	                              : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
 	                          }`}
 	                        >
 	                          {o.label}
@@ -1827,20 +1827,20 @@ const App: React.FC = () => {
 	          </div>
 
 	          {/* Primary CTA */}
-	          <div className="sticky bottom-0 z-20 mt-auto -mx-4 xl:-mx-5 border-t border-neutral-800/80 bg-neutral-900/95 px-4 xl:px-5 pb-4 pt-3.5 backdrop-blur-md">
+	          <div className="sticky bottom-0 z-20 mt-auto -mx-4 xl:-mx-5 border-t border-white/[0.06] bg-[#151517]/95 px-4 xl:px-5 pb-4 pt-3.5 backdrop-blur-md">
 	            {error && (
-	              <div className="w-full mb-3 p-2.5 bg-red-950/40 border border-red-900/50 rounded-xl text-xs text-red-100">
+	              <div className="w-full mb-3 p-2.5 bg-red-500/10 rounded-xl text-xs text-red-200">
 	                {error}
 	              </div>
 	            )}
 	            <button
 	              onClick={() => hasAI() ? handleGenerate() : handleSelectKey()}
 	              disabled={isGenerating}
-	              className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-neutral-800 disabled:text-neutral-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99] select-none"
+	              className="w-full py-3 rounded-full bg-[#f4f1ea] hover:bg-white disabled:bg-white/[0.08] disabled:text-neutral-500 text-[#141413] font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99] select-none shadow-sm"
 	            >
 	              {isGenerating ? (
 	                <>
-	                  <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin flex-shrink-0" />
+	                  <span className="w-3.5 h-3.5 border-2 border-black/20 border-t-black rounded-full animate-spin flex-shrink-0" />
 	                  產生方案中…
 	                </>
 	              ) : (
@@ -1855,36 +1855,28 @@ const App: React.FC = () => {
       </aside>
 
       {/* Main Workspace / Preview */}
-      <main className="flex-1 bg-neutral-950 relative overflow-hidden flex flex-col">
-        {/* Quiet Architectural Grid Background */}
-        <div className="absolute inset-0 opacity-[0.018]"
-             style={{
-               backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
-               backgroundSize: '48px 48px'
-             }}>
-        </div>
-
-        {/* Single Calm Studio Header (54px) */}
-        <header className="h-[54px] flex-shrink-0 border-b border-neutral-800/80 flex items-center justify-between px-3.5 md:px-5 bg-neutral-950/90 backdrop-blur-md z-15 relative gap-3">
+      <main className="flex-1 bg-[#0e0e10] relative overflow-hidden flex flex-col">
+        {/* Single Calm Studio Header (52px) */}
+        <header className="h-[52px] flex-shrink-0 border-b border-white/[0.06] flex items-center justify-between px-3.5 md:px-5 bg-[#0e0e10]/90 backdrop-blur-md z-15 relative gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800/80 transition-colors cursor-pointer"
+              className="p-1.5 rounded-full text-neutral-400 hover:text-[#f4f1ea] hover:bg-white/[0.07] transition-colors cursor-pointer"
               title={isSidebarCollapsed ? "展開左側面板" : "收合左側面板"}
               aria-label={isSidebarCollapsed ? "展開左側面板" : "收合左側面板"}
             >
-              {isSidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+              {isSidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
 
-            <div className="h-4 w-px bg-neutral-800" />
+            <div className="h-4 w-px bg-white/[0.08]" />
 
             {/* Core 2-Mode Switcher */}
-            <div className="flex items-center bg-neutral-900 p-0.5 rounded-full border border-neutral-800/90 flex-shrink-0">
+            <div className="flex items-center bg-white/[0.05] p-0.5 rounded-full flex-shrink-0">
               <button
                 onClick={() => setViewMode('2d')}
-                className={`px-3.5 py-1 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all ${
-                  viewMode === '2d' ? 'bg-white text-black shadow-sm' : 'text-neutral-300 hover:text-white'
+                className={`px-3.5 py-1 text-xs rounded-full font-semibold select-none flex items-center gap-1.5 transition-all ${
+                  viewMode === '2d' ? 'bg-[#f4f1ea] text-[#141413] shadow-sm' : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 <Eye size={13} />
@@ -1892,8 +1884,8 @@ const App: React.FC = () => {
               </button>
               <button
                 onClick={() => setViewMode('3d')}
-                className={`px-3.5 py-1 text-xs rounded-full font-bold select-none flex items-center gap-1.5 transition-all ${
-                  viewMode === '3d' ? 'bg-white text-black shadow-sm' : 'text-neutral-300 hover:text-white'
+                className={`px-3.5 py-1 text-xs rounded-full font-semibold select-none flex items-center gap-1.5 transition-all ${
+                  viewMode === '3d' ? 'bg-[#f4f1ea] text-[#141413] shadow-sm' : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 <Box size={13} />
@@ -1902,19 +1894,19 @@ const App: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-1.5 flex-shrink-0">
             <span
-              className={`hidden md:inline-flex items-center gap-1.5 text-xs ${
-                projectSaveStatus === 'error' ? 'text-amber-400' : 'text-neutral-400'
+              className={`hidden md:inline-flex items-center gap-1.5 px-2 text-xs ${
+                projectSaveStatus === 'error' ? 'text-[#d9b166]' : 'text-neutral-500'
               }`}
               title={projectSaveStatus === 'error' ? '瀏覽器無法使用本機專案儲存' : '需求、附件、格局與方案會自動保存在此瀏覽器'}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${
                 projectSaveStatus === 'saving' || projectSaveStatus === 'loading'
-                  ? 'bg-indigo-400 animate-pulse'
+                  ? 'bg-[#f4f1ea] animate-pulse'
                   : projectSaveStatus === 'error'
-                    ? 'bg-amber-400'
-                    : 'bg-emerald-500/80'
+                    ? 'bg-[#d9b166]'
+                    : 'bg-[#96a585]'
               }`} />
               {projectSaveStatus === 'loading'
                 ? '載入中'
@@ -1927,14 +1919,14 @@ const App: React.FC = () => {
                       : '已自動儲存'}
             </span>
 
-            {/* Display Density / UI Scale Toggle (Mac Laptop Standard vs. Dual Monitor Comfortable) */}
+            {/* Display Density / UI Scale Toggle */}
             <button
               type="button"
               onClick={() => setUiScale(prev => (prev === 'standard' ? 'comfortable' : 'standard'))}
-              className={`hidden sm:inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                 uiScale === 'comfortable'
-                  ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
-                  : 'border-neutral-800 bg-neutral-900/80 text-neutral-300 hover:border-neutral-700 hover:text-white'
+                  ? 'bg-[#96a585]/20 text-[#d5e0c8]'
+                  : 'text-neutral-400 hover:bg-white/[0.07] hover:text-[#f4f1ea]'
               }`}
               title="切換介面字體比例：標準（適合筆電） / 舒適大字（適合外接雙螢幕）"
             >
@@ -1945,32 +1937,32 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowTipsPopover(true)}
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800/80 transition-colors"
+              className="p-1.5 rounded-full text-neutral-400 hover:text-[#f4f1ea] hover:bg-white/[0.07] transition-colors"
               title={`操作指引：${nextStepGuide.title}`}
               aria-label="操作指引"
             >
-              <Lightbulb size={16} />
+              <Lightbulb size={15} />
             </button>
 
-            <Button
-              variant="outline"
-              className="!py-1.5 !px-3 !text-xs !border-neutral-800 !bg-neutral-900/80 flex items-center gap-1.5"
+            <button
+              type="button"
               onClick={handleSelectKey}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] px-3 py-1.5 text-xs font-medium text-neutral-200 hover:text-white transition-colors"
               title="設定 Gemini API 金鑰與模型"
             >
               <Key size={12} />
               AI 設定
-            </Button>
+            </button>
 
             {displayImage && (
-              <Button
-                variant="ghost"
+              <button
+                type="button"
                 onClick={clearDesignHistory}
                 title="清除本次設計結果"
-                className="!py-1.5 !px-2 text-neutral-400 hover:text-white"
+                className="p-1.5 rounded-full text-neutral-400 hover:text-[#f4f1ea] hover:bg-white/[0.07] transition-colors"
               >
                 <RefreshCw size={14} />
-              </Button>
+              </button>
             )}
           </div>
         </header>
@@ -1981,66 +1973,62 @@ const App: React.FC = () => {
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 {!threeDSpaceSource ? (
                   <div className="h-full w-full flex items-center justify-center p-4">
-                    <div className="max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-950/90 p-6 shadow-2xl shadow-black/40">
-                      <div className="mb-6 text-center">
-                        <p className="text-lg font-bold text-white">建立 3D 空間模型</p>
-                        <p className="mt-1 text-xs sm:text-sm text-neutral-400">兩種方式皆共用同一套 3D 引擎：支援滑順漫遊、AI 寫實化、靠牆磁吸與匯入寫實 GLB</p>
+                    <div className="max-h-full w-full max-w-3xl overflow-y-auto p-2 sm:p-6">
+                      <div className="mb-7 text-center">
+                        <h2 className="text-xl font-semibold tracking-tight text-[#f4f1ea]">建立 3D 空間模型</h2>
+                        <p className="mt-1.5 text-xs sm:text-sm text-neutral-400">支援滑順漫遊、360° 自由家具配置、靠牆磁吸與寫實 GLB 匯入</p>
                       </div>
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {/* Path 1: Whole-home floor plan (+ sample apartment quick start) */}
-                        <div className="flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 text-left transition-colors hover:border-neutral-700">
+                        <div className="flex flex-col justify-between rounded-2xl bg-white/[0.04] p-6 text-left transition-colors hover:bg-white/[0.055]">
                           <div>
-                            <div className="mb-3 flex items-center justify-between">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300">
-                                <ScanLine size={18} />
-                              </span>
-                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-xs font-bold text-neutral-300">多房實測精度</span>
+                            <div className="mb-4 flex items-center justify-between text-xs text-neutral-400">
+                              <ScanLine size={20} className="text-[#96a585]" />
+                              <span>多房實測精度</span>
                             </div>
-                            <p className="text-sm font-bold text-white">整屋平面圖 3D</p>
-                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
+                            <p className="text-base font-semibold text-[#f4f1ea]">整屋平面圖 3D</p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
                               上傳格局圖自動擷取牆線與門窗、實測校正比例，並可輸出各室坪數與家具規格表。
                             </p>
                           </div>
-                          <div className="mt-5 space-y-2.5">
+                          <div className="mt-6 space-y-2">
                             <button
                               type="button"
                               onClick={openFloorPlanModel}
-                              className="w-full rounded-xl bg-white py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200"
+                              className="w-full rounded-full bg-[#f4f1ea] py-2.5 text-xs font-semibold text-[#141413] transition-colors hover:bg-white"
                             >
                               {floorPlanLayout ? '繼續目前的平面圖 3D' : config.floorPlan ? '解析已上傳的平面圖' : '上傳平面圖建立 3D'}
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleLoadSampleApartment()}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 py-2 text-xs font-bold text-indigo-200 transition-colors hover:border-indigo-400 hover:bg-indigo-500/20"
+                              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-white/[0.06] py-2.5 text-xs font-medium text-neutral-200 transition-colors hover:bg-white/[0.11] hover:text-white"
                             >
-                              <Home size={14} />
+                              <Home size={13} className="text-[#96a585]" />
                               沒有圖？先體驗 17.8 坪示範戶型
                             </button>
                           </div>
                         </div>
 
-                        {/* Path 2: Single-room quick parametric builder (no floor plan needed) */}
-                        <div className="flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 text-left transition-colors hover:border-neutral-700">
+                        {/* Path 2: Single-room quick parametric builder */}
+                        <div className="flex flex-col justify-between rounded-2xl bg-white/[0.04] p-6 text-left transition-colors hover:bg-white/[0.055]">
                           <div>
-                            <div className="mb-3 flex items-center justify-between">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
-                                <Box size={18} />
-                              </span>
-                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-xs font-bold text-neutral-300">免平面圖</span>
+                            <div className="mb-4 flex items-center justify-between text-xs text-neutral-400">
+                              <Box size={20} className="text-neutral-300" />
+                              <span>免平面圖</span>
                             </div>
-                            <p className="text-sm font-bold text-white">單房尺寸建立</p>
-                            <p className="mt-1 text-xs leading-relaxed text-neutral-300">
-                              輸入單一空間長寬高，立即產生帶門窗與基礎家具的 3D 房間，可直接換牆色、地板並 AI 寫實化。
+                            <p className="text-base font-semibold text-[#f4f1ea]">單房尺寸建立</p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
+                              輸入單一空間長寬高，立即產生帶門窗與基礎家具的 3D 房間，可直接換材質並 AI 寫實化。
                             </p>
-                            <div className="mt-3.5 space-y-2.5">
+                            <div className="mt-4 space-y-2.5">
                               <select
                                 aria-label="單房空間類型"
                                 value={singleRoomDraft.roomType}
                                 onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
-                                className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-neutral-500"
+                                className="w-full rounded-xl bg-[#0e0e10]/80 px-3 py-2 text-xs font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
                               >
-                                {ROOM_TYPES.map(t => <option key={t} value={t}>{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
+                                {ROOM_TYPES.map(t => <option key={t} value={t} className="bg-[#151517] text-white">{ROOM_TYPE_LABELS[t as RoomType] || t}</option>)}
                               </select>
                               <div className="grid grid-cols-3 gap-2">
                                 {([
@@ -2048,8 +2036,8 @@ const App: React.FC = () => {
                                   { key: 'lengthCm', label: '長 cm' },
                                   { key: 'heightCm', label: '高 cm' },
                                 ] as const).map(field => (
-                                  <label key={field.key} className="space-y-0.5">
-                                    <span className="block text-xs text-neutral-400">{field.label}</span>
+                                  <label key={field.key} className="space-y-1">
+                                    <span className="block text-[11px] text-neutral-500">{field.label}</span>
                                     <input
                                       type="number"
                                       min="200"
@@ -2057,12 +2045,12 @@ const App: React.FC = () => {
                                       step="1"
                                       value={singleRoomDraft[field.key]}
                                       onChange={(e) => setSingleRoomDraft(prev => ({ ...prev, [field.key]: e.target.value }))}
-                                      className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs tabular-nums text-white outline-none focus:border-neutral-500"
+                                      className="w-full rounded-xl bg-[#0e0e10]/80 px-2.5 py-1.5 text-xs tabular-nums text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
                                     />
                                   </label>
                                 ))}
                               </div>
-                              {!validRoom&&<p role="alert" className="text-xs text-amber-300">寬、長請輸入 200 至 1200 公分，高度 200 至 450 公分。</p>}
+                              {!validRoom&&<p role="alert" className="text-xs text-[#d9b166]">寬、長請輸入 200 至 1200 公分，高度 200 至 450 公分。</p>}
                               {singleRoomDraft.roomType===RoomType.KITCHEN&&<KitchenOptions shape={kitchenShape} setShape={setKitchenShape} island={includeIsland} setIsland={setIncludeIsland} plan={kitchenPreview}/>}
                             </div>
                           </div>
@@ -2070,7 +2058,7 @@ const App: React.FC = () => {
                             type="button"
                             disabled={!validRoom}
                             onClick={() => void handleCreateSingleRoom()}
-                            className="mt-4 w-full rounded-xl bg-indigo-600 disabled:opacity-40 py-2.5 text-xs font-bold text-white transition-colors hover:bg-indigo-500"
+                            className="mt-5 w-full rounded-full bg-white/[0.1] hover:bg-white/[0.16] disabled:opacity-35 py-2.5 text-xs font-semibold text-[#f4f1ea] transition-colors"
                           >
                             建立單房 3D 模型
                           </button>
@@ -2080,16 +2068,16 @@ const App: React.FC = () => {
                   </div>
                 ) : floorPlanLayout ? (
                     <div className="flex h-full w-full flex-col gap-2">
-                      {isAnalyzingFloorPlan && <p role="status" className="text-xs text-indigo-200">重新解析中，完成後將更新格局…</p>}
-                      {/* Unified single-row 3D studio toolbar */}
-                      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-950/90 px-3 py-2 shadow-lg shadow-black/20">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="flex items-center gap-0.5 rounded-lg border border-neutral-800 bg-neutral-900/90 p-0.5">
+                      {isAnalyzingFloorPlan && <p role="status" className="text-xs text-[#96a585]">重新解析中，完成後將更新格局…</p>}
+                      {/* Unified single-row calm 3D studio toolbar */}
+                      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#151517] px-3 py-1.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5">
                             <button
                               onClick={() => setWorkbenchTab('analysis')}
-                              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition-all ${
+                              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${
                                 workbenchTab === 'analysis'
-                                  ? 'bg-white text-black shadow-sm'
+                                  ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
                                   : 'text-neutral-400 hover:text-white'
                               }`}
                             >
@@ -2098,9 +2086,9 @@ const App: React.FC = () => {
                             </button>
                             <button
                               onClick={() => setWorkbenchTab('3d')}
-                              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition-all ${
+                              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${
                                 workbenchTab === '3d'
-                                  ? 'bg-white text-black shadow-sm'
+                                  ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
                                   : 'text-neutral-400 hover:text-white'
                               }`}
                             >
@@ -2109,17 +2097,17 @@ const App: React.FC = () => {
                             </button>
                           </div>
                           <span
-                            className="hidden max-w-44 truncate text-[11px] text-neutral-400 xl:inline"
+                            className="hidden max-w-44 truncate text-[11px] text-neutral-500 xl:inline"
                             title={`${floorPlanLayout.imageName} · 牆體 ${floorPlanLayout.walls.length} 段 · 開口 ${floorPlanLayout.openings.length} 處`}
                           >
                             {floorPlanLayout.imageName}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-300">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-300">
                           {workbenchTab === '3d' && (
                             <>
-                              <label className="flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/70 px-2 py-1 text-[11px] text-neutral-300">
+                              <label className="flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-1 text-[11px] text-neutral-400">
                                 牆高
                                 <input
                                   type="number"
@@ -2127,13 +2115,13 @@ const App: React.FC = () => {
                                   placeholder="260"
                                   value={roomDimensions.height}
                                   onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
-                                  className="w-12 bg-transparent text-right font-bold tabular-nums text-white outline-none"
+                                  className="w-11 bg-transparent text-right font-semibold tabular-nums text-[#f4f1ea] outline-none"
                                 />
                                 <span className="text-neutral-500">cm</span>
                               </label>
                               {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence === 'estimated' && (
                                 <button
-                                  className="rounded-lg bg-emerald-950/90 border border-emerald-700/50 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900"
+                                  className="rounded-full bg-[#96a585]/20 px-3 py-1 text-[11px] font-semibold text-[#d5e0c8] hover:bg-[#96a585]/30 transition-colors"
                                   onClick={() => setFloorPlanLayout(prev => prev && rescaleEmptySpaceLayout(prev, 1))}
                                 >
                                   確認標註 {floorPlanLayout.dimensionHint.lengths.join('+')} cm
@@ -2154,12 +2142,12 @@ const App: React.FC = () => {
                                   }}
                                 />
                               )}
-                              <div className="flex items-center gap-0.5 rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5">
+                              <div className="flex items-center gap-0.5">
                                 <button
                                   title="復原配置"
                                   aria-label="復原配置"
                                   disabled={!floorPlanUndoRef.current.length}
-                                  className="rounded p-1 hover:bg-neutral-800 disabled:opacity-30"
+                                  className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
                                   onClick={handleUndoFloorPlanLayout}
                                 >
                                   <Undo2 size={14} />
@@ -2168,17 +2156,17 @@ const App: React.FC = () => {
                                   title="重做配置"
                                   aria-label="重做配置"
                                   disabled={!floorPlanRedoRef.current.length}
-                                  className="rounded p-1 hover:bg-neutral-800 disabled:opacity-30"
+                                  className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
                                   onClick={handleRedoFloorPlanLayout}
                                 >
                                   <Redo2 size={14} />
                                 </button>
                               </div>
                               <button
-                                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                                className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                                   showFloorPlanFurnishingPanel
-                                    ? 'bg-neutral-800 text-white hover:bg-neutral-700'
-                                    : 'bg-indigo-600 text-white hover:bg-indigo-500'
+                                    ? 'bg-white/[0.12] text-[#f4f1ea] hover:bg-white/[0.18]'
+                                    : 'bg-[#f4f1ea] text-[#141413] hover:bg-white'
                                 }`}
                                 onClick={() => setShowFloorPlanFurnishingPanel(value => !value)}
                               >
@@ -2189,7 +2177,7 @@ const App: React.FC = () => {
                           )}
                           <button
                             onClick={() => setThreeDSpaceSource(null)}
-                            className="flex-shrink-0 rounded-lg border border-neutral-800 px-2.5 py-1.5 text-[11px] font-bold text-neutral-400 transition-colors hover:bg-neutral-900 hover:text-white"
+                            className="flex-shrink-0 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-neutral-400 transition-colors hover:bg-white/[0.07] hover:text-[#f4f1ea]"
                             title="返回選擇其他建模方式"
                           >
                             更換方式
@@ -2872,66 +2860,57 @@ const App: React.FC = () => {
                         </div>
                     </div>
                  ) : (
-                    <div className="w-full space-y-6">
-                      <div className="mx-auto max-w-xl">
-                        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-neutral-800 bg-neutral-900/80 px-3 py-1 text-xs font-medium text-neutral-300">
-                          <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                          本機 3D 建模與漫遊免 API Key · 需要寫實渲染時再啟用 AI
-                        </div>
-                        <h3 className="text-2xl font-bold tracking-tight text-white">{emptyStateTitle}</h3>
-                        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
+                    <div className="w-full max-w-4xl mx-auto space-y-8 px-2">
+                      <div className="mx-auto max-w-xl text-center">
+                        <h3 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#f4f1ea]">{emptyStateTitle}</h3>
+                        <p className="mt-2.5 text-sm leading-relaxed text-neutral-400">
                           {emptyStateDescription}
+                        </p>
+                        <p className="mt-2 text-xs text-neutral-500">
+                          本機 3D 建模與漫遊免 API Key · 需要寫實風格渲染時再啟用 AI
                         </p>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3.5 text-left sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-4 text-left sm:grid-cols-3">
                         <button
                           type="button"
                           onClick={() => void handleLoadSampleApartment()}
-                          className="group flex flex-col justify-between rounded-2xl border border-indigo-500/40 bg-gradient-to-b from-indigo-950/45 to-neutral-950/90 p-5 shadow-xl transition-all hover:-translate-y-0.5 hover:border-indigo-400"
+                          className="group flex flex-col justify-between rounded-2xl bg-white/[0.065] p-6 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/[0.095]"
                         >
                           <div>
-                            <div className="mb-3 flex items-center justify-between">
-                              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
-                                <Home size={20} />
-                              </span>
-                              <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-xs font-bold text-indigo-200">
-                                新手最快體驗
-                              </span>
+                            <div className="mb-4 flex items-center justify-between text-xs text-[#96a585]">
+                              <Home size={20} strokeWidth={1.7} />
+                              <span className="font-medium">推薦體驗</span>
                             </div>
-                            <p className="text-sm font-bold text-white">一鍵體驗示範戶型</p>
-                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
-                              立即載入 17.8 坪北歐風兩房一廳一廚一衛（含開放式廚房、衛浴防滑水磨石磚與寬版淺橡木地板）。
+                            <p className="text-[15px] font-semibold text-[#f4f1ea]">一鍵體驗示範戶型</p>
+                            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+                              立即載入 17.8 坪北歐兩房一廳一廚一衛，直接試玩 360° 家具旋轉與第一人稱漫遊。
                             </p>
                           </div>
-                          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-indigo-300 group-hover:text-white">
-                            立即開啟 3D 範例 <ChevronRight size={14} />
+                          <span className="mt-5 inline-flex w-fit items-center gap-1 rounded-full bg-[#f4f1ea] px-3.5 py-1.5 text-xs font-semibold text-[#141413] transition-colors group-hover:bg-white">
+                            立即開啟 3D 範例 <ChevronRight size={13} />
                           </span>
                         </button>
 
                         <button
                           type="button"
                           onClick={openFloorPlanModel}
-                          className="group flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 shadow-xl transition-all hover:-translate-y-0.5 hover:border-neutral-600 hover:bg-neutral-900"
+                          className="group flex flex-col justify-between rounded-2xl bg-white/[0.035] p-6 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/[0.065]"
                         >
                           <div>
-                            <div className="mb-3 flex items-center justify-between">
-                              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-700 bg-neutral-950 text-neutral-200">
-                                <Box size={20} />
-                              </span>
-                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-xs font-bold text-neutral-300">
-                                實測配置
-                              </span>
+                            <div className="mb-4 flex items-center justify-between text-xs text-neutral-500">
+                              <Box size={20} strokeWidth={1.7} className="text-neutral-300" />
+                              <span>實測配置</span>
                             </div>
-                            <p className="text-sm font-bold text-white">
+                            <p className="text-[15px] font-semibold text-[#f4f1ea]">
                               {floorPlanLayout ? '繼續平面圖 3D 配置' : config.floorPlan ? '建立 3D 並走進室內' : '上傳平面圖建 3D'}
                             </p>
-                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
-                              自動擷取牆線與門窗、公分級校正比例、擺放參數或 `.glb` 寫實家具並匯出尺寸清單。
+                            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+                              自動擷取牆線與門窗、公分級校正比例、擺放寫實家具並匯出空間規格表。
                             </p>
                           </div>
-                          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-neutral-300 group-hover:text-white">
-                            前往空間配置 <ChevronRight size={14} />
+                          <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-neutral-300 transition-colors group-hover:text-[#f4f1ea]">
+                            前往空間配置 <ChevronRight size={13} />
                           </span>
                         </button>
 
@@ -2941,39 +2920,33 @@ const App: React.FC = () => {
                             setSidebarMode('ai');
                             setIsSidebarCollapsed(false);
                           }}
-                          className="group flex flex-col justify-between rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 shadow-xl transition-all hover:-translate-y-0.5 hover:border-neutral-600 hover:bg-neutral-900"
+                          className="group flex flex-col justify-between rounded-2xl bg-white/[0.035] p-6 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/[0.065]"
                         >
                           <div>
-                            <div className="mb-3 flex items-center justify-between">
-                              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-700 bg-neutral-950 text-amber-300">
-                                <Sparkles size={20} />
-                              </span>
-                              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 text-xs font-bold text-neutral-300">
-                                風格探索
-                              </span>
+                            <div className="mb-4 flex items-center justify-between text-xs text-neutral-500">
+                              <Sparkles size={20} strokeWidth={1.7} className="text-neutral-300" />
+                              <span>風格探索</span>
                             </div>
-                            <p className="text-sm font-bold text-white">AI 設計師需求訪談</p>
-                            <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
-                              還沒想好風格？用對話整理家庭成員、收納痛點與預算，自動產出第一版寫實方案圖。
+                            <p className="text-[15px] font-semibold text-[#f4f1ea]">AI 設計師需求訪談</p>
+                            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+                              還沒想好風格？用對話整理家庭成員、收納痛點與預算，自動產出第一版方案圖。
                             </p>
                           </div>
-                          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-neutral-300 group-hover:text-white">
-                            開啟 AI 引導 <ChevronRight size={14} />
+                          <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-neutral-300 transition-colors group-hover:text-[#f4f1ea]">
+                            開啟 AI 引導 <ChevronRight size={13} />
                           </span>
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-1 text-xs">
                         {setupChecklist.map((item) => (
                           <span
                             key={item.label}
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-                              item.done
-                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                                : 'border-neutral-800 bg-neutral-900/70 text-neutral-400'
+                            className={`inline-flex items-center gap-1.5 ${
+                              item.done ? 'text-[#96a585]' : 'text-neutral-500'
                             }`}
                           >
-                            {item.done ? <CheckCircle2 size={12} /> : <CircleDashed size={12} />}
+                            {item.done ? <CheckCircle2 size={13} /> : <CircleDashed size={13} />}
                             {item.label}
                           </span>
                         ))}

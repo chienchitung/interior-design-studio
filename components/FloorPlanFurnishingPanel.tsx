@@ -2,6 +2,7 @@ import { KitchenOptions } from './KitchenOptions';
 import {isKitchen,modules,planKitchen,type KitchenShape,type KitchenKind} from '../services/kitchen';
 import type {EmptySpaceLayout,RoomFurniture} from '../types';
 import { kindOf, type SizePreview } from '../services/furnitureSize';
+import { normalizeAngleDeg } from '../services/rotationGizmo';
 import { FurnitureSizeEditor } from './FurnitureSizeEditor';
 import type { FurnitureSizes } from '../types';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -294,14 +295,14 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   };
 
   return (
-    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950/95 shadow-xl shadow-black/25">
-      <header className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-neutral-800 px-4 py-3">
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl bg-[#151517] shadow-[0_16px_44px_rgba(0,0,0,0.4)]">
+      <header className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-sm font-extrabold text-white">
-            <Armchair size={16} strokeWidth={2} />
+          <p className="flex items-center gap-2 text-sm font-semibold text-[#f4f1ea]">
+            <Armchair size={15} strokeWidth={1.8} className="text-neutral-300" />
             軟裝與家具
           </p>
-          <p className="mt-0.5 truncate text-xs text-neutral-500">
+          <p className="mt-0.5 truncate text-[11px] text-neutral-500">
             {DESIGN_STYLE_LABELS[style]} · {wallCount} 段牆 · {openingCount} 個開口
           </p>
         </div>
@@ -309,23 +310,23 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
           type="button"
           onClick={onClear}
           disabled={selected.length === 0}
-          className="flex h-9 flex-shrink-0 items-center gap-1.5 rounded-lg border border-neutral-800 px-2.5 text-xs text-neutral-400 transition-colors hover:border-neutral-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+          className="flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-neutral-400 transition-colors hover:bg-white/[0.07] hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
           title="清除目前範圍的家具"
         >
-          <RotateCcw size={13} />清除
+          <RotateCcw size={12} />清除
         </button>
       </header>
 
-      <nav className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-neutral-900 px-3 py-2 scrollbar-none" aria-label="軟裝分類">
+      <nav className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-white/[0.06] px-3 py-2 scrollbar-none" aria-label="軟裝分類">
         {CATEGORY_TABS.map(tab => (
           <button
             type="button"
             key={tab.id}
             onClick={() => { setSelectedTab(tab.id); setShowSelectedOnly(false); }}
-            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
+            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-all ${
               selectedTab === tab.id && !showSelectedOnly
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-white'
+                ? 'bg-[#f4f1ea] text-[#141413] font-semibold'
+                : 'text-neutral-400 hover:bg-white/[0.06] hover:text-white'
             }`}
           >
             {tab.label}
@@ -334,63 +335,64 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
       </nav>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {rooms.length > 0 ? (
-            <label className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/55 px-3 py-2 text-xs font-bold text-neutral-400">
+            <label className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs font-medium text-neutral-400">
               <span className="flex-shrink-0">配置範圍</span>
               <select
                 value={selectedRoomId ?? ''}
                 onChange={event => onRoomChange(event.target.value || null)}
-                className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+                className="min-w-0 flex-1 rounded-lg bg-[#0e0e10]/80 px-2.5 py-1.5 text-xs font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
               >
                 <option value="">整屋比例草稿</option>
                 {rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
               </select>
             </label>
           ) : (
-            <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+            <div className="rounded-xl bg-[#d9b166]/10 px-3 py-2 text-xs leading-relaxed text-[#e8cf99]">
               尚未確認房間邊界，目前僅供整屋比例預覽。
             </div>
           )}
 
           {selectedTab==='kitchen' && (plan ? <>
             <KitchenOptions shape={shape} setShape={setShape} island={island} setIsland={setIsland} plan={plan}/>
-            {plan.shape&&<button type="button" onClick={()=>onKitchen(plan.furniture)} className="w-full rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-500">{selected.length > 0 ? '重新套用廚具配置（取代現有廚具）' : '套用廚具配置'}</button>}
-          </> : <p className="text-xs text-neutral-300">{sharedObjects ? '整屋已有家具或匯入模型，請逐件加入廚具。' : !selectedRoomId ? '選擇房間即可自動試排廚具。' : '此區含非廚具家具，請先清除或逐件加入廚具。'}</p>)}
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-2">
-            <span className="flex items-center gap-2 text-xs font-bold text-indigo-100">
-              <PackagePlus size={14} />已加入 {selected.length} 件
+            {plan.shape&&<button type="button" onClick={()=>onKitchen(plan.furniture)} className="w-full rounded-full bg-[#f4f1ea] py-2 text-xs font-semibold text-[#141413] hover:bg-white transition-colors">{selected.length > 0 ? '重新套用廚具配置（取代現有廚具）' : '套用廚具配置'}</button>}
+          </> : <p className="px-1 text-xs text-neutral-400">{sharedObjects ? '整屋已有家具或匯入模型，請逐件加入廚具。' : !selectedRoomId ? '選擇房間即可自動試排廚具。' : '此區含非廚具家具，請先清除或逐件加入廚具。'}</p>)}
+
+          <div className="flex items-center justify-between gap-2 px-1 py-1">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-neutral-300">
+              <PackagePlus size={13} className="text-[#96a585]" />已加入 {selected.length} 件
             </span>
             <button
               type="button"
               onClick={() => { setShowSelectedOnly(prev => !prev); if (!showSelectedOnly) setSelectedTab('all'); }}
               disabled={selected.length === 0}
-              className={`rounded-md px-2 py-1 text-xs font-bold transition-colors ${showSelectedOnly ? 'bg-indigo-500 text-white' : 'text-indigo-300 hover:bg-indigo-500/15'} disabled:opacity-40`}
+              className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${showSelectedOnly ? 'bg-[#96a585]/20 text-[#d5e0c8]' : 'text-neutral-400 hover:bg-white/[0.06] hover:text-white'} disabled:opacity-35`}
             >
               {showSelectedOnly ? '顯示全部' : '只看已加入'}
             </button>
           </div>
 
           {selected.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/45">
+            <div className="overflow-hidden rounded-xl bg-white/[0.04]">
               <button
                 type="button"
                 onClick={() => setIsTransformOpen(prev => !prev)}
                 aria-expanded={isTransformOpen}
-                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-neutral-900"
+                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
               >
                 <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-neutral-200"><Move size={13} />尺寸與位置</span>
-                  <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-neutral-500">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[#f4f1ea]"><Move size={13} className="text-[#96a585]" />尺寸與角度</span>
+                  <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-neutral-400">
                     {EditingIcon && <EditingIcon size={12} className="flex-shrink-0" />}
                     {editingItem?.name ?? '選擇已加入的家具'}
                   </span>
                 </span>
-                <ChevronDown size={15} className={`flex-shrink-0 text-neutral-500 transition-transform ${isTransformOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown size={14} className={`flex-shrink-0 text-neutral-400 transition-transform ${isTransformOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {isTransformOpen && editingItem && (
-                <div className="border-t border-neutral-800 px-3 py-3">
+                <div className="border-t border-white/[0.06] px-3 py-3">
                   <div className="mb-3 flex gap-2">
                     <select
                       aria-label="選擇家具" value={editingKey ?? ''}
@@ -399,7 +401,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                         setEditingKey(key);
                         onFurnitureSelect?.(key);
                       }}
-                      className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                      className="min-w-0 flex-1 rounded-lg bg-[#0e0e10]/80 px-2.5 py-2 text-xs text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585]"
                     >
                       {selected.map(key => {
                         const item = FLOOR_PLAN_FURNISHING_ITEMS.find(candidate => candidate.key === kindOf(key));
@@ -411,21 +413,42 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                     id={editingKey} base={measurements[editingKey]!} transform={editingTransform}
                     update={updateTransform} preview={onPreview} duplicate={()=>onDuplicate(editingKey)}
                     remove={()=>onToggle(editingKey)}/>}
-                  <div className="mt-3 flex items-center gap-2 text-xs">
-                    <button className="rounded border border-neutral-700 px-2 py-1.5 text-white" onClick={()=>updateTransform({rotationDeg:(editingTransform.rotationDeg+90)%360})}>旋轉 90°</button>
-                    <span className="text-neutral-300">3D / 俯視皆可直接拖曳</span>
+                  <div className="mt-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-400">自由旋轉（亦可拖曳 3D 地板圓環）</span>
+                      <span className="font-semibold tabular-nums text-[#f4f1ea]">{normalizeAngleDeg(editingTransform.rotationDeg)}°</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min="0"
+                        max="359"
+                        step="1"
+                        aria-label="面板家具旋轉角度"
+                        value={normalizeAngleDeg(editingTransform.rotationDeg)}
+                        onChange={(e) => updateTransform({ rotationDeg: normalizeAngleDeg(Number(e.target.value)) })}
+                        className="studio-slider flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateTransform({ rotationDeg: 0 })}
+                        className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] text-neutral-300 hover:bg-white/[0.12] hover:text-white"
+                      >
+                        歸零
+                      </button>
+                    </div>
                   </div>
                   <details className="mt-3 text-xs">
-                    <summary className="cursor-pointer text-neutral-300">位置微調</summary>
+                    <summary className="cursor-pointer text-neutral-400 hover:text-neutral-200">座標微調</summary>
                     <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                    <label className="text-neutral-500">左右位移（cm）
-                      <input type="number" step="5" value={editingTransform.offsetXcm} onChange={event => updateTransform({ offsetXcm: Number(event.target.value) || 0 })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-2 text-white" />
+                    <label className="text-neutral-400">左右位移（cm）
+                      <input type="number" step="5" value={editingTransform.offsetXcm} onChange={event => updateTransform({ offsetXcm: Number(event.target.value) || 0 })} className="mt-1 w-full rounded-lg bg-[#0e0e10]/80 px-2.5 py-1.5 text-white outline-none focus:ring-1 focus:ring-[#96a585]" />
                     </label>
-                    <label className="text-neutral-500">前後位移（cm）
-                      <input type="number" step="5" value={editingTransform.offsetZcm} onChange={event => updateTransform({ offsetZcm: Number(event.target.value) || 0 })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-2 text-white" />
+                    <label className="text-neutral-400">前後位移（cm）
+                      <input type="number" step="5" value={editingTransform.offsetZcm} onChange={event => updateTransform({ offsetZcm: Number(event.target.value) || 0 })} className="mt-1 w-full rounded-lg bg-[#0e0e10]/80 px-2.5 py-1.5 text-white outline-none focus:ring-1 focus:ring-[#96a585]" />
                     </label>
                     </div>
-                    <button className="mt-2 text-indigo-300" onClick={()=>updateTransform({offsetXcm:0,offsetZcm:0,rotationDeg:0})}>還原位置及方向</button>
+                    <button className="mt-2 text-xs text-[#96a585] hover:text-[#b5c4a5]" onClick={()=>updateTransform({offsetXcm:0,offsetZcm:0,rotationDeg:0})}>還原位置及方向</button>
                   </details>
                 </div>
               )}
@@ -433,9 +456,9 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
           )}
 
           {placementWarnings.length > 0 && (
-            <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2">
-              <p className="text-xs font-bold text-amber-200">配置位置待確認</p>
-              <ul className="mt-1 space-y-1 text-xs leading-relaxed text-amber-100/75">
+            <div className="rounded-xl bg-[#d9b166]/10 px-3 py-2.5">
+              <p className="text-xs font-semibold text-[#e8cf99]">配置位置待確認</p>
+              <ul className="mt-1 space-y-1 text-xs leading-relaxed text-[#e8cf99]/80">
                 {placementWarnings.map((warning,index) => <li key={index+warning}>• {warning}</li>)}
               </ul>
             </div>
@@ -444,12 +467,12 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
 
         <section className="mt-4">
           <div className="mb-2 flex items-center justify-between gap-2 px-1">
-            <h3 className="text-xs font-bold text-neutral-300">{showSelectedOnly ? '已加入的配置' : '選擇家具與軟裝'}</h3>
-            <span className="text-xs text-neutral-600">{filteredItems.length} 項</span>
+            <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400">{showSelectedOnly ? '已加入的配置' : '家具與軟裝清單'}</h3>
+            <span className="text-[11px] tabular-nums text-neutral-500">{filteredItems.length} 項</span>
           </div>
-          <div className="space-y-2 pb-3">
+          <div className="space-y-1 pb-3">
             {filteredItems.length === 0 && (
-              <p className="rounded-lg border border-dashed border-neutral-800 px-3 py-6 text-center text-xs text-neutral-500">目前沒有已加入的項目。</p>
+              <p className="rounded-xl bg-white/[0.025] px-3 py-6 text-center text-xs text-neutral-500">目前沒有已加入的項目。</p>
             )}
             {filteredItems.map(item => {
               const active = selectedSet.has(kindOf(item.key));
@@ -471,28 +494,31 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                     }
                   }}
                   aria-pressed={active}
-                  className={`w-full rounded-lg border px-3 py-2.5 text-left transition-all hover:bg-neutral-900/70 ${
-                    active ? 'border-indigo-500/80 bg-indigo-950/25' : 'border-neutral-800 bg-neutral-900/35'
+                  className={`group flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'bg-[#96a585]/[0.14] hover:bg-[#96a585]/[0.2]'
+                      : 'bg-transparent hover:bg-white/[0.05]'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-2 text-[13px] font-bold leading-snug text-neutral-100">
-                      <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border ${active ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200' : 'border-neutral-800 bg-neutral-950 text-neutral-400'}`}>
-                        <ItemIcon size={16} strokeWidth={1.8} />
+                  <span className={`mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    active
+                      ? 'bg-[#96a585]/20 text-[#d5e0c8]'
+                      : 'bg-white/[0.05] text-neutral-400 group-hover:text-neutral-200'
+                  }`}>
+                    <ItemIcon size={15} strokeWidth={1.8} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[13px] font-medium text-[#f4f1ea]">{item.name}</span>
+                      <span className={`flex-shrink-0 inline-flex items-center gap-1 text-[11px] font-medium ${active ? 'text-[#96a585]' : 'text-neutral-500 group-hover:text-neutral-300'}`}>
+                        {active ? <CheckCircle2 size={12} /> : <Lightbulb size={11} />}
+                        {active ? '已加入' : '加入'}
                       </span>
-                      <span>{item.name}</span>
                     </span>
-                    <span className={`flex-shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-semibold leading-none ${
-                      active ? 'border-indigo-500/30 bg-indigo-500/20 text-indigo-300' : 'border-neutral-800 bg-neutral-950 text-neutral-500'
-                    }`}>{item.recLabel}</span>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-neutral-500">{item.desc}</p>
-                  <div className="mt-2 flex items-center justify-end border-t border-neutral-800/60 pt-2">
-                    <span className={`flex items-center gap-1 text-xs font-bold ${active ? 'text-emerald-400' : 'text-neutral-300'}`}>
-                      {active ? <CheckCircle2 size={12} /> : <Lightbulb size={12} />}
-                      {active ? '編輯' : '加入'}
+                    <span className="mt-0.5 block line-clamp-2 text-[11px] leading-relaxed text-neutral-500">
+                      {item.desc}
                     </span>
-                  </div>
+                  </span>
                 </button>
               );
             })}

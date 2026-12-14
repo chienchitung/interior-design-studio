@@ -2,10 +2,63 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --studio-bg: #0e0e10;
+  --studio-panel: #151517;
+  --studio-surface: #1c1c1f;
+  --studio-control: rgba(255, 255, 255, 0.055);
+  --studio-control-hover: rgba(255, 255, 255, 0.095);
+  --studio-hairline: rgba(255, 255, 255, 0.07);
+  --studio-alabaster: #f4f1ea;
+  --studio-ink: #141413;
+  --studio-sage: #96a585;
+  --studio-sage-soft: rgba(150, 165, 133, 0.16);
+}
+
 body {
-  font-family: 'Inter', sans-serif;
-  background-color: #171717;
-  color: #ffffff;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Noto Sans TC', sans-serif;
+  background-color: var(--studio-bg);
+  color: #f4f1ea;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tactile architectural range slider (used for 360° rotation & scale controls) */
+input[type='range'].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #f4f1ea;
+  border: 2px solid #96a585;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+  background: #ffffff;
+}
+
+input[type='range'].studio-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #f4f1ea;
+  border: 2px solid #96a585;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease, background-color 120ms ease;
 }
 
 .brand-icon {
@@ -47,7 +100,7 @@ body {
 
 .brand-logo--sidebar,
 .brand-logo--chat {
-  --brand-logo-width: 12rem;
+  --brand-logo-width: 11.5rem;
 }
 
 .brand-logo--chat-expanded {
@@ -152,19 +205,19 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #262626;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #525252;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #737373;
+  background: rgba(255, 255, 255, 0.28);
 }

@@ -46,7 +46,7 @@ function Dimension({
       <div className="flex items-center gap-2">
         <span
           title={edited ? '已指定尺寸' : undefined}
-          className={edited ? 'shrink-0 text-teal-300' : 'shrink-0 text-neutral-300'}
+          className={edited ? 'shrink-0 text-[#96a585]' : 'shrink-0 text-neutral-400'}
         >
           {label}
         </span>
@@ -61,7 +61,7 @@ function Dimension({
           step="1"
           disabled={locked}
           value={drag ?? Math.round(rounded)}
-          className="h-7 w-0 flex-1 cursor-pointer accent-indigo-400 disabled:opacity-40"
+          className="studio-slider w-0 flex-1 disabled:opacity-35"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
             setDrag(Math.round(rounded));
@@ -105,11 +105,11 @@ function Dimension({
               setError('');
             }
           }}
-          className="w-[68px] rounded border border-neutral-700 bg-neutral-950 p-1.5 text-right tabular-nums text-white focus:border-indigo-400 disabled:opacity-60"
+          className="w-[64px] rounded-lg bg-[#0e0e10]/80 px-2 py-1.5 text-right tabular-nums text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] disabled:opacity-50"
         />
       </div>
       {error && (
-        <p role="alert" className="text-amber-300">
+        <p role="alert" className="text-[#d9b166]">
           {error}
         </p>
       )}
@@ -148,10 +148,10 @@ export function FurnitureSizeEditor({ id, base, transform, update, preview, dupl
         </span>
         <button
           aria-pressed={locked}
-          className="flex items-center gap-1 py-1 text-indigo-200"
+          className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[#96a585] hover:bg-white/[0.06] transition-colors"
           onClick={() => update({ sizeLocked: !locked })}
         >
-          {locked ? <Lock size={13} /> : <Unlock size={13} />}
+          {locked ? <Lock size={12} /> : <Unlock size={12} />}
           {locked ? '解鎖尺寸' : '鎖定尺寸'}
         </button>
       </div>
@@ -179,22 +179,22 @@ export function FurnitureSizeEditor({ id, base, transform, update, preview, dupl
         />
       )}
       {kindOf(id) === 'wardrobe' && (
-        <p className="text-indigo-200">依櫃寬配置 {doorCount(size.width)} 扇櫃門</p>
+        <p className="text-[#96a585]">依櫃寬配置 {doorCount(size.width)} 扇櫃門</p>
       )}
-      <div className="flex items-center justify-between border-t border-neutral-800 pt-2 text-neutral-300">
+      <div className="flex items-center justify-between border-t border-white/[0.06] pt-2 text-neutral-400">
         <button
-          className="flex items-center gap-1 disabled:opacity-40"
+          className="flex items-center gap-1 hover:text-white disabled:opacity-35 transition-colors"
           disabled={locked || (!transform.dimensions && transform.elevationCm === undefined)}
           onClick={() => update({ dimensions: undefined, elevationCm: undefined })}
         >
           <RotateCcw size={12} />
           還原尺寸
         </button>
-        <button className="flex items-center gap-1" onClick={duplicate}>
+        <button className="flex items-center gap-1 hover:text-white transition-colors" onClick={duplicate}>
           <Copy size={12} />
           複製一件
         </button>
-        <button className="flex items-center gap-1 text-red-300" onClick={remove}>
+        <button className="flex items-center gap-1 text-red-300/80 hover:text-red-300 transition-colors" onClick={remove}>
           <Trash2 size={12} />
           移除
         </button>

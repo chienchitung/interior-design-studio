@@ -31,10 +31,10 @@ export function PlanRecognition(props: Props) {
   return (
     <>
       <button
-        className="flex items-center gap-1.5 rounded-lg border border-teal-400/30 bg-teal-950/60 px-3 py-2 font-semibold text-teal-200 hover:bg-teal-900"
+        className="flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-neutral-200 transition-colors hover:bg-white/[0.12] hover:text-white"
         onClick={() => setOpen(true)}
       >
-        <ScanLine size={15} />
+        <ScanLine size={13} className="text-[#96a585]" />
         辨識房間與家具
       </button>
       {open && <Review {...props} close={() => setOpen(false)} />}
@@ -346,7 +346,7 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
         </span>
         <button
           disabled={!!busy || !(labels + count)}
-          className="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 font-bold disabled:opacity-40"
+          className="shrink-0 rounded-full bg-[#f4f1ea] px-4 py-2 font-semibold text-[#141413] hover:bg-white disabled:opacity-40 transition-colors"
           onClick={() => {
             onApply(applySuggestions(layout, furniture, selected));
             close();
