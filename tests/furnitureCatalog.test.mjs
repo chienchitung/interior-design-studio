@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
 import {
   applyStyleToGlbSlots,
@@ -25,9 +27,11 @@ test('matchBlenderMaterialSlot recognizes semantic slot prefixes and preserves c
 test('applyStyleToGlbSlots recolors semantic Blender slots without mutating custom materials', () => {
   const root = new THREE.Group();
   const fabricMat = new THREE.MeshStandardMaterial({ name: 'mat_fabric', color: 0xffffff, roughness: 0.4 });
+  fabricMat.userData.sharedCatalogAsset = true;
   const woodMat = new THREE.MeshStandardMaterial({ name: 'mat_wood', color: 0xffffff, roughness: 0.3 });
   const metalMat = new THREE.MeshStandardMaterial({ name: 'mat_metal', color: 0xffffff, metalness: 0.2 });
   const customMat = new THREE.MeshStandardMaterial({ name: 'custom_baked_marble', color: 0x123456, roughness: 0.25 });
+  customMat.userData.sharedCatalogAsset = true;
 
   const meshFabric = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), fabricMat);
   const meshWood = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), woodMat);
@@ -45,11 +49,14 @@ test('applyStyleToGlbSlots recolors semantic Blender slots without mutating cust
   assert.equal(count, 3);
   assert.equal((meshFabric.material).color.getHex(), 0xe6dfd3);
   assert.ok((meshFabric.material).roughness >= 0.82);
+  // Cloned style material clears sharedCatalogAsset so room rebuilds can safely dispose it
+  assert.equal((meshFabric.material).userData.sharedCatalogAsset, undefined);
   assert.equal((meshWood.material).color.getHex(), 0xc9a378);
   assert.equal((meshMetal.material).color.getHex(), 0xcfb27c);
   assert.ok((meshMetal.material).metalness >= 0.72);
-  // Custom material stays untouched
+  // Custom material stays untouched and retains sharedCatalogAsset protection
   assert.equal((meshCustom.material).color.getHex(), 0x123456);
+  assert.equal((meshCustom.material).userData.sharedCatalogAsset, true);
 });
 
 test('parseFurnitureManifest and selectAssetUrlForQuality pick high vs mobile LODs cleanly', () => {
@@ -85,4 +92,42 @@ test('computeAssetFitScale fits Blender asset envelope to target parametric dime
   assert.ok(Math.abs(fit.sx - 1.2) < 1e-6);
   assert.ok(Math.abs(fit.sy - 1.0) < 1e-6);
   assert.ok(Math.abs(fit.sz - 1.0) < 1e-6);
+});
+
+test('published P0+P1 Blender furniture manifest has all 12 valid dual-LOD GLB assets on disk', () => {
+  const modelsDir = path.resolve(process.cwd(), 'public/models/furniture');
+  const raw = JSON.parse(fs.readFileSync(path.join(modelsDir, 'manifest.json'), 'utf8'));
+  const manifest = parseFurnitureManifest(raw);
+
+  const expectedKinds = [
+    // P0 core living, bedroom, dining, plant & bathroom fixtures
+    'living_sofa',
+    'bedroom_bed',
+    'dining_set',
+    'plant',
+    'bath_tub',
+    'bath_toilet',
+    // P1 curtains, office, coffee table & lighting
+    'curtains',
+    'office_desk',
+    'living_coffee_table',
+    'floor_lamp',
+    'table_lamp',
+    'pendant_light',
+  ];
+
+  for (const kind of expectedKinds) {
+    const entry = manifest.assets[kind];
+    assert.ok(entry, `Missing manifest entry for ${kind}`);
+    for (const quality of ['high', 'standard']) {
+      const relUrl = selectAssetUrlForQuality(entry, quality, '');
+      assert.ok(relUrl, `Missing ${quality} LOD URL for ${kind}`);
+      const filePath = path.join(modelsDir, relUrl);
+      assert.ok(fs.existsSync(filePath), `GLB file missing on disk: ${filePath}`);
+      const buf = fs.readFileSync(filePath);
+      assert.ok(buf.length > 1024, `GLB file unexpectedly tiny: ${filePath} (${buf.length} bytes)`);
+      // Binary glTF 2.0 header magic is ASCII "glTF" (0x46546c67 LE)
+      assert.equal(buf.subarray(0, 4).toString('ascii'), 'glTF', `Invalid GLB magic header: ${filePath}`);
+    }
+  }
 });

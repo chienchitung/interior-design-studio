@@ -177,6 +177,9 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
         return orig;
       }
       const mat = orig.clone();
+      if (mat.userData && 'sharedCatalogAsset' in mat.userData) {
+        delete mat.userData.sharedCatalogAsset;
+      }
       updatedCount += 1;
       if (slot === 'mat_fabric') {
         mat.color.setHex(palette.fabricHex);
@@ -295,6 +298,13 @@ export async function loadCatalogFurnitureClone(
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
+            if (obj.geometry) {
+              obj.geometry.userData = { ...obj.geometry.userData, sharedCatalogAsset: true };
+            }
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => {
+              if (m) m.userData = { ...m.userData, sharedCatalogAsset: true };
+            });
           }
         });
         const holder = new THREE.Group();

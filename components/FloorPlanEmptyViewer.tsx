@@ -599,7 +599,7 @@ const addFurnitureToScene = (
     const span=bounds.getSize(new THREE.Vector3()).multiplyScalar(100);
     const base=kitchen ? modules[kitchen].base : has('wardrobe') ? wardrobeBase : {width:span.x,depth:span.z,height:span.y};
     const size=furnitureSize(base,transform);
-    group.userData={base,size};
+    group.userData={base,size,grounded};
     const swap = (transform?.rotationDeg ?? 0) % 180 !== 0;
     const halfX = (swap ? size.depth : size.width)/2;
     const halfY = (swap ? size.width : size.depth)/2;
@@ -1385,6 +1385,40 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     });
     scene.add(pendantGroup);
 
+    let sceneDisposed = false;
+    const pendantTotalHeightCm = Math.round(Math.max(46, (pendantDrop + 0.16) * 100));
+    const pendantPalette = {
+      fabricHex: 0xf4efe6,
+      accentHex: 0x6f8274,
+      woodHex: 0xc9a378,
+      metalHex: 0xcfb27c,
+      ceramicHex: 0xf4efe6,
+    };
+    void loadCatalogFurnitureClone(
+      'pendant_light',
+      isInitialHigh ? 'high' : 'standard',
+      pendantPalette,
+      { width: 48, depth: 48, height: pendantTotalHeightCm },
+    ).then((pendantTemplate) => {
+      if (sceneDisposed || !pendantTemplate || !pendantGroup.parent) return;
+      for (const fixture of pendantGroup.children) {
+        for (const child of [...fixture.children]) {
+          fixture.remove(child);
+          if (child instanceof THREE.Mesh) {
+            if (!child.geometry?.userData?.sharedCatalogAsset) child.geometry.dispose();
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((m) => {
+              if (m && !m.userData?.sharedCatalogAsset) disposeMaterialSafely(m);
+            });
+          }
+        }
+        const clone = pendantTemplate.clone(true);
+        clone.position.set(0, ceilingY - pendantTotalHeightCm / 100, 0);
+        fixture.add(clone);
+      }
+      invalidate.current();
+    });
+
     const {minX, maxX, minY, maxY} = layout.bounds;
     const widthM = (maxX - minX) / 100;
     const depthM = (maxY - minY) / 100;
@@ -1564,6 +1598,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     requestRender();
 
     return () => {
+      sceneDisposed = true;
       clearSnapGuides();
       walkRig.current = null;
       sceneRigRef.current = null;
@@ -1590,9 +1625,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       disposeEnvironment();
       scene.traverse(object => {
         if (object instanceof THREE.Mesh) {
-          object.geometry.dispose();
+          if (!object.geometry?.userData?.sharedCatalogAsset) {
+            object.geometry.dispose();
+          }
           const materials = Array.isArray(object.material) ? object.material : [object.material];
-          materials.forEach(material => disposeMaterialSafely(material));
+          materials.forEach(material => {
+            if (!material?.userData?.sharedCatalogAsset) {
+              disposeMaterialSafely(material);
+            }
+          });
         }
       });
       renderer.dispose();
@@ -1617,9 +1658,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const disposeObject3D = (root: THREE.Object3D) => {
       root.traverse(object => {
         if (!(object instanceof THREE.Mesh)) return;
-        object.geometry.dispose();
+        if (!object.geometry?.userData?.sharedCatalogAsset) {
+          object.geometry.dispose();
+        }
         const materials = Array.isArray(object.material) ? object.material : [object.material];
-        materials.forEach(material => disposeMaterialSafely(material));
+        materials.forEach(material => {
+          if (!material?.userData?.sharedCatalogAsset) {
+            disposeMaterialSafely(material);
+          }
+        });
       });
     };
 
@@ -1692,9 +1739,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         if (cancelled || !glbClone || !group.parent) return;
         const contactShadow = group.children.find((c) => c.userData?.isContactShadow) ?? null;
         for (const child of [...group.children]) {
-          if (child === contactShadow) continue;
+          if (child === contactShadow || child instanceof THREE.Light) continue;
           group.remove(child);
           disposeObject3D(child);
+        }
+        // Center-pivoted non-grounded items (e.g. table_lamp, curtains) sit in [-h/2, +h/2] local space
+        const isGrounded = group.userData.grounded !== false;
+        if (!isGrounded && baseSize?.height) {
+          glbClone.position.y = -(baseSize.height / 200);
         }
         group.add(glbClone);
         invalidate.current();
