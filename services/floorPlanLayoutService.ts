@@ -1,3 +1,4 @@
+import { inferPlanScale } from './planLearning.ts';
 import { traceRooms } from './planRooms.ts';
 import { findDimensionHint } from './planDimensions.ts';
 import { collectRuns, readFramedPlan } from './planLinework.ts';
@@ -1174,10 +1175,20 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     const issue = issues.find(i => i.id === 'scale-estimated');
     if (issue) issue.detail = '已用圖面連續標註估算比例，請核對數字和單位，或用實測長度校正。';
   }
-  return {
+  const result: EmptySpaceLayout = {
     ...baseLayout, walls:resultWalls, openings:resultOpenings,
     rooms:traceRooms(resultWalls).rooms,
     diagnostics:{...baseLayout.diagnostics,averageWallConfidence:framed ? 0.75 : averageWallConfidence},
     issues,
+  };
+  const inferred = inferPlanScale(result);
+  if (!inferred) return result;
+  const resized = rescaleEmptySpaceLayout(result,inferred/cmPerPixel);
+  const scaleIssue = issues.find(i=>i.id==='scale-estimated');
+  if (scaleIssue) scaleIssue.detail='已依門洞與格局推估比例，請用實際尺寸校正。';
+  return {
+    ...resized, scale: {cmPerPixel:inferred,confidence:'estimated'},
+    issues: [...issues,...resized.issues.filter(i=>i.id.startsWith('opening-scale-'))],
+    diagnostics:{...resized.diagnostics, scaleFromDoors:true},
   };
 };

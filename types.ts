@@ -202,6 +202,7 @@ export interface EmptySpaceLayout {
     detectedHorizontalBands: number;
     detectedVerticalBands: number;
     averageWallConfidence: number;
+    scaleFromDoors?: boolean;
   };
 }
 

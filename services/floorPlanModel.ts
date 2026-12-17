@@ -83,7 +83,7 @@ type Footprint = { minX: number; maxX: number; minY: number; maxY: number };
 type Placement = { label: string; parts: Footprint[]; minH?:number; maxH?:number; fitted?:boolean };
 
 // Intersect a segment with the interior of a furniture footprint, including concave room edges.
-function crosses(box: Footprint, a: {x:number; y:number}, b: {x:number; y:number}, padding = 0) {
+export function crosses(box: Footprint, a: {x:number; y:number}, b: {x:number; y:number}, padding = 0) {
   let start = 0, end = 1;
   for (const [origin, delta, min, max] of [
     [a.x, b.x-a.x, box.minX-padding, box.maxX+padding],
@@ -175,4 +175,20 @@ export function checkPlacements(layout: EmptySpaceLayout, roomId: string | null,
     }
   });
   return [...alerts, ...clearance].slice(0, 6);
+}
+
+// widthCm is the wall cut, not the clear passage. Share the same thin lining
+// between the drawing, render, GLB and walkthrough (including multi-piece cuts).
+export function doorProfile(piece: ReturnType<typeof buildFloorPlanModel>['pieces'][number]) {
+  const jamb = piece.opening?.type !== 'door' || piece.opening.openingStyle === 'open'
+    ? 0 : Math.min(1.5, piece.length / 2);
+  const sides = jamb ? [piece.left ? -1 : 0, piece.right ? 1 : 0].filter(Boolean) : [];
+  return { jamb, sides, clearWidth: piece.length - jamb * sides.length, clearHeight: piece.head - jamb };
+}
+
+export function clearDoorWidth(layout: EmptySpaceLayout, opening: EmptySpaceOpening) {
+  const { pieces, warnings } = buildFloorPlanModel(layout, 260);
+  if (warnings.includes(opening.id)) return null;
+  return pieces.filter(p => p.opening?.id === opening.id)
+    .reduce((width, piece) => width + doorProfile(piece).clearWidth, 0);
 }

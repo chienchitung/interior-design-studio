@@ -1,3 +1,4 @@
+import { doorProfile } from '../services/floorPlanModel';
 import { isKitchen, modules } from '../services/kitchen';
 import { buildKitchenModel } from './KitchenModel';
 import { doorCount, furnitureSize, kindOf, wardrobeBase, type SizePreview } from '../services/furnitureSize';
@@ -1630,11 +1631,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     scene.add(seams);
 
     const wallMat = createPlasterWallMaterial(WALL_FINISH_PRESETS[wallFinishRef.current].colorHex);
-    const capMat = new THREE.MeshStandardMaterial({
-      color: 0xc8c2b7,
-      roughness: 0.72,
-    });
-    const doorFrameMat = createWoodFurnitureMaterial(0x7c5534, 0.48);
+    const doorFrameMat = createWoodFurnitureMaterial(0xb28c66, 0.55);
     const windowFrameMat = new THREE.MeshStandardMaterial({
       color: 0x3b3d42,
       roughness: 0.38,
@@ -1670,14 +1667,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       box(0, p.sill, wallMat);
       box(p.head, heightCm, wallMat);
       if (p.opening.type === 'door') {
-        // Threshold strip + architectural door jambs & top header casing
-        box(0, 1.2, capMat, p.thickness + 1);
-        const jamb = Math.min(4.5, p.length / 4);
-        box(p.head - 4.5, p.head, doorFrameMat, p.thickness + 2.6);
-        for (const side of [-1, 1]) {
-          if (side < 0 ? p.left : p.right) {
-            box(0, p.head - 4.5, doorFrameMat, p.thickness + 2.6, jamb, side * (p.length - jamb) / 2);
-          }
+        const { jamb, sides, clearHeight } = doorProfile(p);
+        if (!jamb) continue;
+        // Flush floor, light oak lining and no casing on an open passage.
+        box(clearHeight, p.head, doorFrameMat, p.thickness + 0.8);
+        for (const side of sides) {
+          box(0, clearHeight, doorFrameMat, p.thickness + 0.8, jamb, side * (p.length - jamb) / 2);
         }
       } else {
         // Reflective glass pane + modern slim dark metal sill, header, jambs & center mullion

@@ -1,3 +1,4 @@
+import { clearDoorWidth } from '../services/floorPlanModel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine, CheckCircle2, SlidersHorizontal, LockKeyhole, UnlockKeyhole, ListFilter, BadgeCheck, Undo2, Redo2, Maximize2 } from 'lucide-react';
 import { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceRoom, EmptySpaceWall, RoomType, ROOM_TYPE_LABELS } from '../types';
@@ -210,6 +211,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
   const selectedWall = useMemo(() => layout.walls.find(w => w.id === selectedWallId) ?? null, [layout.walls, selectedWallId]);
   const selectedOpening = useMemo(() => layout.openings.find(op => op.id === selectedOpeningId) ?? null, [layout.openings, selectedOpeningId]);
+  const passage = useMemo(() => selectedOpening?.type === 'door'
+    ? clearDoorWidth(layout,selectedOpening) : null, [layout,selectedOpening]);
   const selectedWallLength = selectedWall ? getWallLengthCm(selectedWall) : 0;
   const actualLength = Number(knownLengthCm);
   const canCalibrate = Boolean(selectedWall && Number.isFinite(actualLength) && actualLength > 0);
@@ -1795,9 +1798,27 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                             <option value="door">門口</option><option value="window">窗戶</option>
                           </select>
                         </label>
-                        <label className="text-xs text-neutral-500">寬度（cm）
-                          <input type="number" min="20" max="500" value={Math.round(selectedOpening.widthCm)} onChange={event => onUpdateOpening(selectedOpening.id, { widthCm: Math.max(20, Number(event.target.value) || 20) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
+                        <label className="text-xs text-neutral-300">開口寬度（cm）
+                          <input key={selectedOpening.id + '-' + selectedOpening.widthCm} type="number" min="20" max="500" step="0.1" defaultValue={+selectedOpening.widthCm.toFixed(1)}
+                            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                            onBlur={e => {
+                              const n = e.currentTarget.valueAsNumber;
+                              if (n >= 20 && n <= 500 && n !== +selectedOpening.widthCm.toFixed(1)) onUpdateOpening(selectedOpening.id, {widthCm:n});
+                              else e.currentTarget.value = String(+selectedOpening.widthCm.toFixed(1));
+                            }} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
                         </label>
+                        {selectedOpening.type === 'door' && (
+                          <div className="col-span-2 rounded-lg bg-teal-950/60 p-2 text-xs text-teal-100">
+                            {passage === null ? '開口重疊或超過牆端，請核對位置。' :
+                              <>模型淨寬約 {+passage.toFixed(1)} cm{passage < 75 && ' · 偏窄，請核對比例與現場尺寸'}</>}
+                            <div className="mt-2 flex items-center gap-1">
+                              <span>試調門洞</span>
+                              {[85,90,100].map(n => <button key={n} disabled={layout.locked}
+                                onClick={() => onUpdateOpening(selectedOpening.id,{widthCm:n})}
+                                className="rounded bg-teal-900 px-2 py-1.5 hover:bg-teal-700">{n} cm</button>)}
+                            </div>
+                          </div>
+                        )}
                         {selectedOpening.type === 'door' ? (
                           <>
                             <label className="text-xs text-neutral-500">形式

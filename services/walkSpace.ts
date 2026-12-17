@@ -1,6 +1,6 @@
 import { insidePolygon } from './planRooms.ts';
 import type { EmptySpaceLayout, Point2D } from '../types';
-import type { buildFloorPlanModel } from './floorPlanModel';
+import { type buildFloorPlanModel, doorProfile } from './floorPlanModel.ts';
 
 type Bounds = EmptySpaceLayout['bounds'];
 type Piece = ReturnType<typeof buildFloorPlanModel>['pieces'][number];
@@ -11,9 +11,16 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
   // 15 cm body radius (30 cm shoulder envelope) prevents wall/camera clipping while letting
   // users pass smoothly through 75–90 cm interior doorways without snagging on jambs.
   const radius = 15;
-  const walls = pieces.filter(p => p.opening?.type !== 'door' || p.head < 180).map(p => ({
-    ...p, cos: Math.cos(p.angle), sin: Math.sin(p.angle),
-  }));
+  const walls = pieces.flatMap(p => {
+    const cos = Math.cos(p.angle), sin = Math.sin(p.angle);
+    const { jamb, sides, clearHeight } = doorProfile(p);
+    if (p.opening?.type !== 'door' || clearHeight < 180) return [{ ...p, cos, sin }];
+    return sides.map(side => {
+      const along = side * (p.length - jamb) / 2;
+      return { ...p, cos, sin, length: jamb, thickness: p.thickness + 0.8,
+        x: p.x + cos * along, z: p.z - sin * along };
+    });
+  });
 
   function clear(x: number, z: number, ignoreFurniture = false) {
     if (x < bounds.minX + radius || z < bounds.minY + radius ||
