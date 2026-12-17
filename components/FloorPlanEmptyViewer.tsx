@@ -1,3 +1,6 @@
+import { Route } from 'lucide-react';
+import { CirculationPlanner } from './CirculationPlanner';
+import type { Furnishing } from '../services/circulation';
 import { doorProfile } from '../services/floorPlanModel';
 import { isKitchen, modules } from '../services/kitchen';
 import { buildKitchenModel } from './KitchenModel';
@@ -773,6 +776,37 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     customGlbId?: string;
   } | null>(null);
   const [showSpecModal, setShowSpecModal] = useState(false);
+  const [circulation, setCirculation] = useState<Furnishing[] | null>(null);
+  // Snapshot the same transforms as the editor when opening the modal.
+  function openCirculation() {
+    const items = furnitureGroupsRef.current.flatMap<Furnishing>(group => {
+      const { kind, roomId, grounded } = group.userData;
+      if (['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser'].includes(kind)) return [];
+      const key = group.userData.furnishingKey as EmptyRoomFurnishingKey;
+      const size = group.userData.size as FurnitureSize;
+      const label = (FLOOR_PLAN_FURNISHING_ITEMS.find(item => item.key === kind)?.name ?? kind)
+        + (key.includes('#') ? ' ' + key.split('#')[1] : '');
+      const bottom = group.position.y * 100 - (grounded ? 0 : size.height / 2);
+      const item = { key, roomId, label, bottom, top: bottom + size.height,
+        x: group.position.x * 100, y: group.position.z * 100, angle: -group.rotation.y,
+        width: size.width, depth: size.depth };
+      if (kind !== 'bedroom_stands') return [item];
+      // Two separate 38 cm units with centres 200 cm apart before scaling.
+      return [-1, 1].map(side => {
+        const offset = side * item.width * 100 / 238;
+        return { ...item, width: item.width * 38 / 238,
+          x: item.x + offset * Math.cos(item.angle), y: item.y + offset * Math.sin(item.angle) };
+      });
+    });
+    for (const asset of customGlbsRef.current) {
+      items.push({ custom: asset.id, label: asset.name, roomId: null,
+        x: asset.xCm, y: asset.zCm, angle: -THREE.MathUtils.degToRad(asset.rotationDeg),
+        width: asset.baseWidthCm * asset.scale, depth: asset.baseDepthCm * asset.scale,
+        bottom: 0, top: asset.baseHeightCm * asset.scale });
+    }
+    setOpenMenu(null);
+    setCirculation(items);
+  }
   const [openMenu, setOpenMenu] = useState<'tools' | 'scene' | null>(null);
   const [customGlbs, setCustomGlbs] = useState<CustomGlbAsset[]>([]);
   const [selectedCustomGlbId, setSelectedCustomGlbId] = useState<string | null>(null);
@@ -2559,7 +2593,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         />
       ) : <>
       {/* Top-Left: Quiet monochrome architectural readout (shows active room area + whole home) */}
-      <div className="pointer-events-none absolute left-3.5 top-3.5 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
+      <div className="pointer-events-none absolute left-3.5 top-14 sm:top-3.5 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
         <div className="flex flex-wrap items-center gap-2 rounded-full bg-[#141416]/85 px-3.5 py-1.5 text-xs text-neutral-300 shadow-[0_8px_28px_rgba(0,0,0,0.35)] ring-1 ring-white/[0.07] backdrop-blur-xl">
           <span
             className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-[#96a585]' : 'bg-[#d9b166]'}`}
@@ -2613,11 +2647,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         )}
       </div>
 
-      {/* Top-Right: Calm 2-control action pair (Frosted Tools + Warm Alabaster Walkthrough) */}
+      {circulation && <CirculationPlanner layout={layout} height={heightCm} calibrated={spaceReport.calibrated}
+        items={circulation} onClose={() => setCirculation(null)}
+        onLocate={item => {
+          setCirculation(null);
+          setSelectedCustomGlbId(item.custom ?? null);
+          onSelectFurnishing?.(item.key ?? null, item.roomId);
+        }}
+      />}
       <div
         className="absolute right-3.5 top-3.5 z-20 flex items-center gap-2 text-xs font-semibold"
         onPointerDown={(e) => e.stopPropagation()}
       >
+        <button type="button" aria-label="智慧動線" onClick={openCirculation}
+          className="flex items-center gap-1.5 rounded-full bg-teal-950 px-3 py-2 text-teal-100 shadow-lg ring-1 ring-white/15 hover:bg-teal-900">
+          <Route size={14} /><span>智慧動線</span>
+        </button>
         <div className="relative">
           <button
             type="button"

@@ -1,7 +1,8 @@
 import type { EmptySpaceWall, EmptySpaceOpening } from '../types';
 
 type Run = { vertical: boolean; at: number; start: number; end: number; thickness: number };
-type Frame = Run & { kind: 'window' | 'door'; sliding?: boolean };
+type Frame = Run &
+  Pick<EmptySpaceOpening, 'swingDirection' | 'swingSide'> & { kind: 'window' | 'door'; sliding?: boolean };
 type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
 // Group adjacent scan lines only when both endpoints agree. This prevents a thin
@@ -103,6 +104,8 @@ function swingFrames(lines: Run[], mask: Uint8Array, width: number, unit: number
             end: Math.max(mid, mid + side * length),
             thickness: 14 * unit,
             kind: 'door',
+            swingDirection: side > 0 ? 'left' : 'right',
+            swingSide: (a.vertical ? sign : -sign) > 0 ? 1 : -1,
           });
         }
       }
@@ -332,7 +335,7 @@ export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box
       p = wall.pixel!;
     const lo = track.vertical ? p.y1 : p.x1,
       hi = track.vertical ? p.y2 : p.x2;
-    const edges = frame.kind==='door' && !frame.sliding ? jambSpan(mask,width,track,frame,unit) : frame;
+    const edges = frame.kind === 'door' && !frame.sliding ? jambSpan(mask, width, track, frame, unit) : frame;
     const start = Math.max(lo, edges.start),
       end = Math.min(hi, edges.end),
       mid = (start + end) / 2;
@@ -352,6 +355,7 @@ export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box
       hostWallId: wall.id,
       x: (centerX - cx) * cpp,
       y: (centerY - cy) * cpp,
+      ...(frame.swingSide ? { swingSide: frame.swingSide, swingDirection: frame.swingDirection } : {}),
       openingStyle: frame.kind === 'door' ? (frame.sliding ? 'sliding' : 'swing') : undefined,
       rotation: track.vertical ? Math.PI / 2 : 0,
       widthCm: (end - start) * cpp,

@@ -1,3 +1,4 @@
+import { hasOperatingArea, planRoutes } from './circulation.ts';
 import type { EmptySpaceLayout, EmptySpaceRoom, FurnitureKind, RoomFurniture } from '../types';
 import { buildFloorPlanModel, crosses, placementGeometry } from './floorPlanModel.ts';
 import { applySuggestions, readLocalSymbols, type Use } from './planRecognition.ts';
@@ -188,6 +189,7 @@ function locate(
   placed: Placement[],
   preferred?: number,
   edge = 0,
+  keepClear?: Box,
 ) {
   const { outside, walls } = placementGeometry(layout, room.id);
   const xs = room.polygon.map((p) => p.x),
@@ -226,7 +228,8 @@ function locate(
       dy = [1, 0, -1, 0][side];
     const bw = side % 2 ? depth : width,
       bh = side % 2 ? width : depth;
-    const free = key === 'plant' ? 0 : key === 'living_coffee_table' ? 10 : large ? 60 : 45;
+    const free =
+      key === 'plant' ? 0 : key === 'living_coffee_table' ? 10 : large || hasOperatingArea(key) ? 60 : 45;
     const deg = ((4 - side) * 90 + (key === 'living_sofa' ? 180 : 0)) % 360;
     for (let x = left + bw / 2 + 4; x <= right - bw / 2 - 3; x += step)
       for (let y = top + bh / 2 + 4; y <= bottom - bh / 2 - 3; y += step) {
@@ -252,6 +255,7 @@ function locate(
           bh + Math.abs(dy) * free,
         );
         if (
+          (keepClear && overlaps(keepClear, box)) ||
           blocks.some((b) => overlaps(b, box)) ||
           placed.some((p) => overlaps(p.box, box, 5) || overlaps(p.front, box) || overlaps(p.box, front))
         )
@@ -262,6 +266,68 @@ function locate(
       }
   }
   return best;
+}
+
+// Try one targeted relocation before dropping furniture. Never trade an
+// existing room's route for a wider route elsewhere, or move user furniture.
+function improvePassage(layout: EmptySpaceLayout, placed: Placement[], mode: Strategy, options: Options) {
+  if (!placed.length) return;
+  const measure = (list: Placement[]) =>
+    planRoutes(
+      layout,
+      list.map((p) => ({
+        x: p.x,
+        y: p.y,
+        width: p.width,
+        depth: p.depth,
+        angle: (-p.deg * Math.PI) / 180,
+        label: catalog[p.key][4],
+        key: p.key,
+        roomId: p.room,
+        bottom: 0,
+        top: p.height,
+      })),
+      options.height,
+    ).routes;
+  const routes = measure(placed);
+  const narrow = routes.filter((r) => r.near && r.pinch && r.width < 75).sort((a, b) => a.width - b.width)[0];
+  if (!narrow) return;
+  const index = placed.findIndex((p) => p.key === narrow.near.key && p.room === narrow.near.roomId);
+  if (index < 0) return;
+  const original = placed[index];
+  if (
+    original.key === 'living_sofa' &&
+    placed.some((p) => p.room === original.room && p.key === 'living_coffee_table')
+  )
+    return;
+  const room = layout.rooms.find((r) => r.id === original.room);
+  const gap = 2 * (75 - narrow.width / 2 + 5);
+  const alt = locate(
+    layout,
+    room,
+    original.key,
+    mode,
+    options,
+    placed.filter((p) => p !== original),
+    undefined,
+    0,
+    rect(narrow.pinch.x, narrow.pinch.y, gap, gap),
+  );
+  if (!alt) return;
+  const trial = measure(placed.map((p) => (p === original ? alt : p)));
+  if (
+    trial.length === routes.length &&
+    trial.every((r, i) => r.width >= routes[i].width) &&
+    trial.some((r, i) => r.id === narrow.id && r.width > routes[i].width)
+  ) {
+    placed[index] = alt;
+    return {
+      item: catalog[original.key][4],
+      room: narrow.name,
+      before: narrow.width,
+      after: trial.find((r) => r.id === narrow.id).width,
+    };
+  }
 }
 
 export function designOptions(
@@ -329,8 +395,10 @@ export function designOptions(
       placed.push(item);
       spent += item.cost;
     }
+    let improved = improvePassage(layout, placed, mode, options);
     let after = routes(placed);
     while (placed.length && before && after && after.some((r) => !before.includes(r))) {
+      improved = undefined;
       const removed = placed.pop()!;
       spent -= removed.cost;
       skipped.push(catalog[removed.key][4] + '（保留動線）');
@@ -360,6 +428,15 @@ export function designOptions(
     const kept = Object.keys(existing).some(
       (id) => existing[id]?.items.length && furniture[id] === existing[id],
     );
-    return { mode, placed, skipped, spent, furniture, kept, unreachable: after?.map((r) => r.name) };
+    return {
+      mode,
+      placed,
+      skipped,
+      spent,
+      furniture,
+      kept,
+      improved,
+      unreachable: after?.map((r) => r.name),
+    };
   });
 }

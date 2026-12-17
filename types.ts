@@ -131,7 +131,10 @@ export interface EmptySpaceOpening {
   confidence?: number;
   reviewStatus?: 'pending' | 'confirmed';
   openingStyle?: 'swing' | 'sliding' | 'open';
+  // Hinge at the start/end of the opening's rotation axis. The perpendicular
+  // side indicates which room the panel swings into.
   swingDirection?: 'left' | 'right' | 'unknown';
+  swingSide?: 1 | -1;
   sillHeightCm?: number;
   pixel?: {
     centerX: number;

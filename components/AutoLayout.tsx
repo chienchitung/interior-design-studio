@@ -411,6 +411,12 @@ function Designer({
               套用將替換以下房間的原有家具　{changing.map((r) => r.name).join('、')}
             </p>
           )}
+          {plan.improved && (
+            <p className="text-teal-200">
+              試排已調整{plan.improved.item}位置，往{plan.improved.room}的最窄處從約 {plan.improved.before} cm
+              增至 {plan.improved.after} cm。套用後可用「智慧動線」查看路線。
+            </p>
+          )}
           {(plan.kept || custom) && (
             <p className="text-neutral-300">保留的家具或自訂模型未納入試排碰撞檢查，請在 3D 核對。</p>
           )}

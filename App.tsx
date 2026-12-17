@@ -1242,7 +1242,7 @@ const App: React.FC = () => {
 
   const handleUpdateFloorPlanOpening = (
     openingId: string,
-    updates: Partial<Pick<import('./types').EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'sillHeightCm'>>,
+    updates: Partial<Pick<import('./types').EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'sillHeightCm'>>,
   ) => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;

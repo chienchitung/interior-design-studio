@@ -3,6 +3,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine, CheckCircle2, SlidersHorizontal, LockKeyhole, UnlockKeyhole, ListFilter, BadgeCheck, Undo2, Redo2, Maximize2 } from 'lucide-react';
 import { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceRoom, EmptySpaceWall, RoomType, ROOM_TYPE_LABELS } from '../types';
 
+function planDirection(angle: number) {
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? '右' : '左';
+  return dy > 0 ? '下' : '上';
+}
+
 type FilterMode = null | 'walls' | 'openings';
 type PixelState = { x1: number; y1: number; x2: number; y2: number; controlPoints?: { x: number; y: number }[] };
 type WallDrag = {
@@ -42,7 +48,7 @@ interface FloorPlanAnalysisWorkbenchProps {
   defaultRoomType?: RoomType;
   onAIDetectOpenings?: () => Promise<void>;
   onUpdateWall?: (wallId: string, pixel: PixelState) => void;
-  onUpdateOpening?: (openingId: string, updates: Partial<Pick<EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'sillHeightCm'>>) => void;
+  onUpdateOpening?: (openingId: string, updates: Partial<Pick<EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'sillHeightCm'>>) => void;
   onReanalyze: () => void;
   onConfirmLayout?: () => void;
   onSetLocked?: (locked: boolean) => void;
@@ -1824,9 +1830,33 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                             <label className="text-xs text-neutral-500">形式
                               <select value={selectedOpening.openingStyle ?? 'swing'} onChange={event => onUpdateOpening(selectedOpening.id, { openingStyle: event.target.value as 'swing' | 'sliding' | 'open' })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"><option value="swing">平開門</option><option value="sliding">拉門</option><option value="open">開放入口</option></select>
                             </label>
-                            <label className="text-xs text-neutral-500">開啟方向
-                              <select value={selectedOpening.swingDirection ?? 'unknown'} onChange={event => onUpdateOpening(selectedOpening.id, { swingDirection: event.target.value as 'left' | 'right' | 'unknown' })} disabled={(selectedOpening.openingStyle ?? 'swing') !== 'swing'} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white disabled:opacity-40"><option value="unknown">待確認</option><option value="left">左開</option><option value="right">右開</option></select>
-                            </label>
+                            {(selectedOpening.openingStyle ?? 'swing') === 'swing' && (
+                              <>
+                                <label className="text-xs text-neutral-300">鉸鏈位置
+                                  <select className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"
+                                    value={selectedOpening.swingDirection ?? 'unknown'}
+                                    onChange={event => onUpdateOpening(selectedOpening.id, {
+                                      swingDirection: event.target.value as EmptySpaceOpening['swingDirection'],
+                                    })}>
+                                    <option value="unknown">待確認</option>
+                                    <option value="left">{planDirection(selectedOpening.rotation + Math.PI)}端</option>
+                                    <option value="right">{planDirection(selectedOpening.rotation)}端</option>
+                                  </select>
+                                </label>
+                                <label className="col-span-2 text-xs text-neutral-300">開門方向（依圖面）
+                                  <select className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"
+                                    value={selectedOpening.swingSide ?? ''}
+                                    onChange={e => onUpdateOpening(selectedOpening.id, {
+                                      swingSide: e.target.value === '' ? undefined : e.target.value === '1' ? 1 : -1,
+                                    })}>
+                                    <option value="">待確認</option>
+                                    {[1, -1].map(sign => (
+                                      <option key={sign} value={sign}>往{planDirection(selectedOpening.rotation + sign * Math.PI / 2)}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </>
+                            )}
                           </>
                         ) : (
                           <label className="col-span-2 text-xs text-neutral-500">窗台高度（cm）
