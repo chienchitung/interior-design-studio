@@ -1289,3 +1289,40 @@ If images are unusable, do not depict an interior, or do not support any room, r
   });
   return parseVideoRooms(parseJsonArray(response.text??''),frames.length);
 }
+
+// Only share anonymised room geometry after the user chooses cloud advice.
+export async function adviseFurniture(
+  layout: EmptySpaceLayout,
+  options: import('./autoLayout').Options,
+  style: string,
+) {
+  const { parseAdvice, catalog } = await import('./autoLayout');
+  const rooms = layout.rooms
+    .map((room, i) => ({
+      room: i + 1,
+      role: options.uses[room.id],
+      outline: room.polygon.map((p) => [Math.round(p.x), Math.round(p.y)]),
+    }))
+    .filter((room) => room.role !== 'skip');
+  const openings = layout.openings.map((o) => [
+    o.type,
+    Math.round(o.x),
+    Math.round(o.y),
+    Math.round(o.widthCm),
+  ]);
+  const prompt = `Plan furniture priorities for a home. Coordinates are x right, y down, in cm.
+For each room and each mode (economy, storage, comfort), choose the first essential item
+and the side of the room where its back should go. side 0 top, 1 right, 2 bottom, 3 left.
+Keep doors accessible and avoid cabinets blocking windows. Put beds in bedrooms, sofa in living
+rooms, desk in offices and prioritize cabinet space in storage mode.
+Only output a JSON array of {"mode":"storage","room":1,"first":"bedroom_bed","side":0}.
+Available item keys: ${Object.keys(catalog).join(', ')}.
+Home: ${JSON.stringify({ rooms, openings, people: options.people, budgetTWD: options.budget, style })}`;
+  const result = await generateContent({
+    model: selectedModel(),
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+  });
+  const hints = parseAdvice(parseJsonArray(result.text ?? ''), layout.rooms.length);
+  if (!hints.length) throw new Error('no valid furniture suggestions');
+  return hints;
+}

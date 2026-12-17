@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { EmptySpaceLayout } from '../types';
+import type { DesignStyle, EmptySpaceLayout } from '../types';
 
 export type SceneLightingPreset = 'daylight' | 'warm' | 'evening';
 export type FloorFinishPreset = 'oak' | 'parquet_square' | 'ash' | 'herringbone' | 'walnut' | 'terrazzo' | 'marble';
@@ -9,6 +9,7 @@ export type CabinetFinishPreset = 'style' | 'cream_white' | 'nordic_oak' | 'sage
 export type RenderQualityPreset = 'high' | 'standard';
 
 export interface SceneMaterialPrefs {
+  furnitureStyle?: DesignStyle;
   lightingPreset: SceneLightingPreset;
   floorFinish: FloorFinishPreset;
   roomFloorFinishes: Record<string, FloorFinishPreset>;

@@ -1,3 +1,4 @@
+import { AutoLayout } from './components/AutoLayout';
 import { KitchenOptions } from './components/KitchenOptions';
 import { isKitchen, type KitchenShape } from './services/kitchen';
 import { duplicateFurniture, kindOf, type SizePreview } from './services/furnitureSize';
@@ -2421,6 +2422,21 @@ const App: React.FC = () => {
                                   確認標註 {floorPlanLayout.dimensionHint.lengths.join('+')} cm
                                 </button>
                               )}
+                              {floorPlanLayout.rooms.length > 0 && !isAnalyzingFloorPlan && (
+                                <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
+                                  height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
+                                  style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
+                                  apply={(furniture,furnitureStyle,updated)=>{
+                                    setFloorPlanLayout(updated);
+                                    setRoomFurniture(furniture);
+                                    setScenePrefs(prev=>({...prev,furnitureStyle}));
+                                    setSelectedFloorPlanFurnitureKey(null);
+                                    setSelectedFloorPlanRoomId(null);
+                                    setShowFloorPlanFurnishingPanel(false);
+                                    setFloorPlanLayoutError(null);
+                                  }}
+                                />
+                              )}
                               {config.floorPlan && floorPlanLayout.rooms.length > 0 && !isAnalyzingFloorPlan && (
                                 <PlanRecognition
                                   layout={floorPlanLayout}
@@ -2565,7 +2581,7 @@ const App: React.FC = () => {
                                 layout={floorPlanLayout}
                                 roomFurniture={roomFurniture}
                                 furnitureTransforms={floorPlanFurnitureTransforms}
-                                style={config.style}
+                                style={scenePrefs.furnitureStyle ?? config.style}
                                 targetRoomId={activeRoom?.id ?? null}
                                 selectedFurnishing={selectedFloorPlanFurnitureKey}
                                 realScenes={config.realScenes}
@@ -2584,7 +2600,7 @@ const App: React.FC = () => {
                                     source: 'ai_generate',
                                     title: `3D 漫遊寫實 · ${activeRoom?.name ?? ROOM_TYPE_LABELS[config.roomType]}`,
                                     prompt: `3D 漫遊視角寫實化（${styleLabel}）`,
-                                    style: config.style,
+                                    style: scenePrefs.furnitureStyle ?? config.style,
                                     roomType: config.roomType,
                                     changeReason: '由 3D 漫遊視角寫實化匯入',
                                     projectBrief: currentProjectBrief,
@@ -2629,7 +2645,7 @@ const App: React.FC = () => {
                                   setSelectedFloorPlanFurnitureKey(id);
                                 }}
                                 selected={floorPlanFurnishings}
-                                style={config.style}
+                                style={scenePrefs.furnitureStyle ?? config.style}
                                 wallCount={floorPlanLayout.walls.length}
                                 openingCount={floorPlanLayout.openings.length}
                                 rooms={floorPlanLayout.rooms}

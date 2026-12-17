@@ -13,6 +13,7 @@ export type SnapshotChangeKind = 'none' | 'transform' | 'height' | 'scene' | 'st
 export function areScenePrefsEqual(a: SceneMaterialPrefs, b: SceneMaterialPrefs): boolean {
   if (a === b) return true;
   if (
+    a.furnitureStyle !== b.furnitureStyle ||
     a.lightingPreset !== b.lightingPreset ||
     a.floorFinish !== b.floorFinish ||
     a.wallFinish !== b.wallFinish ||

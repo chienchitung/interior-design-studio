@@ -164,7 +164,7 @@ export function Walkthrough({
     const space = createWalkSpace(b, pieces, obstacles, outline);
     const preferredRoom =
       layout.rooms.find((r) => r.type === 'Living Room' || /客|廳/.test(r.name)) ??
-      layout.rooms[0];
+      layout.rooms.slice().sort((a,b)=>(b.areaSqM??0)-(a.areaSqM??0))[0];
     let pose: Pose | null = space.spawn(preferredRoom?.polygon);
     poseRef.current = pose;
     if (!pose) setHint('找不到可站立的位置，請點小地圖空白處或校正比例。');

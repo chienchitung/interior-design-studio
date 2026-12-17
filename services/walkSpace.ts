@@ -282,16 +282,17 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
   }
   function spawn(preferredPolygon?: Point2D[]): Pose | null {
     const width = bounds.maxX - bounds.minX, depth = bounds.maxY - bounds.minY;
-    // Empty scans have no furniture to frame. Start just inside an exterior door
-    // looking into the room, in the same direction as the original walk.
-    if (!furniture.length && outline.length >= 3) {
+    // Start inside the entry, including furnished homes. Require enough free
+    // space ahead so the first view cannot be a close-up of a cabinet.
+    if (outline.length >= 3) {
       for (const p of pieces) {
         const normal = inwardNormal(p);
         if (!normal || p.length < 2*radius) continue;
         const { dx, dz } = normal;
         const distance = radius + p.thickness/2 + 5;
         const x = p.x+dx*distance, z = p.z+dz*distance;
-        if (clear(x,z) && clear(x+dx*35,z+dz*35)) {
+        if (clear(x,z) && segmentClear(x,z,x+dx*35,z+dz*35) &&
+            (!furniture.length || segmentClear(x,z,x+dx*120,z+dz*120))) {
           return {x,z,yaw:Math.atan2(-dx,-dz),pitch:-0.15};
         }
       }
@@ -318,7 +319,8 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
           for (let t = 0; t < distance; t += 15) {
             if (!clear(x - Math.sin(yaw) * t, z - Math.cos(yaw) * t, true)) { visible = false; break; }
           }
-          if (visible) return { x, z, yaw, pitch: -Math.atan2(82, distance) };
+          if (visible && segmentClear(x,z,x-Math.sin(yaw)*85,z-Math.cos(yaw)*85))
+            return { x, z, yaw, pitch: -Math.atan2(82, distance) };
         }
       }
       // Prefer a long sightline and a position away from the perimeter.
