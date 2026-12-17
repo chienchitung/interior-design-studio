@@ -1,11 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ScanLine, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ScanLine, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
 import { selectedModel } from '../services/aiModels';
 import {
   applySuggestions,
   alreadyPlaced,
-  sameSymbol,
   symbolId,
   canLabel,
   imagePoint,
@@ -15,6 +14,14 @@ import {
   type Suggestion,
   type Use,
 } from '../services/planRecognition';
+import {
+  calibrateReference,
+  combineSuggestions,
+  conflictingReferences,
+  reviewOpenings,
+  scaleReferences,
+  withReviewedOpenings,
+} from '../services/planPrecision';
 import type { EmptySpaceLayout, RoomFurniture } from '../types';
 
 interface Props {
@@ -31,11 +38,11 @@ export function PlanRecognition(props: Props) {
   return (
     <>
       <button
-        className="flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-neutral-200 transition-colors hover:bg-white/[0.12] hover:text-white"
+        className="flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-950 transition-colors hover:bg-white"
         onClick={() => setOpen(true)}
       >
-        <ScanLine size={13} className="text-[#96a585]" />
-        辨識房間與家具
+        <ScanLine size={14} />
+        AI 輔助建模
       </button>
       {open && <Review {...props} close={() => setOpen(false)} />}
     </>
@@ -45,11 +52,18 @@ export function PlanRecognition(props: Props) {
 function Review({ layout, file, furniture, onApply, onSettings, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [matches, setMatches] = useState<Suggestion[]>([]);
+  const [aiRows, setAiRows] = useState<unknown[]>([]);
+  const [requested, setRequested] = useState(false);
+  const [refIndex, setRefIndex] = useState(0);
+  const [length, setLength] = useState<string>();
+  const [zoomed, setZoomed] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [accepted, setAccepted] = useState(new Set<string>());
   const [busy, setBusy] = useState<'local' | 'ai' | null>('local');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
-  const [aiDone, setAiDone] = useState(false);
+  const aiDone = aiRows.length > 0;
   const [excluded, setExcluded] = useState(new Set<string>());
   const [choices, setChoices] = useState<Record<string, Use | ''>>({});
   const [focus, setFocus] = useState('');
@@ -67,7 +81,6 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
         setReady(true);
-        setMatches(readLocalSymbols(layout, c));
       } catch {
         setError('無法讀取線稿，可返回原圖校正手動設定。');
       } finally {
@@ -90,34 +103,62 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
     };
   }, [file, layout, h, w]);
 
+  const refs = useMemo(() => scaleReferences(layout, aiRows), [layout, aiRows]);
+  const ref = refs[refIndex];
+  const cm = Number(length ?? ref?.cm);
+  const calibrated = useMemo(() => ref && calibrateReference(layout, ref, cm), [layout, ref, cm]);
+  const preview = (confirmed && calibrated) || layout;
+  const openings = useMemo(() => reviewOpenings(preview, aiRows), [preview, aiRows]);
+  const additions = openings.filter((o) => accepted.has(o.id));
+  const local = useMemo(() => {
+    if (!ready || !canvas.current) return [];
+    try {
+      return readLocalSymbols(preview, canvas.current);
+    } catch {
+      return [];
+    }
+  }, [preview, ready]);
+  const localIds = new Set(local.flatMap((g) => g.items.map(symbolId)));
+  const matches = useMemo(() => combineSuggestions(preview, local, aiRows), [preview, local, aiRows]);
+
+  // Match object-contain and SVG viewBox when centering on a dimension line.
+  React.useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el || !zoomed) return;
+    const ratio = Math.min(el.scrollWidth / w, el.scrollHeight / h);
+    const x = ref ? (ref.from.x + ref.to.x) / 2 : w / 2;
+    const y = ref ? (ref.from.y + ref.to.y) / 2 : h / 2;
+    el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2 + (x - w / 2) * ratio;
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2 + (y - h / 2) * ratio;
+  }, [zoomed, ref, w, h]);
+  const hasNewEvidence =
+    openings.length > 0 ||
+    refs.some((r) => r.source === 'AI') ||
+    matches.some(
+      (g) =>
+        g.items.some((item) => !localIds.has(symbolId(item))) ||
+        g.use !== local.find((l) => l.id === g.id)?.use,
+    );
   const requestAI = async () => {
+    setRequested(true);
     setBusy('ai');
     setError('');
     try {
-      const additional = await recognizePlanSymbols(canvas.current!, layout);
-      // Keep local matches and choices. Only fill gaps from one explicit request.
-      setMatches((old) =>
-        layout.rooms.map(({ id }) => {
-          const base = old.find((g) => g.id === id),
-            ai = additional.find((g) => g.id === id);
-          const items = base?.items ?? [];
-          return {
-            id,
-            use: base?.use ?? ai?.use,
-            items: [
-              ...items,
-              ...(ai?.items ?? []).filter((i) => !items.some((item) => sameSymbol(layout, i, item))),
-            ],
-          };
-        }),
-      );
-      setAiDone(true);
+      setAiRows(await recognizePlanSymbols(canvas.current!, layout));
     } catch {
       setError('AI 沒有回傳可用的建議。已保留本機結果，請檢查模型與金鑰設定。');
     } finally {
       setBusy(null);
     }
   };
+  function toggleOpening(id: string) {
+    setAccepted((old) => {
+      const next = new Set(old);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
   const toggle = (k: string) =>
     setExcluded((old) => {
       const next = new Set(old);
@@ -130,7 +171,7 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
     return {
       id: room.id,
       use: canLabel(layout, room) ? (choices[room.id] ?? match?.use) || undefined : undefined,
-      items: (match?.items ?? []).filter((item) => !alreadyPlaced(layout, furniture[room.id], item)),
+      items: (match?.items ?? []).filter((item) => !alreadyPlaced(preview, furniture[room.id], item)),
     };
   });
   function itemLabel(id: string, item: Suggestion['items'][number]) {
@@ -154,10 +195,10 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
       <header className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
         <div>
           <h2 id="recognition-title" className="font-bold text-base">
-            核對房間與家具
+            AI 輔助建模
           </h2>
           <p className="mt-1 text-xs text-neutral-400">
-            保留自訂房名、已設用途及同區既有家具。選擇用途並勾選要加入 3D 的家具。
+            先核對比例，再選擇要加入的門窗與家具。保留既有配置。
           </p>
         </div>
         <button onClick={close} aria-label="關閉辨識" className="p-2">
@@ -165,91 +206,256 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
         </button>
       </header>
       <div className="grid min-h-0 flex-1 grid-rows-[37%_1fr] md:grid-cols-[1fr_350px] md:grid-rows-1">
-        <div className="relative min-h-0 bg-white">
-          <canvas
-            ref={canvas}
-            width={w}
-            height={h}
-            className="absolute inset-0 h-full w-full object-contain"
-          />
-          <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 h-full w-full">
-            {layout.rooms.map((room, i) => {
-              const points = room.polygon.map((p) => imagePoint(layout, p));
-              const first = points.slice().sort((a, b) => a.x + a.y - b.x - b.y)[0];
-              if (!first) return null;
-              const x = first.x + size * 1.3,
-                y = first.y + size * 1.4;
-              return (
-                <g
-                  key={room.id}
-                  onClick={() => {
-                    setFocus(room.id);
-                    document.getElementById('match-' + i)?.scrollIntoView({ block: 'nearest' });
-                  }}
-                  className="cursor-pointer"
-                >
-                  <polygon
-                    points={points.map((p) => [p.x, p.y].join(',')).join(' ')}
-                    stroke="#0f766e"
-                    strokeWidth={size * 0.12}
-                    fill="#14b8a6"
-                    fillOpacity={focus === room.id ? 0.23 : 0.035}
-                  />
-                  <circle cx={x} cy={y} r={size} fill="#115e59" />
-                  <text x={x} y={y + size * 0.35} fontSize={size * 1.1} fill="white" textAnchor="middle">
-                    {i + 1}
-                  </text>
-                  {selected[i].items.map((item) => {
-                    const { key, center, rotation, scale } = item;
-                    const width = item.footprint?.width ?? symbols[key][1];
-                    const depth = item.footprint?.depth ?? symbols[key][2];
-                    const label = itemLabel(room.id, item);
-                    const k = scale / layout.scale.cmPerPixel;
-                    return (
-                      <g key={symbolId(item)} transform={`translate(${center.x} ${center.y})`}>
-                        <rect
-                          transform={`rotate(${-rotation})`}
-                          x={(-width * k) / 2}
-                          y={(-depth * k) / 2}
-                          width={width * k}
-                          height={depth * k}
-                          fill="#4f46e5"
-                          fillOpacity=".16"
-                          stroke="#4f46e5"
-                          strokeWidth={size * 0.13}
-                        />
-                        <rect
-                          x={-size * 1.9}
-                          y={-size * 0.71}
-                          width={size * 3.8}
-                          height={size * 1.42}
-                          rx={size * 0.3}
-                          fill="#4338ca"
-                        />
-                        <text textAnchor="middle" fill="white" y={size * 0.33} fontSize={size}>
-                          {label}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </g>
-              );
-            })}
-          </svg>
+        <div className="relative min-h-0 min-w-0 bg-white">
+          <div className="absolute inset-0 overflow-auto overscroll-contain" ref={viewport}>
+            <div className={zoomed ? 'relative h-[300%] w-[300%]' : 'relative h-full w-full'}>
+              <canvas
+                ref={canvas}
+                width={w}
+                height={h}
+                className="absolute inset-0 h-full w-full object-contain"
+              />
+              <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 h-full w-full">
+                {layout.rooms.map((room, i) => {
+                  const points = room.polygon.map((p) => imagePoint(layout, p));
+                  const first = points.slice().sort((a, b) => a.x + a.y - b.x - b.y)[0];
+                  if (!first) return null;
+                  const x = first.x + size * 1.3,
+                    y = first.y + size * 1.4;
+                  return (
+                    <g
+                      key={room.id}
+                      onClick={() => {
+                        setFocus(room.id);
+                        document.getElementById('match-' + i)?.scrollIntoView({ block: 'nearest' });
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <polygon
+                        points={points.map((p) => [p.x, p.y].join(',')).join(' ')}
+                        stroke="#0f766e"
+                        strokeWidth={size * 0.12}
+                        fill="#14b8a6"
+                        fillOpacity={focus === room.id ? 0.23 : 0.035}
+                      />
+                      <circle cx={x} cy={y} r={size} fill="#115e59" />
+                      <text x={x} y={y + size * 0.35} fontSize={size * 1.1} fill="white" textAnchor="middle">
+                        {i + 1}
+                      </text>
+                      {selected[i].items.map((item) => {
+                        const { key, center, rotation, scale } = item;
+                        const width = item.footprint?.width ?? symbols[key][1];
+                        const depth = item.footprint?.depth ?? symbols[key][2];
+                        const label = itemLabel(room.id, item);
+                        const k = scale / preview.scale.cmPerPixel;
+                        return (
+                          <g key={symbolId(item)} transform={`translate(${center.x} ${center.y})`}>
+                            <rect
+                              transform={`rotate(${-rotation})`}
+                              x={(-width * k) / 2}
+                              y={(-depth * k) / 2}
+                              width={width * k}
+                              height={depth * k}
+                              fill="#4f46e5"
+                              fillOpacity=".16"
+                              stroke="#4f46e5"
+                              strokeWidth={size * 0.13}
+                            />
+                            <rect
+                              x={-size * 1.9}
+                              y={-size * 0.71}
+                              width={size * 3.8}
+                              height={size * 1.42}
+                              rx={size * 0.3}
+                              fill="#4338ca"
+                            />
+                            <text textAnchor="middle" fill="white" y={size * 0.33} fontSize={size}>
+                              {label}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+                {openings.map((o, i) => {
+                  const p = imagePoint(preview, o);
+                  const half = o.widthCm / preview.scale.cmPerPixel / 2;
+                  const on = accepted.has(o.id);
+                  return (
+                    <g
+                      key={o.id}
+                      transform={`translate(${p.x} ${p.y})`}
+                      className="cursor-pointer"
+                      onClick={() => toggleOpening(o.id)}
+                    >
+                      <line
+                        transform={`rotate(${(o.rotation * 180) / Math.PI})`}
+                        x1={-half}
+                        x2={half}
+                        stroke={on ? '#0369a1' : '#b45309'}
+                        strokeDasharray={on ? undefined : size * 0.35}
+                        strokeWidth={size * 0.55}
+                      />
+                      <circle r={size * 0.9} fill={on ? '#0369a1' : '#b45309'} />
+                      <text textAnchor="middle" y={size * 0.34} fontSize={size} fill="white">
+                        {String.fromCharCode(65 + i)}
+                      </text>
+                    </g>
+                  );
+                })}
+                {ref && (
+                  <g stroke="#be123c" strokeWidth={size * 0.17} fill="white" pointerEvents="none">
+                    <line x1={ref.from.x} y1={ref.from.y} x2={ref.to.x} y2={ref.to.y} />
+                    {[ref.from, ref.to].map((p, i) => (
+                      <circle key={i} cx={p.x} cy={p.y} r={size * 0.32} />
+                    ))}
+                  </g>
+                )}
+              </svg>
+            </div>
+          </div>
+          <button
+            className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-900 shadow"
+            aria-pressed={zoomed}
+            onClick={() => setZoomed(!zoomed)}
+          >
+            {zoomed ? <ZoomOut size={16} /> : <ZoomIn size={16} />} {zoomed ? '全圖' : '放大'}
+          </button>
         </div>
         <div className="min-h-0 overflow-y-auto p-4 text-xs">
-          <p role="status" className="mb-3 leading-relaxed text-teal-200">
-            {busy === 'local'
-              ? '正在本機分析線條…'
-              : busy === 'ai'
-                ? '正在等待 Gemini…'
-                : aiDone
-                  ? '已合併本機與 AI 建議'
-                  : '本機辨識 · 不使用 AI 額度'}
-          </p>
-          {layout.scale.confidence === 'estimated' && (
-            <p className="mb-3 text-amber-300">比例待校正。尺寸不合時請先回原圖校正。</p>
+          <div className="mb-3 rounded-xl border border-teal-900 bg-teal-950/40 p-3">
+            <p role="status" className="font-semibold leading-relaxed text-teal-100">
+              {busy === 'local'
+                ? '正在本機分析線條…'
+                : busy === 'ai'
+                  ? 'Gemini 正在核對圖面…'
+                  : aiDone
+                    ? hasNewEvidence
+                      ? 'AI 分析完成，請對照原圖'
+                      : 'AI 沒有新增可用建議，已保留本機結果'
+                    : requested
+                      ? 'AI 分析未完成 · 可套用本機結果'
+                      : '本機辨識完成 · 未使用 AI 額度'}
+            </p>
+            {!aiDone && (
+              <>
+                <p className="mt-1 leading-relaxed text-neutral-300">
+                  選用 AI 會將整張圖面、牆線與區域輪廓傳給 Google，可能產生費用。模型為 {selectedModel()}。
+                </p>
+                {hasAI() ? (
+                  <button
+                    disabled={!!busy || !ready}
+                    onClick={requestAI}
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-teal-100 px-3 py-2.5 font-semibold text-teal-950 hover:bg-white disabled:opacity-50"
+                  >
+                    <Sparkles size={15} /> 傳送圖面給 AI 分析
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      close();
+                      onSettings();
+                    }}
+                    className="mt-2 rounded-lg bg-teal-100 px-3 py-2 font-semibold text-teal-950"
+                  >
+                    設定 Gemini 金鑰
+                  </button>
+                )}
+              </>
+            )}
+            {error && (
+              <p role="alert" className="mt-2 text-amber-300">
+                {error}
+              </p>
+            )}
+          </div>
+          <section className="mb-4 space-y-2">
+            <h3 className="text-sm font-semibold">圖面比例</h3>
+            {ref ? (
+              <>
+                <p className="text-neutral-300">請核對原圖上紅線兩端的距離，單位為公分。</p>
+                {refs.length > 1 && (
+                  <select
+                    aria-label="選擇尺寸線"
+                    className="w-full rounded-lg border border-neutral-600 bg-neutral-900 p-2"
+                    value={refIndex}
+                    onChange={(e) => {
+                      setRefIndex(Number(e.target.value));
+                      setLength(undefined);
+                      setConfirmed(false);
+                      setAccepted(new Set());
+                    }}
+                  >
+                    {refs.map((r, i) => (
+                      <option key={i} value={i}>
+                        {r.source} · {r.label} cm
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {conflictingReferences(refs) && (
+                  <p className="text-amber-200">各標註換算的比例相差超過 5%，請先核對單位與端點。</p>
+                )}
+                <label className="flex items-center gap-2 text-neutral-200">
+                  {refs.length === 1 ? ref.source + ' · ' + ref.label + ' cm' : '紅線實長'}
+                  <input
+                    aria-label="紅線實長"
+                    type="number"
+                    min="10"
+                    max="5000"
+                    step="0.1"
+                    className="ml-auto w-24 rounded-lg border border-neutral-600 bg-neutral-900 p-2 text-right text-white"
+                    value={length ?? ref.cm}
+                    onChange={(e) => {
+                      setLength(e.target.value);
+                      setConfirmed(false);
+                      setAccepted(new Set());
+                    }}
+                  />{' '}
+                  cm
+                </label>
+                {!calibrated && <p className="text-amber-200">比例超出範圍，請回原圖校正。</p>}
+                <label className="flex items-center gap-2 py-1 text-rose-100">
+                  <input
+                    type="checkbox"
+                    disabled={!calibrated}
+                    checked={confirmed}
+                    onChange={(e) => {
+                      setConfirmed(e.target.checked);
+                      setAccepted(new Set());
+                    }}
+                  />
+                  確認紅線長度並校正全圖
+                </label>
+              </>
+            ) : (
+              <p className="leading-relaxed text-neutral-300">
+                {layout.locked
+                  ? '格局已鎖定，沿用原本比例與門窗。'
+                  : layout.scale.confidence === 'calibrated'
+                    ? '沿用已校正的圖面比例。'
+                    : '找不到可用標註，可在「原圖校正」選兩點輸入實際長度。'}
+              </p>
+            )}
+            {preview.scale.confidence === 'estimated' && (
+              <p className="text-amber-200">比例尚未確認，家具先用模型預設尺寸。</p>
+            )}
+          </section>
+          {!!openings.length && (
+            <section className="mb-4 space-y-2">
+              <h3 className="text-sm font-semibold">AI 建議新增的門窗</h3>
+              <p className="text-neutral-300">對照圖中字母，勾選後才會開孔。</p>
+              {openings.map((o, i) => (
+                <label key={o.id} className="flex items-center gap-2 py-1 text-sky-100">
+                  <input type="checkbox" checked={accepted.has(o.id)} onChange={() => toggleOpening(o.id)} />
+                  {String.fromCharCode(65 + i)} · {o.type === 'door' ? '門' : '窗'} · 約{' '}
+                  {Math.round(o.widthCm)} cm
+                </label>
+              ))}
+            </section>
           )}
+          <h3 className="mb-2 text-sm font-semibold">房間與家具</h3>
           <div className="space-y-2">
             {rows.map(({ id, use, items }, i) => (
               <div
@@ -293,6 +499,14 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
                     />
                     <span>
                       {itemLabel(id, item)}
+                      {aiDone && !localIds.has(symbolId(item)) && (
+                        <span className="ml-2 rounded bg-indigo-950 px-1.5 py-0.5 text-[11px] text-indigo-100">
+                          AI
+                        </span>
+                      )}
+                      {item.key === 'dining_set' && (
+                        <span className="block text-neutral-300">含椅子，採用整組預設尺寸</span>
+                      )}
                       {item.footprint && (
                         <span className="block text-neutral-300">
                           估寬 {item.footprint.width} × 深 {item.footprint.depth} cm · 高度用預設值
@@ -307,48 +521,18 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
               </div>
             ))}
           </div>
-          <div className="mt-4 border-t border-neutral-800 pt-3">
-            <p className="leading-relaxed text-neutral-400">
-              選用 Gemini 會傳送這張平面圖和區域輪廓至 Google，可能產生費用。模型為 {selectedModel()}。
-            </p>
-            {!aiDone &&
-              (hasAI() ? (
-                <button
-                  disabled={!!busy || !ready}
-                  onClick={requestAI}
-                  className="mt-2 flex items-center gap-2 rounded-lg bg-indigo-950 px-3 py-2 text-indigo-100 disabled:opacity-50"
-                >
-                  <Sparkles size={14} />
-                  傳送圖面給 AI 補辨識
-                </button>
-              ) : (
-                <button
-                  onClick={() => {
-                    close();
-                    onSettings();
-                  }}
-                  className="mt-2 text-indigo-300"
-                >
-                  設定 Gemini 金鑰
-                </button>
-              ))}
-            {error && (
-              <p role="alert" className="mt-2 text-amber-300">
-                {error}
-              </p>
-            )}
-          </div>
         </div>
       </div>
       <footer className="flex items-center justify-between gap-2 border-t border-neutral-800 p-4 text-xs">
         <span className="text-neutral-300">
-          已選 {labels} 個用途、{count} 組家具。位置與比例可在 3D 調整。
+          用途 {labels} · 家具 {count} · 門窗 {additions.length}
+          {confirmed ? ' · 已校正' : ''}
         </span>
         <button
-          disabled={!!busy || !(labels + count)}
+          disabled={!!busy || !(labels + count + additions.length || confirmed)}
           className="shrink-0 rounded-full bg-[#f4f1ea] px-4 py-2 font-semibold text-[#141413] hover:bg-white disabled:opacity-40 transition-colors"
           onClick={() => {
-            onApply(applySuggestions(layout, furniture, selected));
+            onApply(applySuggestions(withReviewedOpenings(preview, additions), furniture, selected));
             close();
           }}
         >

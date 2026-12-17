@@ -1007,7 +1007,7 @@ const App: React.FC = () => {
     setSelectedFloorPlanFurnitureKey(null);
     if (layout.rooms.length && !usedAI) {
       const doors = layout.openings.filter(o => o.type === 'door').length;
-      warnMsg = `辨識到 ${layout.rooms.length} 個區域、${doors} 處門及 ${layout.openings.length-doors} 段窗候選。請到原圖校正核對邊界、開口及房間用途。`;
+      warnMsg = `辨識到 ${layout.rooms.length} 個區域、${doors} 處門及 ${layout.openings.length-doors} 段窗候選。可選「AI 輔助建模」核對尺寸與家具，或到「原圖校正」調整牆線。`;
     }
     if (preview && layout.walls.length) setWorkbenchTab('3d');
     if (layout.walls.length === 0) setFloorPlanLayoutError('未辨識到牆線，請在原圖補畫牆面或換圖。');
@@ -2428,6 +2428,7 @@ const App: React.FC = () => {
                                   furniture={roomFurniture}
                                   onSettings={handleSelectKey}
                                   onApply={({ layout, furniture }) => {
+                                    setFloorPlanLayoutError(null);
                                     setFloorPlanLayout(layout);
                                     setRoomFurniture(furniture);
                                     setSelectedFloorPlanFurnitureKey(null);
@@ -2675,7 +2676,7 @@ const App: React.FC = () => {
                         <ImageUpload
                           compact
                           label="平面圖或格局圖"
-                          description="上傳後自動建立 3D"
+                          description="先在本機建立 3D，可再選用 AI 核對尺寸、門窗與家具"
                           file={config.floorPlan}
                           onFileChange={file => {
                             handleFloorPlanFileChange(file);

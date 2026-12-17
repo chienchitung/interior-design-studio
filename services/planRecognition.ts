@@ -1,5 +1,5 @@
 import { kindOf } from './furnitureSize.ts';
-import { isKitchen, modules } from './kitchen.ts';
+import { modules } from './kitchen.ts';
 import type {
   EmptyRoomFurnishingKey,
   EmptySpaceLayout,
@@ -106,10 +106,6 @@ export function canLabel(layout: EmptySpaceLayout, room: EmptySpaceRoom) {
   return !layout.locked && (!room.type || room.type === 'unknown') && /^區域\s*\d+$/.test(room.name);
 }
 
-function closestScale(value: number) {
-  return [1, 0.9, 1.1, 0.75, 1.25].reduce((a, b) => (Math.abs(a - value) <= Math.abs(b - value) ? a : b));
-}
-
 function inferUse(items: SymbolMatch[]): Use | undefined {
   const has = (k: SymbolKey) => items.some((item) => item.key === k);
   if (has('bedroom_bed')) return 'bedroom';
@@ -152,13 +148,11 @@ export function reviewMatches(layout: EmptySpaceLayout, raw: unknown): Suggestio
       if (rotation % 180) [w, h] = [h, w];
       const [, sw, sh] = symbols[key];
       if (w / sw < 0.4 || w / sw > 2 || h / sh < 0.4 || h / sh > 2) continue;
-      const match: SymbolMatch = { key, center, rotation, scale: closestScale((w / sw + h / sh) / 2) };
-      // A plan gives us a footprint, never the height of the cabinet or fixture.
-      if (key === 'wardrobe' || key === 'bookcase' || key === 'bath_vanity' || key === 'bath_tub' || isKitchen(key)) {
-        match.scale = 1;
-        if (layout.scale.confidence === 'calibrated') {
-          match.footprint = { width: Math.round(w * 10) / 10, depth: Math.round(h * 10) / 10 };
-        }
+      // A top view cannot determine height. A dining symbol only describes the
+      // tabletop, so keep the catalog dimensions of the entire set with chairs.
+      const match: SymbolMatch = { key, center, rotation, scale: 1 };
+      if (layout.scale.confidence === 'calibrated' && key !== 'dining_set') {
+        match.footprint = { width: Math.round(w * 10) / 10, depth: Math.round(h * 10) / 10 };
       }
       if (!group.items.some((other) => sameSymbol(layout, match, other))) group.items.push(match);
     }
