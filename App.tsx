@@ -1,3 +1,4 @@
+import { PlanStart, type PlanIntent } from './components/PlanStart';
 import { AutoLayout } from './components/AutoLayout';
 import { KitchenOptions } from './components/KitchenOptions';
 import { isKitchen, type KitchenShape } from './services/kitchen';
@@ -438,6 +439,7 @@ const App: React.FC = () => {
   const [floorPlanAnalysisStage, setFloorPlanAnalysisStage] = useState<'idle' | 'walls' | 'fallback' | 'finalizing'>('idle');
   const [isAIDetectingDoors, setIsAIDetectingDoors] = useState(false);
   const [floorPlanLayoutError, setFloorPlanLayoutError] = useState<string | null>(null);
+  const [planFlow, setPlanFlow] = useState<'choose' | PlanIntent | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
   const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
   const [measurements,setMeasurements]=useState<FurnitureSizes>({});
@@ -574,7 +576,8 @@ const App: React.FC = () => {
     const isSample = floorPlanLayout.imageName.includes('示範戶型');
     let target: PlanSnapshot | null = null;
     if (isSample) {
-      const sample = createSampleApartmentData();
+      setPlanFlow(null);
+    const sample = createSampleApartmentData();
       target = {
         layout: sample.layout,
         furniture: sample.roomFurniture,
@@ -649,6 +652,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
+      if (e.target instanceof Element && e.target.closest('dialog[open]')) return;
       if (e.key === 'Escape') {
         if (showTipsPopover) {
           e.preventDefault();
@@ -831,7 +835,7 @@ const App: React.FC = () => {
     },
     4: {
       title: '空間配置',
-      now: '上傳平面圖後點選直牆校正比例，再按「走進室內」查看家具與走道。',
+      now: '上傳平面圖後點選直牆校正比例，再按「室內漫遊」查看家具與走道。',
       ai: '本機漫遊不使用 AI。拍下喜歡的視角後，可選擇 AI 寫實化。',
       result: '完成後會得到更接近可溝通、可估價的家具配置參考。',
     },
@@ -932,6 +936,7 @@ const App: React.FC = () => {
     setIsAnalyzingFloorPlan(false);
     setFloorPlanAnalysisStage('idle');
     setConfig(prev => ({ ...prev, floorPlan: file }));
+    setPlanFlow(file ? 'choose' : null);
     setFloorPlanLayout(null);
     setSelectedFloorPlanFurnitureKey(null);
     setShowFloorPlanFurnishingPanel(false);
@@ -941,9 +946,18 @@ const App: React.FC = () => {
     setFloorPlanLayoutError(null);
   };
 
-  const handleAnalyzeFloorPlanLayout = async (preview = false, uploadedFile?: File) => {
-    const floorPlanFile = uploadedFile ?? config.floorPlan;
-    if (!floorPlanFile || (isAnalyzingFloorPlan && !uploadedFile)) return;
+  const startPlanEditor = (layout: EmptySpaceLayout, intent: PlanIntent) => {
+    const needsRooms = intent !== 'manual' && !layout.rooms.length;
+    setPlanFlow(intent === 'manual' ? null : intent);
+    setWorkbenchTab(!layout.walls.length || needsRooms ? 'analysis' : '3d');
+    setShowFloorPlanFurnishingPanel(intent === 'manual');
+    if (needsRooms && layout.walls.length) setFloorPlanLayoutError('尚未辨識到房間。先補畫房間範圍，再按「3D 模型」繼續。');
+  };
+
+  const handleAnalyzeFloorPlanLayout = async (allowAI = false, intent?: PlanIntent) => {
+    const floorPlanFile = config.floorPlan;
+    if (!floorPlanFile || isAnalyzingFloorPlan) return;
+    setPlanFlow(intent ?? null);
 
     const analysisRevision = ++floorPlanAnalysisRevisionRef.current;
 
@@ -965,7 +979,7 @@ const App: React.FC = () => {
         : '牆線已完成解析。門窗請手動標記，或在工作台視需要啟用 AI 輔助偵測。';
     } catch (pixelErr: any) {
       if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
-      if (preview) {
+      if (!allowAI) {
         setFloorPlanLayoutError('本機解析未成功，請換用清楚的線稿，或選擇下方的 AI 備援解析。');
         setIsAnalyzingFloorPlan(false);
         setFloorPlanAnalysisStage('idle');
@@ -1006,13 +1020,10 @@ const App: React.FC = () => {
     setCustomGlbs([]);
     setSelectedFloorPlanRoomId(null);
     setSelectedFloorPlanFurnitureKey(null);
-    if (layout.rooms.length && !usedAI) {
-      const doors = layout.openings.filter(o => o.type === 'door').length;
-      warnMsg = `辨識到 ${layout.rooms.length} 個區域、${doors} 處門及 ${layout.openings.length-doors} 段窗候選。可選「AI 輔助建模」核對尺寸與家具，或到「原圖校正」調整牆線。`;
-    }
-    if (preview && layout.walls.length) setWorkbenchTab('3d');
-    if (layout.walls.length === 0) setFloorPlanLayoutError('未辨識到牆線，請在原圖補畫牆面或換圖。');
-    else if (warnMsg) setFloorPlanLayoutError(warnMsg);
+    if (!layout.walls.length) setFloorPlanLayoutError('未辨識到牆線，請在原圖補畫牆面或換圖。');
+    else if (usedAI || !layout.rooms.length) setFloorPlanLayoutError(warnMsg);
+    if (intent) startPlanEditor(layout, intent);
+    else if (!floorPlanLayout) setPlanFlow('choose');
     setIsAnalyzingFloorPlan(false);
     setFloorPlanAnalysisStage('idle');
   };
@@ -1022,10 +1033,27 @@ const App: React.FC = () => {
     setThreeDSpaceSource('floor_plan');
     setIsSidebarCollapsed(true);
     if (floorPlanLayout) setWorkbenchTab(floorPlanLayout.walls.length ? '3d' : 'analysis');
-    else if (config.floorPlan) void handleAnalyzeFloorPlanLayout(true);
+    else if (config.floorPlan && !isAnalyzingFloorPlan) setPlanFlow('choose');
+  };
+
+  const choosePlanIntent = (intent: PlanIntent) => {
+    setViewMode('3d');
+    setThreeDSpaceSource('floor_plan');
+    setIsSidebarCollapsed(true);
+    if (floorPlanLayout) startPlanEditor(floorPlanLayout, intent);
+    else void handleAnalyzeFloorPlanLayout(false, intent);
+  };
+
+  const leavePlanStudio = () => {
+    floorPlanAnalysisRevisionRef.current++;
+    setIsAnalyzingFloorPlan(false);
+    setFloorPlanAnalysisStage('idle');
+    setPlanFlow(null);
+    setThreeDSpaceSource(null);
   };
 
   const handleLoadSampleApartment = async () => {
+    setPlanFlow(null);
     const sample = createSampleApartmentData();
     const floorPlanFile = await createSampleApartmentFloorPlanFile(sample.layout);
     const defaultScene: SceneMaterialPrefs = { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
@@ -1059,6 +1087,7 @@ const App: React.FC = () => {
 
   const applyVideoPlan = (layout:EmptySpaceLayout, file:File, height:number) => {
     floorPlanAnalysisRevisionRef.current++;
+    setPlanFlow(null);
     setIsAnalyzingFloorPlan(false);
     setFloorPlanAnalysisStage('idle');
     const defaultScene: SceneMaterialPrefs = { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
@@ -1078,7 +1107,7 @@ const App: React.FC = () => {
     setShowFloorPlanFurnishingPanel(false);
     setFloorPlanLayoutError(layout.scale.confidence==='estimated'
       ? '影片草稿尚未校正。請點選直牆並輸入實測長度，再核對房間與門窗。'
-      : '影片草稿已依一段實測長度縮放。請至原圖校正逐間核對牆線和門窗。');
+      : '影片草稿已依一段實測長度縮放。請至「調整格局與尺寸」逐間核對牆線和門窗。');
     setThreeDSpaceSource('floor_plan');
     setWorkbenchTab('3d');
     setIsSidebarCollapsed(true);
@@ -1087,6 +1116,7 @@ const App: React.FC = () => {
 
   const handleCreateSingleRoom = async () => {
     if(!validRoom)return;
+    setPlanFlow(null);
     const built = createSingleRoomLayout(singleSpec);
     const floorPlanFile = await createSampleApartmentFloorPlanFile(built.layout);
     const defaultScene: SceneMaterialPrefs = { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
@@ -1358,7 +1388,7 @@ const App: React.FC = () => {
     }));
     setSelectedFloorPlanRoomId(matchedRoom?.id ?? null);
     setThreeDSpaceSource('floor_plan');
-    setShowFloorPlanFurnishingPanel(Boolean(matchedRoom));
+    setShowFloorPlanFurnishingPanel(!planFlow && Boolean(matchedRoom));
     setWorkbenchTab('3d');
   };
 
@@ -1585,6 +1615,11 @@ const App: React.FC = () => {
   return (
     <div className="flex flex-col lg:flex-row h-screen w-screen bg-neutral-950 text-white overflow-hidden font-sans">
 
+      {planFlow === 'choose' && config.floorPlan && (
+        <PlanStart file={config.floorPlan} inStudio={viewMode === '3d'}
+          existing={customGlbs.length > 0 || Object.values(roomFurniture).some(room => room.items.length > 0)}
+          choose={choosePlanIntent} close={() => setPlanFlow(null)} />
+      )}
       {showVideoPlan && <Suspense fallback={<div className="fixed inset-0 z-[250] grid place-items-center bg-black/80">載入影片工具…</div>}>
         <VideoPlanWizard close={()=>setShowVideoPlan(false)} settings={handleSelectKey}
           existing={!!config.floorPlan || !!floorPlanLayout || customGlbs.length>0 || Object.keys(roomFurniture).length>0}
@@ -2280,7 +2315,7 @@ const App: React.FC = () => {
                             </div>
                             <p className="text-base font-semibold text-[#f4f1ea]">整屋平面圖 3D</p>
                             <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
-                              上傳格局圖自動擷取牆線與門窗、實測校正比例，並可輸出各室坪數與家具規格表。
+                              上傳平面圖後，選擇還原圖面、讓 AI 幫你設計，或從空屋開始。
                             </p>
                           </div>
                           <div className="mt-6 space-y-2">
@@ -2364,8 +2399,8 @@ const App: React.FC = () => {
                 ) : floorPlanLayout ? (
                     <div className="flex h-full w-full flex-col gap-2">
                       {isAnalyzingFloorPlan && <p role="status" className="text-xs text-[#96a585]">重新解析中，完成後將更新格局…</p>}
-                      {/* Unified single-row calm 3D studio toolbar */}
-                      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#151517] px-3 py-1.5">
+                      {/* Keep project navigation together on narrow screens. */}
+                      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-2xl bg-[#151517] px-2 py-1.5 sm:gap-2 sm:px-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <div className="flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5">
                             <button
@@ -2377,7 +2412,7 @@ const App: React.FC = () => {
                               }`}
                             >
                               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-                              原圖校正
+                              調整格局與尺寸
                             </button>
                             <button
                               onClick={() => setWorkbenchTab('3d')}
@@ -2399,10 +2434,10 @@ const App: React.FC = () => {
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-300">
+                        <div className="contents items-center gap-1.5 text-xs text-neutral-300 sm:flex sm:flex-wrap">
                           {workbenchTab === '3d' && (
                             <>
-                              <label className="flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-1 text-[11px] text-neutral-400">
+                              <label className="flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-1 text-[11px] text-neutral-300 max-sm:order-2">
                                 牆高
                                 <input
                                   type="number"
@@ -2416,17 +2451,24 @@ const App: React.FC = () => {
                               </label>
                               {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence === 'estimated' && (
                                 <button
-                                  className="rounded-full bg-[#96a585]/20 px-3 py-1 text-[11px] font-semibold text-[#d5e0c8] hover:bg-[#96a585]/30 transition-colors"
+                                  className="rounded-full bg-[#96a585]/20 px-3 py-1 max-sm:order-2 text-[11px] font-semibold text-[#d5e0c8] hover:bg-[#96a585]/30 transition-colors"
                                   onClick={() => setFloorPlanLayout(prev => prev && rescaleEmptySpaceLayout(prev, 1))}
                                 >
                                   確認標註 {floorPlanLayout.dimensionHint.lengths.join('+')} cm
                                 </button>
                               )}
-                              {floorPlanLayout.rooms.length > 0 && !isAnalyzingFloorPlan && (
+                              {config.floorPlan && !isAnalyzingFloorPlan && (
+                                <button type="button" onClick={() => setPlanFlow('choose')}
+                                  className="flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-950 hover:bg-white max-sm:order-1">
+                                  <Sparkles size={14} /> 選擇設計方式
+                                </button>
+                              )}
+                              {planFlow === 'design' && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
                                 <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
                                   height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
                                   style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
-                                  apply={(furniture,furnitureStyle,updated)=>{
+                                  close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
+                                  apply={(furniture, furnitureStyle, updated) => {
                                     setFloorPlanLayout(updated);
                                     setRoomFurniture(furniture);
                                     setScenePrefs(prev=>({...prev,furnitureStyle}));
@@ -2437,11 +2479,12 @@ const App: React.FC = () => {
                                   }}
                                 />
                               )}
-                              {config.floorPlan && floorPlanLayout.rooms.length > 0 && !isAnalyzingFloorPlan && (
+                              {planFlow === 'restore' && config.floorPlan && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
                                 <PlanRecognition
                                   layout={floorPlanLayout}
                                   file={config.floorPlan}
                                   furniture={roomFurniture}
+                                  close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
                                   onSettings={handleSelectKey}
                                   onApply={({ layout, furniture }) => {
                                     setFloorPlanLayoutError(null);
@@ -2453,7 +2496,7 @@ const App: React.FC = () => {
                                   }}
                                 />
                               )}
-                              <div className="flex items-center gap-0.5 rounded-full bg-white/[0.04] px-1 py-0.5">
+                              <div className="flex items-center gap-0.5 rounded-full bg-white/[0.04] px-1 py-0.5 max-sm:order-1">
                                 <button
                                   title="復原上一步 (Ctrl+Z / ⌘Z) — 包含家具、位置角度、材質與牆高"
                                   aria-label="復原配置"
@@ -2486,11 +2529,11 @@ const App: React.FC = () => {
                                   onClick={handleReset3DToDefault}
                                 >
                                   <RotateCcw size={12} />
-                                  {justReset3D ? '已還原' : '還原預設'}
+                                  <span className="hidden sm:inline">{justReset3D ? '已還原' : '還原預設'}</span>
                                 </button>
                               </div>
                               <button
-                                className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors max-sm:order-1 ${
                                   showFloorPlanFurnishingPanel
                                     ? 'bg-white/[0.12] text-[#f4f1ea] hover:bg-white/[0.18]'
                                     : 'bg-[#f4f1ea] text-[#141413] hover:bg-white'
@@ -2503,11 +2546,11 @@ const App: React.FC = () => {
                             </>
                           )}
                           <button
-                            onClick={() => setThreeDSpaceSource(null)}
+                            onClick={leavePlanStudio}
                             className="flex-shrink-0 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-neutral-400 transition-colors hover:bg-white/[0.07] hover:text-[#f4f1ea]"
                             title="返回選擇其他建模方式"
                           >
-                            更換方式
+                            更換來源
                           </button>
                         </div>
                       </div>
@@ -2546,7 +2589,7 @@ const App: React.FC = () => {
                               onUpdateOpening={handleUpdateFloorPlanOpening}
                               onReanalyze={() => {
                                 if (window.confirm('重新解析成功後會取代目前格局與家具。若本機解析失敗，將傳送圖片給 AI 解析。繼續嗎？')) {
-                                  void handleAnalyzeFloorPlanLayout();
+                                  void handleAnalyzeFloorPlanLayout(true);
                                 }
                               }}
                               onConfirmLayout={handleConfirmFloorPlanLayout}
@@ -2678,12 +2721,12 @@ const App: React.FC = () => {
                             <p className="text-sm font-bold text-white">上傳平面圖建立 3D</p>
                             <p className="mt-1 text-xs leading-relaxed text-neutral-500">
                               {config.floorPlan
-                                ? '已取得平面圖；先用本機自動解析建立第一版 3D 格局。'
-                                : '上傳平面圖或格局圖後，即可自動擷取牆線與門窗建立 3D。'}
+                                ? '已選取平面圖，可選擇如何建立 3D 空間。'
+                                : '上傳後可還原原始設計、重新設計空間，或自己動手設計。'}
                             </p>
                           </div>
                           <button
-                            onClick={() => setThreeDSpaceSource(null)}
+                            onClick={leavePlanStudio}
                             className="rounded-full px-2.5 py-1 text-[11px] font-bold text-neutral-500 hover:bg-neutral-900 hover:text-white transition-colors"
                           >
                             返回
@@ -2692,12 +2735,9 @@ const App: React.FC = () => {
                         <ImageUpload
                           compact
                           label="平面圖或格局圖"
-                          description="先在本機建立 3D，可再選用 AI 核對尺寸、門窗與家具"
+                          description="支援 PNG、JPG 或 WebP，最大 15 MB"
                           file={config.floorPlan}
-                          onFileChange={file => {
-                            handleFloorPlanFileChange(file);
-                            if (file) void handleAnalyzeFloorPlanLayout(true, file);
-                          }}
+                          onFileChange={handleFloorPlanFileChange}
                         />
                         {floorPlanLayoutError && (
                           <p className="mt-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-200">
@@ -2724,14 +2764,14 @@ const App: React.FC = () => {
 
                         {!isAnalyzingFloorPlan && config.floorPlan && (
                           <button
-                            onClick={() => handleAnalyzeFloorPlanLayout(true)}
+                            onClick={() => setPlanFlow('choose')}
                             className="mt-3 w-full rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
                           >
-                            本機解析並建立 3D 草稿
+                            選擇設計方式
                           </button>
                         )}
                         {config.floorPlan && floorPlanLayoutError && !isAnalyzingFloorPlan && (
-                          <button className="mt-3 w-full text-xs text-indigo-300" onClick={() => handleAnalyzeFloorPlanLayout()}>
+                          <button className="mt-3 w-full text-xs text-indigo-300" onClick={() => handleAnalyzeFloorPlanLayout(true, planFlow && planFlow !== 'choose' ? planFlow : undefined)}>
                             重試並允許 AI 備援解析（失敗時傳送圖片）
                           </button>
                         )}
@@ -3234,7 +3274,7 @@ const App: React.FC = () => {
                               <span>實測配置</span>
                             </div>
                             <p className="text-[15px] font-semibold text-[#f4f1ea]">
-                              {floorPlanLayout ? '繼續平面圖 3D 配置' : config.floorPlan ? '建立 3D 並走進室內' : '上傳平面圖建 3D'}
+                              {floorPlanLayout ? '繼續平面圖 3D 配置' : config.floorPlan ? '選擇 3D 設計方式' : '上傳平面圖建 3D'}
                             </p>
                             <p className="mt-2 text-xs leading-relaxed text-neutral-400">
                               自動擷取牆線與門窗、公分級校正比例、擺放寫實家具並匯出空間規格表。

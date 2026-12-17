@@ -1,6 +1,6 @@
 import { clearDoorWidth } from '../services/floorPlanModel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Sparkles, X } from 'lucide-react';
 import { DESIGN_STYLE_LABELS, type DesignStyle, type EmptySpaceLayout, type RoomFurniture } from '../types';
 import {
   catalog,
@@ -20,6 +20,8 @@ import { selectedModel } from '../services/aiModels';
 
 type Props = {
   layout: EmptySpaceLayout;
+  close: () => void;
+  back: () => void;
   file: File | null;
   furniture: RoomFurniture;
   height: number;
@@ -27,34 +29,9 @@ type Props = {
   custom: boolean;
   apply: (furniture: RoomFurniture, style: DesignStyle, updated: EmptySpaceLayout) => void;
 };
-export function AutoLayout(props: Props) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [props.layout, props.furniture]);
-  return (
-    <>
-      <button
-        className="flex items-center gap-1.5 rounded-full bg-[#e7e0ce] px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-white"
-        onClick={() => setOpen(true)}
-      >
-        <LayoutGrid size={14} /> AI 自動配置
-      </button>
-      {open && <Designer {...props} close={() => setOpen(false)} />}
-    </>
-  );
-}
-
 const money = (n: number) => 'NT$ ' + n.toLocaleString('zh-TW');
 const field = 'block w-full rounded-lg border border-white/20 bg-neutral-900 px-2 py-2 text-sm text-white';
-function Designer({
-  layout,
-  file,
-  furniture,
-  height,
-  style,
-  custom,
-  apply,
-  close,
-}: Props & { close: () => void }) {
+export function AutoLayout({ layout, file, furniture, height, style, custom, apply, close, back }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
@@ -241,12 +218,23 @@ function Designer({
     <dialog
       ref={dialog}
       onCancel={close}
-      aria-label="AI 自動配置"
+      onKeyDown={(event) => event.stopPropagation()}
+      aria-label="AI 幫我設計"
       className="m-auto flex h-[92dvh] max-h-[96dvh] w-[96vw] max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-neutral-950 p-0 text-xs text-neutral-200 shadow-2xl backdrop:bg-black/80"
     >
       <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-        <div>
-          <h2 className="text-base font-semibold text-white">AI 自動配置</h2>
+        <button
+          type="button"
+          onClick={back}
+          aria-label="重新選擇設計方式"
+          title="重新選擇設計方式"
+          className="mr-3 flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-2 text-xs text-neutral-200 hover:bg-white/20 sm:px-3"
+        >
+          <ArrowLeft size={16} />
+          <span className="hidden sm:inline">重選</span>
+        </button>
+        <div className="flex-1">
+          <h2 className="text-base font-semibold text-white">AI 幫我設計</h2>
           <p className="mt-1 text-neutral-400">
             比較三套方案，套用後可復原。{hints.length ? '含 Gemini 建議' : '本機試排不消耗 AI 額度'}
           </p>
@@ -401,7 +389,7 @@ function Designer({
                 </tbody>
               </table>
               <p className="mt-2 leading-relaxed text-neutral-300">
-                淨寬已扣除模型門框。請至「原圖校正」核對實測尺寸。橙色提示小於 75 cm 或開口有重疊。
+                淨寬已扣除模型門框。請至「調整格局與尺寸」核對實測尺寸。橙色提示小於 75 cm 或開口有重疊。
               </p>
             </details>
           )}
@@ -414,7 +402,7 @@ function Designer({
           {plan.improved && (
             <p className="text-teal-200">
               試排已調整{plan.improved.item}位置，往{plan.improved.room}的最窄處從約 {plan.improved.before} cm
-              增至 {plan.improved.after} cm。套用後可用「智慧動線」查看路線。
+              增至 {plan.improved.after} cm。套用後可用「檢查空間與動線」查看路線。
             </p>
           )}
           {(plan.kept || custom) && (

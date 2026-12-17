@@ -775,6 +775,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     roomId?: string | null;
     customGlbId?: string;
   } | null>(null);
+  const [showPlanDetails, setShowPlanDetails] = useState(false);
   const [showSpecModal, setShowSpecModal] = useState(false);
   const [circulation, setCirculation] = useState<Furnishing[] | null>(null);
   // Snapshot the same transforms as the editor when opening the modal.
@@ -2334,6 +2335,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     if (walking || showSpecModal) return;
     if (!selectedFurnishing && !selectedCustomGlbId) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('dialog[open]')) return;
       // Never hijack browser/OS shortcuts (e.g. Ctrl+R / Cmd+R refresh, Ctrl+S, Alt+Arrow navigation)
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const target = e.target as HTMLElement | null;
@@ -2592,8 +2594,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           exit={exitWalk}
         />
       ) : <>
-      {/* Top-Left: Quiet monochrome architectural readout (shows active room area + whole home) */}
-      <div className="pointer-events-none absolute left-3.5 top-14 sm:top-3.5 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
+      <button type="button" className="absolute left-3 top-14 z-20 flex items-center gap-1 rounded-full bg-[#141416]/95 px-2.5 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 sm:hidden"
+        aria-label="空間資訊與提醒" aria-expanded={showPlanDetails}
+        onPointerDown={e => e.stopPropagation()} onClick={() => setShowPlanDetails(value => !value)}>
+        {hudWarnings.length > 0 && <AlertTriangle size={13} className="text-amber-300" />}
+        {showPlanDetails ? '收起' : hudWarnings.length ? hudWarnings.length + ' 項提醒' : '空間資訊'}
+        <ChevronDown size={12} className={showPlanDetails ? 'rotate-180' : ''} />
+      </button>
+      <div className={`pointer-events-none absolute left-3.5 top-[90px] sm:top-3.5 z-10 max-w-[85%] flex-col items-start gap-1.5 sm:flex sm:max-w-[55%] ${showPlanDetails ? 'flex' : 'hidden'}`}>
         <div className="flex flex-wrap items-center gap-2 rounded-full bg-[#141416]/85 px-3.5 py-1.5 text-xs text-neutral-300 shadow-[0_8px_28px_rgba(0,0,0,0.35)] ring-1 ring-white/[0.07] backdrop-blur-xl">
           <span
             className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-[#96a585]' : 'bg-[#d9b166]'}`}
@@ -2659,9 +2667,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         className="absolute right-3.5 top-3.5 z-20 flex items-center gap-2 text-xs font-semibold"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <button type="button" aria-label="智慧動線" onClick={openCirculation}
+        <button type="button" aria-label="檢查空間與動線" onClick={openCirculation}
           className="flex items-center gap-1.5 rounded-full bg-teal-950 px-3 py-2 text-teal-100 shadow-lg ring-1 ring-white/15 hover:bg-teal-900">
-          <Route size={14} /><span>智慧動線</span>
+          <Route size={14} /><span className="hidden sm:inline">檢查空間與動線</span><span className="sm:hidden">檢查動線</span>
         </button>
         <div className="relative">
           <button
@@ -2759,7 +2767,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           }}
         >
           <Eye size={14} />
-          <span>走進室內</span>
+          <span>室內漫遊</span>
         </button>
       </div>
 

@@ -223,7 +223,7 @@ export function buildVideoPlan(
   rooms.forEach((r, i) => {
     if (!i) {
       const run = edge(boxes[0], r.side);
-      if (r.doorWidth === 0) warn('影片沒有確認入口，請在原圖校正補上大門。');
+      if (r.doorWidth === 0) warn('影片沒有確認入口，請在「調整格局與尺寸」補上大門。');
       else if (internal(run, r.doorAt, r.doorWidth, i))
         throw Error('入口朝向其他房間，請調整第一間的入口方向或位置。');
       else add(run, r.doorAt, r.doorWidth, 'door', i);

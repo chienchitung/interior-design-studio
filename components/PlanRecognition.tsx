@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScanLine, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
 import { selectedModel } from '../services/aiModels';
 import {
@@ -26,30 +26,15 @@ import type { EmptySpaceLayout, RoomFurniture } from '../types';
 
 interface Props {
   layout: EmptySpaceLayout;
+  close: () => void;
+  back: () => void;
   file: File;
   furniture: RoomFurniture;
   onApply: (result: ReturnType<typeof applySuggestions>) => void;
   onSettings: () => void;
 }
 
-export function PlanRecognition(props: Props) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [props.layout, props.file]);
-  return (
-    <>
-      <button
-        className="flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-950 transition-colors hover:bg-white"
-        onClick={() => setOpen(true)}
-      >
-        <ScanLine size={14} />
-        AI 輔助建模
-      </button>
-      {open && <Review {...props} close={() => setOpen(false)} />}
-    </>
-  );
-}
-
-function Review({ layout, file, furniture, onApply, onSettings, close }: Props & { close: () => void }) {
+export function PlanRecognition({ layout, file, furniture, onApply, onSettings, close, back }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [aiRows, setAiRows] = useState<unknown[]>([]);
@@ -82,7 +67,7 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
         ctx.drawImage(img, 0, 0, w, h);
         setReady(true);
       } catch {
-        setError('無法讀取線稿，可返回原圖校正手動設定。');
+        setError('無法讀取線稿，可返回「調整格局與尺寸」手動設定。');
       } finally {
         setBusy(null);
       }
@@ -184,18 +169,30 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
   }));
   const labels = selected.filter((row) => row.use).length;
   const count = selected.reduce((sum, row) => sum + row.items.length, 0);
+  const hasChanges = !!(labels || count || additions.length || confirmed);
   const size = Math.max(w, h) * 0.018;
   return (
     <dialog
       ref={dialog}
       onCancel={close}
+      onKeyDown={(event) => event.stopPropagation()}
       aria-labelledby="recognition-title"
       className="m-auto flex h-[88dvh] max-h-[94dvh] w-[96vw] max-w-5xl flex-col overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-950 p-0 text-sm text-white shadow-2xl backdrop:bg-black/80"
     >
       <header className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
-        <div>
+        <button
+          type="button"
+          onClick={back}
+          aria-label="重新選擇設計方式"
+          title="重新選擇設計方式"
+          className="mr-3 flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-2 text-xs text-neutral-200 hover:bg-white/20 sm:px-3"
+        >
+          <ArrowLeft size={16} />
+          <span className="hidden sm:inline">重選</span>
+        </button>
+        <div className="flex-1">
           <h2 id="recognition-title" className="font-bold text-base">
-            AI 輔助建模
+            依照原圖建立 3D
           </h2>
           <p className="mt-1 text-xs text-neutral-400">
             先核對比例，再選擇要加入的門窗與家具。保留既有配置。
@@ -415,7 +412,7 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
                   />{' '}
                   cm
                 </label>
-                {!calibrated && <p className="text-amber-200">比例超出範圍，請回原圖校正。</p>}
+                {!calibrated && <p className="text-amber-200">比例超出範圍，請回「調整格局與尺寸」。</p>}
                 <label className="flex items-center gap-2 py-1 text-rose-100">
                   <input
                     type="checkbox"
@@ -435,7 +432,7 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
                   ? '格局已鎖定，沿用原本比例與門窗。'
                   : layout.scale.confidence === 'calibrated'
                     ? '沿用已校正的圖面比例。'
-                    : '找不到可用標註，可在「原圖校正」選兩點輸入實際長度。'}
+                    : '找不到可用標註，可在「調整格局與尺寸」選兩點輸入實際長度。'}
               </p>
             )}
             {preview.scale.confidence === 'estimated' && (
@@ -525,18 +522,19 @@ function Review({ layout, file, furniture, onApply, onSettings, close }: Props &
       </div>
       <footer className="flex items-center justify-between gap-2 border-t border-neutral-800 p-4 text-xs">
         <span className="text-neutral-300">
-          用途 {labels} · 家具 {count} · 門窗 {additions.length}
+          {!busy && !hasChanges ? '尚未選取項目，可先查看格局。' :
+            <>用途 {labels} · 家具 {count} · 門窗 {additions.length}</>}
           {confirmed ? ' · 已校正' : ''}
         </span>
         <button
-          disabled={!!busy || !(labels + count + additions.length || confirmed)}
+          disabled={!!busy}
           className="shrink-0 rounded-full bg-[#f4f1ea] px-4 py-2 font-semibold text-[#141413] hover:bg-white disabled:opacity-40 transition-colors"
           onClick={() => {
-            onApply(applySuggestions(withReviewedOpenings(preview, additions), furniture, selected));
+            if (hasChanges) onApply(applySuggestions(withReviewedOpenings(preview, additions), furniture, selected));
             close();
           }}
         >
-          套用至 3D
+          {hasChanges ? '套用至 3D' : '查看 3D 格局'}
         </button>
       </footer>
     </dialog>

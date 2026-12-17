@@ -78,7 +78,7 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
   return (
     <dialog
       ref={dialog}
-      aria-label="智慧動線"
+      aria-label="檢查空間與動線"
       onCancel={onClose}
       onKeyDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
@@ -87,11 +87,11 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
       <div className="flex h-[min(790px,92dvh)] flex-col">
         <header className="flex items-center gap-2 border-b border-white/10 px-4 py-2.5">
           <Route size={19} className="text-teal-300" />
-          <h2 className="text-base font-bold">智慧動線</h2>
+          <h2 className="text-base font-bold">檢查空間與動線</h2>
           <span className="text-xs text-neutral-400">{calibrated ? '依模型比例估算' : '比例待校正'}</span>
           <button
             type="button"
-            aria-label="關閉智慧動線"
+            aria-label="關閉檢查空間與動線"
             onClick={onClose}
             className="ml-auto rounded-full p-2 hover:bg-white/10"
           >

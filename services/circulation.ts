@@ -133,7 +133,7 @@ export function operationChecks(
             blocker: obj.item,
             title: `門 ${index + 1} · ${uncertain ? '可能碰到' : '開啟會碰到'}${obj.item?.label ?? '牆面'}`,
             detail: uncertain
-              ? '開向或鉸鏈未指定，請至原圖校正核對。'
+              ? '開向或鉸鏈未指定，請至「調整格局與尺寸」核對。'
               : '依 90° 開門範圍檢查，請移開障礙或核對開向。',
           });
         }
@@ -226,7 +226,7 @@ export function planRoutes(layout: EmptySpaceLayout, items: Furnishing[], height
   if (!layout.rooms.some((r) => r.polygon.length >= 3))
     return { ...base, error: '沒有可分析的房間，請先核對內牆與房間範圍。' };
   if (!outline.length) return { ...base, error: '外牆未封閉或含斜牆，請先核對外框。' };
-  if (!entry) return { ...base, error: '找不到可用的對外入口，請在原圖校正標記大門。' };
+  if (!entry) return { ...base, error: '找不到可用的對外入口，請在「調整格局與尺寸」標記大門。' };
   const { minX, minY, maxX, maxY } = layout.bounds;
   const step = Math.max(4, Math.ceil(Math.sqrt(((maxX - minX) * (maxY - minY)) / 55000)));
   const tooLarge = { ...base, error: '格局過大或物件過多，無法可靠計算全屋路線。' };
