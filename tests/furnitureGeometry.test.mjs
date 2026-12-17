@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { measureFurniture, separateInstallationParts } from '../services/furnitureGeometry.ts';
+
+test('nested furniture bounds exclude invisible children, contact shadows and installation ducts', () => {
+  const root = new THREE.Group(), hood = new THREE.Group(), catalog = new THREE.Group();
+  root.add(hood);
+  hood.add(catalog);
+  hood.position.set(1, 2, 3);
+  hood.scale.set(2, 1, 1);
+  hood.rotation.y = Math.PI / 2;
+  catalog.add(new THREE.Mesh(new THREE.BoxGeometry(1, 0.5, 1)));
+  const duct = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1, 0.2));
+  duct.position.set(0.1, 0.75, 0);
+  duct.userData.isInstallationDuct = true;
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(4, 4));
+  shadow.userData.isContactShadow = true;
+  const hidden = new THREE.Group();
+  hidden.visible = false;
+  hidden.add(new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5)));
+  hood.add(duct, shadow, hidden);
+  const { box, parts } = measureFurniture(hood);
+  assert.equal(parts.length, 1);
+  assert.deepEqual(Object.values(parts[0]).map(Math.round), [50, 150, 200, 400]);
+  assert.equal(box.max.y, 2.25);
+  const original = duct.matrixWorld.clone();
+  separateInstallationParts(root);
+  root.updateMatrixWorld(true);
+  assert.equal(duct.parent, root);
+  assert.ok(duct.matrixWorld.equals(original));
+  assert.equal(shadow.visible, false);
+});

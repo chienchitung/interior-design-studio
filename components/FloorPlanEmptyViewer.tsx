@@ -56,6 +56,7 @@ import { SpaceSpecModal } from './SpaceSpecModal';
 import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Sun, Trash2, Upload, Wrench, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { measureFurniture, separateInstallationParts } from '../services/furnitureGeometry';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { DesignStyle, EmptyRoomFurnishingKey, EmptySpaceLayout, RoomFurniture, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
 
@@ -631,6 +632,8 @@ const addFurnitureToScene = (
         duct.position.set(0, (size.height / 100) / sy + ductH / 2, (-(size.depth / 100) * 0.22) / sz);
         duct.castShadow = true;
         duct.receiveShadow = true;
+        duct.name = 'InstallationDuct';
+        duct.userData.isInstallationDuct = true;
         group.add(duct);
       }
     }
@@ -778,6 +781,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const glbInputRef = useRef<HTMLInputElement | null>(null);
   const customGlbsRef = useRef<CustomGlbAsset[]>([]);
   customGlbsRef.current = customGlbs;
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const [modelSizes, setModelSizes] = useState<ModelSizesByRoom>(() => new Map());
 
   const emitPersistedGlbs = useCallback((assets: CustomGlbAsset[]) => {
@@ -1919,8 +1923,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         }
         group.add(glbClone);
         invalidate.current();
+        return true;
       }),
-    );
+    ).then(loaded => {
+      if (!cancelled && loaded.some(Boolean)) setCatalogRevision(n => n + 1);
+    });
 
     setModelSizes(nextSizes);
     invalidate.current();
@@ -1942,13 +1949,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const id = group.userData.furnishingKey as EmptyRoomFurnishingKey;
       const label = (FLOOR_PLAN_FURNISHING_ITEMS.find(item => item.key === key)?.name ?? key)
         + (id.includes('#') ? ' ' + id.split('#')[1] : '');
-      const box = new THREE.Box3();
-      group.updateMatrixWorld(true);
-      group.traverse((child) => {
-        if (child instanceof THREE.Mesh && child.visible && !child.userData?.isContactShadow) {
-          box.expandByObject(child);
-        }
-      });
+      const { box, parts } = measureFurniture(group);
       if (box.isEmpty()) return [];
       measured[id] = {
         ...group.userData.base,
@@ -1961,17 +1962,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       };
       if (box.max.y * 100 > heightCm + 0.01) tooTall.push(label + '超過牆高');
       if (['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser'].includes(key)) return [];
-      // Keep separate parts so the empty space between two bedside stands stays usable.
-      const parts = group.children.flatMap(child => {
-        if (!(child instanceof THREE.Mesh) || child.userData?.isContactShadow) return [];
-        const { min, max } = new THREE.Box3().setFromObject(child);
-        return [{ minX: min.x * 100, maxX: max.x * 100, minY: min.z * 100, maxY: max.z * 100 }];
-      });
       return [{ label, parts, minH: box.min.y * 100, maxH: box.max.y * 100, fitted: isKitchen(key) }];
     });
     onMeasurements?.(measured);
     onPlacementWarnings([...tooTall, ...checkPlacements(layout, targetRoomId, placements)]);
-  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, recoveryNonce, onMeasurements, onPlacementWarnings]);
+  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, recoveryNonce, catalogRevision, onMeasurements, onPlacementWarnings]);
 
   // A drag changes only the visible mesh. Release commits one undoable edit.
   React.useLayoutEffect(()=>{
@@ -2416,6 +2411,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         if (item.name === 'RotationGizmo' || item.name === 'SnapGuides') continue;
         if (item.visible && (item instanceof THREE.Group || item instanceof THREE.Mesh)) root.add(item.clone());
       }
+      separateInstallationParts(root);
       const structure = root.getObjectByName('Walls');
       if (structure) showWalls(structure, heightCm);
       const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');

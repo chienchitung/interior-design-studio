@@ -30,7 +30,7 @@ export const DEFAULT_SCENE_PREFS: SceneMaterialPrefs = {
   roomFloorFinishes: {},
   wallFinish: 'warm_white',
   cabinetFinish: 'style',
-  renderQuality: 'high',
+  renderQuality: detectDefaultRenderQuality(),
 };
 
 export interface CabinetFinishConfig {
