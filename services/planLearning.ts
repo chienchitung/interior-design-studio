@@ -5,13 +5,16 @@ import { polygonAreaSqM } from './spaceSummary.ts';
 // Run only at initial import. Do not confuse an inferred ratio with calibration.
 export function inferPlanScale(layout: EmptySpaceLayout) {
   if (layout.locked || layout.dimensionHint || layout.scale.confidence !== 'estimated') return;
-  const b = layout.sourceImage.drawingBoundsPx;
+  return scaleFromGaps(layout.sourceImage.drawingBoundsPx, layout.openings);
+}
+
+export function scaleFromGaps(b: EmptySpaceLayout['bounds'], openings: EmptySpaceLayout['openings']) {
   const w = b.maxX - b.minX,
     h = b.maxY - b.minY,
     long = Math.max(w, h);
   const aspect = Math.min(w, h) / long;
   if (!(aspect > 0)) return;
-  const widths = layout.openings
+  const widths = openings
     .filter((o) => o.type === 'door' && o.openingStyle !== 'open' && o.openingStyle !== 'sliding')
     .map((o) => (o.pixel?.spanPx ?? 0) / long)
     .filter((s) => s >= 0.035 && s <= 0.16)

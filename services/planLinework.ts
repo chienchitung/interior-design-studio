@@ -110,6 +110,40 @@ function swingFrames(lines: Run[], mask: Uint8Array, width: number, unit: number
   return frames;
 }
 
+// A swing arc measures the moving leaf. A doubled line across the wall at BOTH
+// ends identifies the actual jambs. Never expand an opening from the arc alone.
+export function jambSpan(mask: Uint8Array, width: number, track: Run, frame: Run, unit: number) {
+  const half = Math.max(2, Math.round(track.thickness * 0.32));
+  const across = (at: number) => {
+    let ink = 0;
+    for (let d = -half; d <= half; d++) {
+      const cross = Math.round(track.at) + d;
+      const x = track.vertical ? cross : at,
+        y = track.vertical ? at : cross;
+      if (x >= 0 && x < width && mask[y * width + x]) ink++;
+    }
+    return ink >= (2 * half + 1) * 0.72;
+  };
+  const edge = (from: number, dir: number) => {
+    let seen = false,
+      gap = 0;
+    for (let n = -Math.ceil(7 * unit); n <= Math.ceil(13 * unit); n++) {
+      const at = Math.round(from) + dir * n;
+      if (!across(at)) {
+        if (seen) gap++;
+      } else {
+        if (gap >= Math.max(1, Math.round(1.5 * unit)) && gap <= 7 * unit && n > 0) return at;
+        seen = true;
+        gap = 0;
+      }
+    }
+  };
+  const start = edge(frame.start, -1),
+    end = edge(frame.end, 1);
+  if (start === undefined || end === undefined || end - start > span(frame) * 1.24) return frame;
+  return { start, end };
+}
+
 export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box: Box, cpp: number) {
   const unit = Math.max(box.maxX - box.minX, box.maxY - box.minY) / 1100;
   const thin = runs.filter((l) => l.thickness <= 4 * unit);
@@ -298,8 +332,9 @@ export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box
       p = wall.pixel!;
     const lo = track.vertical ? p.y1 : p.x1,
       hi = track.vertical ? p.y2 : p.x2;
-    const start = Math.max(lo, frame.start),
-      end = Math.min(hi, frame.end),
+    const edges = frame.kind==='door' && !frame.sliding ? jambSpan(mask,width,track,frame,unit) : frame;
+    const start = Math.max(lo, edges.start),
+      end = Math.min(hi, edges.end),
       mid = (start + end) / 2;
     const centerX = track.vertical ? track.at : mid,
       centerY = track.vertical ? mid : track.at;

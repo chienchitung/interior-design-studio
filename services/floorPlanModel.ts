@@ -180,8 +180,10 @@ export function checkPlacements(layout: EmptySpaceLayout, roomId: string | null,
 // widthCm is the wall cut, not the clear passage. Share the same thin lining
 // between the drawing, render, GLB and walkthrough (including multi-piece cuts).
 export function doorProfile(piece: ReturnType<typeof buildFloorPlanModel>['pieces'][number]) {
-  const jamb = piece.opening?.type !== 'door' || piece.opening.openingStyle === 'open'
-    ? 0 : Math.min(1.5, piece.length / 2);
+  const jamb =
+    piece.opening?.type !== 'door' || piece.opening.openingStyle === 'open'
+      ? 0
+      : Math.min(1.5, piece.length / 2);
   const sides = jamb ? [piece.left ? -1 : 0, piece.right ? 1 : 0].filter(Boolean) : [];
   return { jamb, sides, clearWidth: piece.length - jamb * sides.length, clearHeight: piece.head - jamb };
 }
@@ -189,6 +191,7 @@ export function doorProfile(piece: ReturnType<typeof buildFloorPlanModel>['piece
 export function clearDoorWidth(layout: EmptySpaceLayout, opening: EmptySpaceOpening) {
   const { pieces, warnings } = buildFloorPlanModel(layout, 260);
   if (warnings.includes(opening.id)) return null;
-  return pieces.filter(p => p.opening?.id === opening.id)
+  return pieces
+    .filter((p) => p.opening?.id === opening.id)
     .reduce((width, piece) => width + doorProfile(piece).clearWidth, 0);
 }

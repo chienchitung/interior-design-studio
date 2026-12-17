@@ -138,3 +138,43 @@ export function isolatedRooms(
   }
   return automatic.filter((room) => !reachable.has(room.id));
 }
+
+// A raster often ends a partition at the jamb rather than the perimeter wall.
+// Close short breaks only on a copy used for room suggestions. Never extend the
+// real wall mesh or add unobserved 3D doors. Require a supporting segment.
+export function recoverRoomCandidates(walls: EmptySpaceWall[]) {
+  if (
+    walls.length < 4 ||
+    walls.length > 90 ||
+    walls.some((w) => w.controlPoints?.length || (w.x1 !== w.x2 && w.y1 !== w.y2))
+  )
+    return [];
+  const projected = walls.map((w) => {
+    const horizontal = w.y1 === w.y2;
+    const axis = horizontal ? w.y1 : w.x1;
+    const a = horizontal ? w.x1 : w.y1,
+      b = horizontal ? w.x2 : w.y2;
+    if (Math.abs(b - a) < 75) return w;
+    function extend(start: number, direction: number) {
+      let gap = Infinity;
+      for (const other of walls) {
+        if (w === other) continue;
+        const x1 = horizontal ? other.x1 : other.y1,
+          x2 = horizontal ? other.x2 : other.y2;
+        const y1 = horizontal ? other.y1 : other.x1,
+          y2 = horizontal ? other.y2 : other.x2;
+        if (axis < Math.min(y1, y2) || axis > Math.max(y1, y2)) continue;
+        if (start >= Math.min(x1, x2) && start <= Math.max(x1, x2)) return start;
+        const d = Math.min((x1 - start) * direction, (x2 - start) * direction);
+        if (d > 0) gap = Math.min(d, gap);
+      }
+      return gap >= 40 && gap <= 120 ? start + gap * direction : start;
+    }
+    const lo = extend(Math.min(a, b), -1),
+      hi = extend(Math.max(a, b), 1);
+    return horizontal ? { ...w, x1: lo, x2: hi } : { ...w, y1: lo, y2: hi };
+  });
+  return traceRooms(projected)
+    .rooms.filter((r) => (r.areaSqM ?? 0) >= 2)
+    .map((r, i) => ({ ...r, id: 'candidate-' + i, name: '區域 ' + (i + 1) }));
+}

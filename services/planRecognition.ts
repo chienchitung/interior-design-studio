@@ -1,3 +1,4 @@
+import {toiletCandidates} from './sanitarySymbols.ts';
 import { kindOf } from './furnitureSize.ts';
 import { modules } from './kitchen.ts';
 import type {
@@ -283,10 +284,11 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
   const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
   const mask = new Uint8Array(width * height);
   for (let i = 0; i < mask.length; i++) mask[i] = Number(pixels[i * 4] < 190 && pixels[i * 4 + 3] > 90);
-  return readFurnitureLines(
-    layout,
-    collectRuns(mask, width, height, Math.max(12, Math.round(18 / layout.scale.cmPerPixel))),
-  );
+  const runs = collectRuns(mask, width, height, Math.max(12, Math.round(18 / layout.scale.cmPerPixel)));
+  const local = readFurnitureLines(layout, runs);
+  const sanitary = reviewMatches(layout, toiletCandidates(layout, mask, runs));
+  // Do not mix sanitaryware into a room with clear living or sleeping symbols.
+  return [...local, ...sanitary.filter((g) => !local.some((r) => r.id === g.id))];
 }
 
 export function applySuggestions(layout: EmptySpaceLayout, furniture: RoomFurniture, groups: Suggestion[]) {

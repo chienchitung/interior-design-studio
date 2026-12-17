@@ -1,5 +1,5 @@
-import { inferPlanScale } from './planLearning.ts';
-import { traceRooms } from './planRooms.ts';
+import { inferPlanScale, scaleFromGaps } from './planLearning.ts';
+import { traceRooms, recoverRoomCandidates } from './planRooms.ts';
 import { findDimensionHint } from './planDimensions.ts';
 import { collectRuns, readFramedPlan } from './planLinework.ts';
 import type { EmptySpaceIssue, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall } from '../types';
@@ -1064,11 +1064,19 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
   for (let i=0; i<cadMask.length; i++) cadMask[i] = Number(imageData.data[i*4]<150);
   const runs = collectRuns(cadMask,width,height,Math.max(24,Math.round(Math.max(drawingW,drawingH)*0.054)));
   const dimensionHint = findDimensionHint(runs,cadMask,width,minY,maxY);
-  const cmPerPixel = dimensionHint
-    ? dimensionHint.lengths.reduce((a,b)=>a+b)/(dimensionHint.ticks.at(-1)!-dimensionHint.ticks[0])
-    : ASSUMED_LONG_SIDE_CM / Math.max(drawingW, drawingH);
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
+  const scan = (cpp:number) => detectOpeningsInBands(
+    mask,hSourceMask,vSourceMask,width,height,horizontalBands,verticalBands,cpp,centerX,centerY,
+    {minX,minY,maxX,maxY},
+  );
+  // Bootstrap from raw interior gaps before cm-based wall filters can discard
+  // smaller doors on a large drawing. The probe is not applied as a scale.
+  const longPx = Math.max(drawingW,drawingH);
+  const probe = dimensionHint ? undefined : scaleFromGaps({minX,minY,maxX,maxY},scan(1300/longPx));
+  const cmPerPixel = dimensionHint
+    ? dimensionHint.lengths.reduce((a,b)=>a+b)/(dimensionHint.ticks.at(-1)!-dimensionHint.ticks[0])
+    : probe ?? ASSUMED_LONG_SIDE_CM / longPx;
   const bounds = {
     minX: (minX - centerX) * cmPerPixel,
     minY: (minY - centerY) * cmPerPixel,
@@ -1124,12 +1132,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
       },
     }));
   const averageWallConfidence = walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length);
-  const openings = detectOpeningsInBands(
-    mask, hSourceMask, vSourceMask, width, height,
-    horizontalBands, verticalBands,
-    cmPerPixel, centerX, centerY,
-    { minX, minY, maxX, maxY },
-  );
+  const openings = scan(cmPerPixel);
   for (const door of joined.doors) {
     if (openings.some(o => Math.hypot(o.x-door.x, o.y-door.y) < 42)) continue;
     openings.push({ ...door, pixel: {
@@ -1181,7 +1184,14 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     diagnostics:{...baseLayout.diagnostics,averageWallConfidence:framed ? 0.75 : averageWallConfidence},
     issues,
   };
-  const inferred = inferPlanScale(result);
+  if (!result.rooms.length) {
+    result.rooms = recoverRoomCandidates(resultWalls);
+    if (result.rooms.length) {
+      result.issues.push({id:'projected-rooms',targetType:'room',severity:'warning',
+        title:'房間邊界待核對',detail:'已跨越短缺口推估區域，未改動牆體。請先核對房間和出入口。'});
+    }
+  }
+  const inferred = framed ? inferPlanScale(result) ?? probe : probe ?? inferPlanScale(result);
   if (!inferred) return result;
   const resized = rescaleEmptySpaceLayout(result,inferred/cmPerPixel);
   const scaleIssue = issues.find(i=>i.id==='scale-estimated');

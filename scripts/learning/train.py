@@ -43,6 +43,7 @@ def prepare(directory):
         data = GeometryReader(source).load()
     # Keep only training examples and held-out test plans; omit augmented copies.
     output = {k: [] for k in ('train', 'test')}
+    raster_cases = []
     for p in data:
         group = ids[p['id']]
         if group not in output or not all(k in p for k in ['land','wall','area']):
@@ -55,6 +56,9 @@ def prepare(directory):
         cm = 100 * math.sqrt(p['area'] / land)
         if not 400 <= long * cm <= 3000:
             continue
+        if group == 'test' and 'door' in p and len(raster_cases) < 240:
+            raster_cases.append(dict(cm=long * cm, wall=shapely.geometry.mapping(p['wall']),
+                                window=shapely.geometry.mapping(p['window']) if 'window' in p else None))
         doors = spans(parts(p.get('door')))
         lengths = list(doors[:, 1] / long)
         rooms = []
@@ -65,6 +69,8 @@ def prepare(directory):
                 if b > 0 and 1.2 <= sqm <= 120:
                     rooms.append([name, sqm, a / b, area / long**2])
         output[group].append((long*cm, short/long, lengths, rooms))
+    # Reserve the first 80 for raster pipeline development.
+    (directory / "raster-test.json").write_text(json.dumps(raster_cases[80:]))
     return output
 
 
