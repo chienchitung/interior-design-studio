@@ -266,8 +266,29 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     }
   }
 
+  function inwardNormal(p: Piece) {
+    if (p.opening?.type !== 'door' || p.head < 180) return null;
+    const nx = Math.sin(p.angle), nz = Math.cos(p.angle);
+    const positive = insidePolygon(outline, p.x + nx, p.z + nz);
+    if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) return null;
+    return { dx: positive ? nx : -nx, dz: positive ? nz : -nz };
+  }
   function spawn(preferredPolygon?: Point2D[]): Pose | null {
     const width = bounds.maxX - bounds.minX, depth = bounds.maxY - bounds.minY;
+    // Empty scans have no furniture to frame. Start just inside an exterior door
+    // looking into the room, in the same direction as the original walk.
+    if (!furniture.length && outline.length >= 3) {
+      for (const p of pieces) {
+        const normal = inwardNormal(p);
+        if (!normal || p.length < 2*radius) continue;
+        const { dx, dz } = normal;
+        const distance = radius + p.thickness/2 + 5;
+        const x = p.x+dx*distance, z = p.z+dz*distance;
+        if (clear(x,z) && clear(x+dx*35,z+dz*35)) {
+          return {x,z,yaw:Math.atan2(-dx,-dz),pitch:-0.15};
+        }
+      }
+    }
     const inPreferred = (x: number, z: number) =>
       !preferredPolygon?.length || insidePolygon(preferredPolygon, x, z);
 
