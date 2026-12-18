@@ -2528,7 +2528,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     if (model.warnings.length > 0) {
       items.push(`${model.warnings.length} 處開口未建完整，請核對位置`);
     }
-    if (layout.openings.some(o => openingElevation(o, heightCm).clipped)) items.push('門窗超過牆高，請核對實際高度');
+    if (layout.openings.some(o => openingElevation(o, heightCm, layout.openings).clipped)) items.push('門窗超過牆高，請核對實際高度');
     if (glbError) items.push(glbError);
     if (exportError) items.push('匯出失敗，請重試');
     return items;

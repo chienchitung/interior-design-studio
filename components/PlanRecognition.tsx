@@ -1,3 +1,4 @@
+import { SlidingAccess, useSlidingAccess } from './SlidingAccess';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
@@ -93,7 +94,9 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
   const cm = Number(length ?? ref?.cm);
   const calibrated = useMemo(() => ref && calibrateReference(layout, ref, cm), [layout, ref, cm]);
   const preview = (confirmed && calibrated) || layout;
-  const openings = useMemo(() => reviewOpenings(preview, aiRows), [preview, aiRows]);
+  const { reviews, reviewed, panels, choose, clearPanels } = useSlidingAccess(preview);
+  const changedPanels = reviewed.openings.length - preview.openings.length;
+  const openings = useMemo(() => reviewOpenings(reviewed, aiRows), [reviewed, aiRows]);
   const additions = openings.filter((o) => accepted.has(o.id));
   const local = useMemo(() => {
     if (!ready || !canvas.current) return [];
@@ -169,7 +172,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
   }));
   const labels = selected.filter((row) => row.use).length;
   const count = selected.reduce((sum, row) => sum + row.items.length, 0);
-  const hasChanges = !!(labels || count || additions.length || confirmed);
+  const hasChanges = !!(labels || count || additions.length || changedPanels || confirmed);
   const size = Math.max(w, h) * 0.018;
   return (
     <dialog
@@ -274,6 +277,18 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                       })}
                     </g>
                   );
+                })}
+                {reviews.map(({opening:o, vertical}) => {
+                  const p = imagePoint(preview,o);
+                  const half = o.widthCm/preview.scale.cmPerPixel/2;
+                  const door = reviewed.openings.find(a=>a.id===o.id && a.type==='door');
+                  const sign = panels[o.id]==='start' ? -1 : 1;
+                  return <g key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${vertical?90:0})`} className="cursor-pointer"
+                    onClick={()=>document.getElementById('review-'+o.id)?.scrollIntoView({block:'nearest'})}>
+                    <line x1={-half} x2={half} stroke="white" strokeWidth={size*0.85}/>
+                    <line x1={-half} x2={half} stroke={door?'#0369a1':'#b45309'} strokeWidth={size*0.57} strokeDasharray={door?undefined:size*0.38}/>
+                    {door && <line x1={sign*half} x2={sign*(half-door.widthCm/preview.scale.cmPerPixel)} stroke="#047857" strokeWidth={size*0.9}/>}
+                  </g>;
                 })}
                 {openings.map((o, i) => {
                   const p = imagePoint(preview, o);
@@ -382,6 +397,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                       setLength(undefined);
                       setConfirmed(false);
                       setAccepted(new Set());
+                      clearPanels();
                     }}
                   >
                     {refs.map((r, i) => (
@@ -408,6 +424,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                       setLength(e.target.value);
                       setConfirmed(false);
                       setAccepted(new Set());
+                      clearPanels();
                     }}
                   />{' '}
                   cm
@@ -421,6 +438,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     onChange={(e) => {
                       setConfirmed(e.target.checked);
                       setAccepted(new Set());
+                      clearPanels();
                     }}
                   />
                   確認紅線長度並校正全圖
@@ -439,6 +457,11 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
               <p className="text-amber-200">比例尚未確認，家具先用模型預設尺寸。</p>
             )}
           </section>
+          {reviews.map(review=>(
+            <div key={review.opening.id} id={'review-'+review.opening.id}>
+              <SlidingAccess review={review} side={panels[review.opening.id]} onChange={side=>choose(review,side)}/>
+            </div>
+          ))}
           {!!openings.length && (
             <section className="mb-4 space-y-2">
               <h3 className="text-sm font-semibold">AI 建議新增的門窗</h3>
@@ -523,14 +546,14 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
       <footer className="flex items-center justify-between gap-2 border-t border-neutral-800 p-4 text-xs">
         <span className="text-neutral-300">
           {!busy && !hasChanges ? '尚未選取項目，可先查看格局。' :
-            <>用途 {labels} · 家具 {count} · 門窗 {additions.length}</>}
+            <>用途 {labels} · 家具 {count} · 新增門窗 {additions.length + changedPanels}</>}
           {confirmed ? ' · 已校正' : ''}
         </span>
         <button
           disabled={!!busy}
           className="shrink-0 rounded-full bg-[#f4f1ea] px-4 py-2 font-semibold text-[#141413] hover:bg-white disabled:opacity-40 transition-colors"
           onClick={() => {
-            if (hasChanges) onApply(applySuggestions(withReviewedOpenings(preview, additions), furniture, selected));
+            if (hasChanges) onApply(applySuggestions(withReviewedOpenings(reviewed, additions), furniture, selected));
             close();
           }}
         >

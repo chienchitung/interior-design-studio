@@ -1,3 +1,5 @@
+import { SlidingAccess } from './SlidingAccess';
+import { accessReviews, applyAccess } from '../services/planAccess';
 import { doorClearance, openingElevation } from '../services/floorPlanModel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine, CheckCircle2, SlidersHorizontal, LockKeyhole, UnlockKeyhole, ListFilter, BadgeCheck, Undo2, Redo2, Maximize2 } from 'lucide-react';
@@ -49,6 +51,7 @@ interface FloorPlanAnalysisWorkbenchProps {
   defaultRoomType?: RoomType;
   onAIDetectOpenings?: () => Promise<void>;
   onUpdateWall?: (wallId: string, pixel: PixelState) => void;
+  onAccessChange?: (layout: EmptySpaceLayout) => void;
   onUpdateOpening?: (openingId: string, updates: Partial<Pick<EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'heightCm' | 'sillHeightCm'>>) => void;
   onReanalyze: () => void;
   onConfirmLayout?: () => void;
@@ -118,6 +121,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   defaultRoomType = RoomType.LIVING_ROOM,
   onAIDetectOpenings,
   onUpdateWall,
+  onAccessChange,
   onUpdateOpening,
   onReanalyze,
   onConfirmLayout,
@@ -218,8 +222,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   }, [addMode, addWallMode, roomDrawMode, pendingPx, filterMode, onRedo, onUndo]);
 
   const selectedWall = useMemo(() => layout.walls.find(w => w.id === selectedWallId) ?? null, [layout.walls, selectedWallId]);
+  const access = useMemo(() => accessReviews(layout), [layout]);
   const selectedOpening = useMemo(() => layout.openings.find(op => op.id === selectedOpeningId) ?? null, [layout.openings, selectedOpeningId]);
-  const elevation = selectedOpening && openingElevation(selectedOpening, wallHeightCm);
+  const elevation = selectedOpening && openingElevation(selectedOpening, wallHeightCm, layout.openings);
   const passage = useMemo(() => selectedOpening?.type === 'door'
     ? doorClearance(layout, selectedOpening, wallHeightCm) : null, [layout, selectedOpening, wallHeightCm]);
   const selectedWallLength = selectedWall ? getWallLengthCm(selectedWall) : 0;
@@ -1728,6 +1733,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               </button>
             )}
 
+            {onAccessChange && access.map(review=>(
+              <SlidingAccess key={review.opening.id} review={review} mode="edit" onChange={side=>{
+                setSelectedOpeningId(review.opening.id);
+                if(side) onAccessChange(applyAccess(layout,{[review.opening.id]:side}));
+              }}/>
+            ))}
             {/* Manual mark toggle */}
             <button
               onClick={() => addMode ? (setAddMode(false), setPendingPx(null)) : (setAddMode(true), setAddWallMode(false))}

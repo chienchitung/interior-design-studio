@@ -130,6 +130,10 @@ export interface EmptySpaceOpening {
   hostWallId?: string;
   confidence?: number;
   reviewStatus?: 'pending' | 'confirmed';
+  /** Fraction along a glazed opening where offset sliding panels meet, measured from left/top. */
+  panelSplit?: number;
+  /** A floor-level side pane follows its sliding door height until manually overridden. */
+  fixedPanelFor?: string;
   openingStyle?: 'swing' | 'sliding' | 'open';
   // Hinge at the start/end of the opening's rotation axis. The perpendicular
   // side indicates which room the panel swings into.

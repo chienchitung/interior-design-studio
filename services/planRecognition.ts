@@ -1,3 +1,5 @@
+import { hobCandidates } from './hobSymbols.ts';
+import { accessReviews } from './planAccess.ts';
 import { fitInitialPosition } from './floorPlanModel.ts';
 import { wardrobeCandidates } from './wardrobeSymbols.ts';
 import {toiletCandidates} from './sanitarySymbols.ts';
@@ -21,6 +23,7 @@ export const uses = {
   bath: ['衛浴', 'Bathroom'],
   kitchen: ['廚房', 'Kitchen'],
   office: ['書房', 'Home Office'],
+  balcony: ['陽台', 'unknown'],
   laundry: ['洗衣區', 'laundry'],
   hall: ['走道', 'corridor'],
   storage: ['儲物間', 'storage'],
@@ -289,6 +292,7 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
   const runs = collectRuns(mask, width, height, Math.max(12, Math.round(18 / layout.scale.cmPerPixel)));
   const local = readFurnitureLines(layout, runs);
   const closets = reviewMatches(layout, wardrobeCandidates(layout, mask, runs));
+  const kitchens = reviewMatches(layout, hobCandidates(layout, mask, runs));
   const sanitary = reviewMatches(layout, toiletCandidates(layout, mask, runs));
   // Do not mix sanitaryware into a room with clear living or sleeping symbols.
   const groups = [...local, ...sanitary.filter((g) => !local.some((r) => r.id === g.id))];
@@ -296,6 +300,18 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
     const group = groups.find(g => g.id === closet.id);
     if (!group) groups.push(closet);
     else if (group.use !== 'bath') group.items.push(...closet.items);
+  }
+  for (const kitchen of kitchens) {
+    const group = groups.find(g => g.id === kitchen.id);
+    if (!group) groups.push(kitchen);
+    // Keep an open-plan living/dining area intact even when a hob is present.
+    else if (group.use !== 'bath' && group.use !== 'bedroom') {
+      group.items.push(...kitchen.items);
+      group.use ??= kitchen.use;
+    }
+  }
+  for (const { room, balcony } of accessReviews(layout)) {
+    if (balcony && !groups.some(g => g.id === room.id)) groups.push({id:room.id,use:'balcony',items:[]});
   }
   return groups;
 }

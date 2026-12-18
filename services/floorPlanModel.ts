@@ -27,11 +27,14 @@ function wallPath(wall: EmptySpaceWall) {
   return { wall, segments, length, cuts };
 }
 
-export function openingElevation(opening: EmptySpaceOpening, wallHeight = Infinity) {
+export function openingElevation(opening: EmptySpaceOpening, wallHeight = Infinity, openings: EmptySpaceOpening[] = []) {
   const isWindow = opening.type === 'window';
   const sill = isWindow ? Math.max(0, opening.sillHeightCm ?? 90) : 0;
   const measured = Number.isFinite(opening.heightCm) && opening.heightCm > 0;
-  const height = measured ? opening.heightCm : isWindow ? 120 : 210;
+  const paired = isWindow && opening.fixedPanelFor
+    ? openings.find(o => o.id === opening.fixedPanelFor && o.type === 'door' && o.openingStyle === 'sliding')
+    : undefined;
+  const height = measured ? opening.heightCm : paired ? openingElevation(paired).height : isWindow ? 120 : 210;
   const head = Math.min(wallHeight, sill + height);
   return { sill, height, head, measured, clipped: head < sill + height };
 }
@@ -56,8 +59,11 @@ export function buildFloorPlanModel(layout: Pick<EmptySpaceLayout, 'walls' | 'op
     }
     if (!best) { warnings.add(opening.id); continue; }
     const { path, at } = best;
-    const start = Math.max(0, at - opening.widthCm / 2);
-    const end = Math.min(path.length, at + opening.widthCm / 2);
+    // Adjacent panels can differ by a rounding error after a scale change.
+    const lo = Math.max(0, at - opening.widthCm / 2);
+    const hi = Math.min(path.length, at + opening.widthCm / 2);
+    const start = path.cuts.find(c => Math.abs(c.end - lo) < 1e-6)?.end ?? lo;
+    const end = path.cuts.find(c => Math.abs(c.start - hi) < 1e-6)?.start ?? hi;
     if (end - start < 5 || path.cuts.some(c => start < c.end && end > c.start)) {
       warnings.add(opening.id);
       continue;
@@ -67,13 +73,14 @@ export function buildFloorPlanModel(layout: Pick<EmptySpaceLayout, 'walls' | 'op
   }
 
   const pieces = paths.flatMap(({wall, segments, cuts}) => segments.flatMap(seg => {
-    const edges = [seg.start, ...cuts.flatMap(c => [c.start,c.end])
-      .filter(t => t > seg.start && t < seg.end).sort((a,b) => a-b), seg.end];
+    // A shared jamb is one edge. Duplicate edges create zero-length wall meshes.
+    const inside = cuts.flatMap(c => [c.start, c.end]).filter(t => t > seg.start && t < seg.end);
+    const edges = [seg.start, ...new Set(inside.sort((a,b) => a-b)), seg.end];
     return edges.slice(1).map((end, i) => {
       const start = edges[i], mid = (start + end) / 2;
       const cut = cuts.find(c => c.start <= mid && mid < c.end);
       const op = cut?.opening;
-      const { sill, head } = op ? openingElevation(op, height) : { sill: 0, head: height };
+      const { sill, head } = op ? openingElevation(op, height, layout.openings) : { sill: 0, head: height };
       if (op && head - sill < 10) warnings.add(op.id);
       return {
         id: wall.id, thickness: wall.thicknessCm, length: end - start,
@@ -169,7 +176,7 @@ export function checkPlacements(layout: EmptySpaceLayout, roomId: string | null,
       clearance.push(label + '距牆可能不足 60 cm，請確認走道位置');
     }
     if (layout.openings.some(o => {
-      const { sill, head } = openingElevation(o);
+      const { sill, head } = openingElevation(o, Infinity, layout.openings);
       if (maxH <= sill || minH >= head) return false;
       if (fitted) {
         const x=Math.cos(o.rotation)*o.widthCm/2, y=Math.sin(o.rotation)*o.widthCm/2;

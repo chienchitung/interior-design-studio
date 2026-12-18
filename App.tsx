@@ -1288,6 +1288,7 @@ const App: React.FC = () => {
           return {
             ...op,
             ...updates,
+            panelSplit: undefined,
             pixel: {
               centerX,
               centerY,
@@ -2587,6 +2588,7 @@ const App: React.FC = () => {
                               defaultRoomType={config.roomType}
                               onAIDetectOpenings={handleAIDetectFloorPlanOpenings}
                               onUpdateWall={handleUpdateFloorPlanWall}
+                              onAccessChange={setFloorPlanLayout}
                               onUpdateOpening={handleUpdateFloorPlanOpening}
                               onReanalyze={() => {
                                 if (window.confirm('重新解析成功後會取代目前格局與家具。若本機解析失敗，將傳送圖片給 AI 解析。繼續嗎？')) {

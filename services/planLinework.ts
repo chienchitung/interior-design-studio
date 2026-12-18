@@ -147,6 +147,69 @@ export function jambSpan(mask: Uint8Array, width: number, track: Run, frame: Run
   return { start, end };
 }
 
+// On a two-track glazed unit the inner rails stop at the meeting stile and
+// alternate sides. A plain centre mullion or a solid hatch is insufficient.
+export function panelSplit(mask: Uint8Array, width: number, frame: Run) {
+  const { vertical, at, start, thickness } = frame;
+  const length = span(frame);
+  if (thickness < 12 || length < 3.4 * thickness) return;
+  const ink = (along: number, across: number) => {
+    const x = Math.round(vertical ? across : along);
+    const y = Math.round(vertical ? along : across);
+    return x >= 0 && x < width && y >= 0 && !!mask[y * width + x];
+  };
+  const hits = (offset: number, half: number) => {
+    let count = 0;
+    for (let i = 0; i < 16; i++) {
+      if (ink(start + length * (half + 0.1 + i * 0.019), at + offset)) count++;
+    }
+    return count;
+  };
+  const staggered = (side: number) => {
+    for (let d = Math.ceil(thickness * 0.13); d <= thickness * 0.33; d++) {
+      const first = hits(d * side, 0);
+      const last = hits(d * side, 0.5);
+      if (first >= 13 && last <= 3) return 1;
+      if (last >= 13 && first <= 3) return -1;
+    }
+    return 0;
+  };
+  if (staggered(-1) * staggered(1) !== -1) return;
+  let best = 0,
+    split = 0;
+  for (let i = Math.ceil(length * 0.42); i <= length * 0.58; i++) {
+    let count = 0;
+    for (let j = -6; j <= 6; j++) if (ink(start + i, at + (j * thickness) / 16)) count++;
+    if (count > best || (count === best && Math.abs(i / length - 0.5) < Math.abs(split - 0.5))) {
+      best = count;
+      split = i / length;
+    }
+  }
+  return best >= 10 ? split : undefined;
+}
+
+// Two edges of a retracted leaf run inside the wall tracks and reach the
+// jamb. A break between wall ends alone may simply be an open-plan space.
+export function hasSlidingLeaf(left: Run, right: Run, lines: Run[]) {
+  const gap = right.start - left.end;
+  return [left, right].some((track) => {
+    const edge = track === left ? track.end : track.start;
+    const rails = lines.filter(
+      (l) =>
+        l.vertical === track.vertical &&
+        Math.abs(l.at - track.at) <= track.thickness * 0.35 &&
+        l.thickness <= track.thickness * 0.26 &&
+        span(l) >= gap * 0.65 &&
+        span(l) <= gap * 1.45 &&
+        overlap(l, track) >= gap * 0.55 &&
+        Math.abs((track === left ? l.end : l.start) - edge) <= gap * 0.32,
+    );
+    return rails.some((a) =>
+      rails.some((b) => b.at - a.at >= track.thickness * 0.16 && overlap(a, b) >= gap * 0.6),
+    );
+  });
+}
+
 export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box: Box, cpp: number) {
   const unit = Math.max(box.maxX - box.minX, box.maxY - box.minY) / 1100;
   const thin = runs.filter((l) => l.thickness <= 4 * unit);
@@ -200,7 +263,7 @@ export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box
   // pipeline for sketches, photographs and drawings without parallel rails.
   if (frames.length < 2) return;
   const doors = swingFrames(thin, mask, width, unit);
-  if (!doors.length) return;
+
   frames.push(...doors);
   for (const door of doors) {
     const rail = pairs
@@ -257,6 +320,12 @@ export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box
         )
       )
         continue;
+      if (!hasSlidingLeaf(left, right, thin)) {
+        // Keep the two supported wall stubs, but leave the intervening
+        // passage open both for walking and for the room flood fill.
+        solids.push(left, right);
+        continue;
+      }
       solids.push({ ...left, end: right.end });
       frames.push({ ...left, start: left.end, end: right.start, kind: 'door', sliding: true });
     }
@@ -349,7 +418,9 @@ export function readFramedPlan(runs: Run[], mask: Uint8Array, width: number, box
       )
     )
       continue;
+    const split = frame.kind === 'window' ? panelSplit(mask, width, { ...frame, start, end }) : undefined;
     openings.push({
+      ...(split ? { panelSplit: split } : {}),
       id: 'frame-' + openings.length,
       type: frame.kind,
       hostWallId: wall.id,

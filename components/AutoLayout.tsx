@@ -1,3 +1,4 @@
+import { SlidingAccess, useSlidingAccess } from './SlidingAccess';
 import { clearDoorWidth } from '../services/floorPlanModel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Sparkles, X } from 'lucide-react';
@@ -31,7 +32,8 @@ type Props = {
 };
 const money = (n: number) => 'NT$ ' + n.toLocaleString('zh-TW');
 const field = 'block w-full rounded-lg border border-white/20 bg-neutral-900 px-2 py-2 text-sm text-white';
-export function AutoLayout({ layout, file, furniture, height, style, custom, apply, close, back }: Props) {
+export function AutoLayout({ layout: original, file, furniture, height, style, custom, apply, close, back }: Props) {
+  const { reviews, reviewed: layout, panels, choose } = useSlidingAccess(original);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
@@ -48,7 +50,7 @@ export function AutoLayout({ layout, file, furniture, height, style, custom, app
   useEffect(() => {
     if (!file) return;
     let alive = true;
-    symbolRoles(layout, file)
+    symbolRoles(original, file)
       .then((roles) => {
         if (alive) setUses((current) => ({ ...current, ...roles }));
       })
@@ -61,7 +63,7 @@ export function AutoLayout({ layout, file, furniture, height, style, custom, app
     return () => {
       alive = false;
     };
-  }, [file, layout]);
+  }, [file, original]);
   const multipleKitchens = Object.values(uses).filter((role) => role === 'kitchen').length > 1;
   const occupied = layout.rooms.filter((r) => furniture[r.id]?.items.length);
   const [replace, setReplace] = useState(false);
@@ -178,6 +180,10 @@ export function AutoLayout({ layout, file, furniture, height, style, custom, app
             </label>
           ))}
         </details>
+        {reviews.map(review=>(
+          <SlidingAccess key={review.opening.id} mode="design" review={review} side={panels[review.opening.id]}
+            onChange={side=>{choose(review,side);reset();}}/>
+        ))}
       </fieldset>
       {layout.issues.some((i) => i.id === 'projected-rooms') && (
         <p className="text-amber-200">部分房間跨越短缺口推估，請先核對邊界和通道。</p>
@@ -288,7 +294,7 @@ export function AutoLayout({ layout, file, furniture, height, style, custom, app
                 <line
                   x1={-o.widthCm / 2}
                   x2={o.widthCm / 2}
-                  stroke={o.type === 'door' ? '#df9d4c' : '#71a4b3'}
+                  stroke={o.type === 'door' ? '#df9d4c' : reviews.some(r=>r.opening===o) ? '#b45309' : '#71a4b3'}
                   strokeWidth={layout.walls.find((w) => w.id === o.hostWallId)?.thicknessCm ?? 16}
                 />
               </g>

@@ -53,6 +53,8 @@ export async function symbolRoles(layout: EmptySpaceLayout, file: File) {
     for (const group of readLocalSymbols(layout, canvas)) {
       const room = layout.rooms.find((r) => r.id === group.id);
       if (!room || (room.type && room.type !== 'unknown')) continue;
+      if (group.use === 'balcony') evidence[group.id] = 'skip';
+      if (group.use === 'kitchen') evidence[group.id] = 'kitchen';
       if (group.use === 'bath') evidence[group.id] = 'bathroom';
       if (group.use === 'combined' || group.use === 'living') evidence[group.id] = 'living';
       if (group.use === 'bedroom' || group.use === 'dining') evidence[group.id] = group.use;
