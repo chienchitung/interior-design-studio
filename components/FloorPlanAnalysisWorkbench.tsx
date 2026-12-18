@@ -180,7 +180,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const [focusRoom,setFocusRoom] = useState('');
   const pendingRooms = layout.rooms.filter(room=>room.reviewStatus==='pending').length;
   const [guideStep, setGuideStep] = useState<GuideStep>(() =>
-    layout.scale.confidence !== 'calibrated' ? 'scale' : !layout.rooms.length || pendingRooms ? 'room' : 'walls'
+    layout.issues.some(i=>i.referencePx) ? 'walls' : layout.scale.confidence !== 'calibrated' ? 'scale' : !layout.rooms.length || pendingRooms ? 'room' : 'walls'
   );
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const [showPendingOnly, setShowPendingOnly] = useState(false);
@@ -335,9 +335,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   };
 
   const handleIssueSelection = (issue: EmptySpaceLayout['issues'][number]) => {
-    if (issue.targetType === 'wall' && issue.targetId) {
+    if (issue.targetType === 'wall') {
       setGuideStep('walls');
-      setSelectedWallId(issue.targetId);
+      if (issue.referencePx) {
+        setAutoFocusSelection(false);
+        setShowAdvancedTools(true);
+        setFilterMode(null);
+      }
+      setSelectedWallId(issue.targetId ?? '');
       setSelectedOpeningId('');
       return;
     }
@@ -1256,6 +1261,11 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   ))}
                 </g>
               )}
+              {guideStep === 'walls' && layout.issues.map(issue => issue.referencePx?.length === 2 && (
+                <polyline key={issue.id} points={issue.referencePx.map(p=>p.x+','+p.y).join(' ')}
+                  pointerEvents="none" stroke="#7c3aed" strokeWidth={Math.max(3, 4 / svgScale)}
+                  strokeDasharray={8 / svgScale} fill="none" />
+              ))}
             </svg>
 
             {/* Legend */}
@@ -1396,7 +1406,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 p-3">
               <p className="mb-2 text-xs font-bold text-amber-200">這個步驟需要注意</p>
               <div className="space-y-2">
-                {visibleIssues.slice(0, 5).map(issue => (
+                {visibleIssues.slice(0, Math.max(5, visibleIssues.filter(i=>i.referencePx).length)).map(issue => (
                   <button
                     key={issue.id}
                     type="button"
@@ -1404,7 +1414,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     className="block w-full rounded-md border border-neutral-800/80 bg-neutral-950/65 px-2.5 py-2 text-left"
                   >
                     <span className="block text-xs font-bold text-neutral-200">{issue.title}</span>
-                    <span className="mt-0.5 block text-xs leading-relaxed text-neutral-500">{issue.detail}</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-neutral-300">{issue.detail}</span>
                   </button>
                 ))}
               </div>

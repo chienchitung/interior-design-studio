@@ -1,3 +1,5 @@
+import { crossCheckPlan, resolveChecks, type Decisions } from '../services/planCrossCheck';
+import { DifferenceOverlay, PlanDifferences } from './PlanDifferences';
 import { SlidingAccess, useSlidingAccess } from './SlidingAccess';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -15,14 +17,7 @@ import {
   type Suggestion,
   type Use,
 } from '../services/planRecognition';
-import {
-  calibrateReference,
-  combineSuggestions,
-  conflictingReferences,
-  reviewOpenings,
-  scaleReferences,
-  withReviewedOpenings,
-} from '../services/planPrecision';
+import { calibrateReference, conflictingReferences, scaleReferences } from '../services/planPrecision';
 import type { EmptySpaceLayout, RoomFurniture } from '../types';
 
 interface Props {
@@ -45,7 +40,10 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
   const [zoomed, setZoomed] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [accepted, setAccepted] = useState(new Set<string>());
+  const [decisions, setDecisions] = useState<Decisions>({});
+  const [currentId, setCurrentId] = useState('');
+  const [focusScale, setFocusScale] = useState(false);
+  const reviewPanel = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState<'local' | 'ai' | null>('local');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -96,8 +94,6 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
   const preview = (confirmed && calibrated) || layout;
   const { reviews, reviewed, panels, choose, clearPanels } = useSlidingAccess(preview);
   const changedPanels = reviewed.openings.length - preview.openings.length;
-  const openings = useMemo(() => reviewOpenings(reviewed, aiRows), [reviewed, aiRows]);
-  const additions = openings.filter((o) => accepted.has(o.id));
   const local = useMemo(() => {
     if (!ready || !canvas.current) return [];
     try {
@@ -107,46 +103,56 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
     }
   }, [preview, ready]);
   const localIds = new Set(local.flatMap((g) => g.items.map(symbolId)));
-  const matches = useMemo(() => combineSuggestions(preview, local, aiRows), [preview, local, aiRows]);
+  const report = useMemo(
+    () => crossCheckPlan(reviewed, local, aiRows, furniture),
+    [reviewed, local, aiRows, furniture],
+  );
+  const differences = report.differences.filter((d) => d.kind !== 'use' || choices[d.room] === undefined);
+  const wallMarks = differences.filter((d) => d.kind === 'wall' && decisions[d.id] === 'ai').length;
+  const current = differences.find((d) => d.id === currentId) ?? differences[0];
+  const {
+    layout: checked,
+    groups: matches,
+    applied,
+  } = resolveChecks(reviewed, local, differences, decisions);
+  const hasNewEvidence =
+    report.agreed > 0 || report.differences.length > 0 || refs.some((r) => r.source === 'AI');
+  function resetChecks() {
+    setDecisions({});
+    setCurrentId('');
+    clearPanels();
+  }
+  const target = focusScale ? undefined : current?.proposed.length ? current.proposed : current?.original;
 
   // Match object-contain and SVG viewBox when centering on a dimension line.
   React.useLayoutEffect(() => {
     const el = viewport.current;
     if (!el || !zoomed) return;
     const ratio = Math.min(el.scrollWidth / w, el.scrollHeight / h);
-    const x = ref ? (ref.from.x + ref.to.x) / 2 : w / 2;
-    const y = ref ? (ref.from.y + ref.to.y) / 2 : h / 2;
+    const center = (axis: 'x' | 'y') =>
+      target?.length
+        ? target.reduce((s, p) => s + p[axis], 0) / target.length
+        : ref
+          ? (ref.from[axis] + ref.to[axis]) / 2
+          : (axis === 'x' ? w : h) / 2;
+    const x = center('x'),
+      y = center('y');
     el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2 + (x - w / 2) * ratio;
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 2 + (y - h / 2) * ratio;
-  }, [zoomed, ref, w, h]);
-  const hasNewEvidence =
-    openings.length > 0 ||
-    refs.some((r) => r.source === 'AI') ||
-    matches.some(
-      (g) =>
-        g.items.some((item) => !localIds.has(symbolId(item))) ||
-        g.use !== local.find((l) => l.id === g.id)?.use,
-    );
+  }, [zoomed, ref, w, h, target]);
   const requestAI = async () => {
     setRequested(true);
     setBusy('ai');
     setError('');
     try {
       setAiRows(await recognizePlanSymbols(canvas.current!, layout));
+      setFocusScale(false);
     } catch {
       setError('AI 沒有回傳可用的建議。已保留本機結果，請檢查模型與金鑰設定。');
     } finally {
       setBusy(null);
     }
   };
-  function toggleOpening(id: string) {
-    setAccepted((old) => {
-      const next = new Set(old);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
   const toggle = (k: string) =>
     setExcluded((old) => {
       const next = new Set(old);
@@ -172,7 +178,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
   }));
   const labels = selected.filter((row) => row.use).length;
   const count = selected.reduce((sum, row) => sum + row.items.length, 0);
-  const hasChanges = !!(labels || count || additions.length || changedPanels || confirmed);
+  const hasChanges = !!(labels || count || applied || changedPanels || confirmed);
   const size = Math.max(w, h) * 0.018;
   return (
     <dialog
@@ -278,41 +284,36 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     </g>
                   );
                 })}
-                {reviews.map(({opening:o, vertical}) => {
-                  const p = imagePoint(preview,o);
-                  const half = o.widthCm/preview.scale.cmPerPixel/2;
-                  const door = reviewed.openings.find(a=>a.id===o.id && a.type==='door');
-                  const sign = panels[o.id]==='start' ? -1 : 1;
-                  return <g key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${vertical?90:0})`} className="cursor-pointer"
-                    onClick={()=>document.getElementById('review-'+o.id)?.scrollIntoView({block:'nearest'})}>
-                    <line x1={-half} x2={half} stroke="white" strokeWidth={size*0.85}/>
-                    <line x1={-half} x2={half} stroke={door?'#0369a1':'#b45309'} strokeWidth={size*0.57} strokeDasharray={door?undefined:size*0.38}/>
-                    {door && <line x1={sign*half} x2={sign*(half-door.widthCm/preview.scale.cmPerPixel)} stroke="#047857" strokeWidth={size*0.9}/>}
-                  </g>;
-                })}
-                {openings.map((o, i) => {
+                {reviews.map(({ opening: o, vertical }) => {
                   const p = imagePoint(preview, o);
                   const half = o.widthCm / preview.scale.cmPerPixel / 2;
-                  const on = accepted.has(o.id);
+                  const door = reviewed.openings.find((a) => a.id === o.id && a.type === 'door');
+                  const sign = panels[o.id] === 'start' ? -1 : 1;
                   return (
                     <g
                       key={o.id}
-                      transform={`translate(${p.x} ${p.y})`}
+                      transform={`translate(${p.x} ${p.y}) rotate(${vertical ? 90 : 0})`}
                       className="cursor-pointer"
-                      onClick={() => toggleOpening(o.id)}
+                      onClick={() =>
+                        document.getElementById('review-' + o.id)?.scrollIntoView({ block: 'nearest' })
+                      }
                     >
+                      <line x1={-half} x2={half} stroke="white" strokeWidth={size * 0.85} />
                       <line
-                        transform={`rotate(${(o.rotation * 180) / Math.PI})`}
                         x1={-half}
                         x2={half}
-                        stroke={on ? '#0369a1' : '#b45309'}
-                        strokeDasharray={on ? undefined : size * 0.35}
-                        strokeWidth={size * 0.55}
+                        stroke={door ? '#0369a1' : '#b45309'}
+                        strokeWidth={size * 0.57}
+                        strokeDasharray={door ? undefined : size * 0.38}
                       />
-                      <circle r={size * 0.9} fill={on ? '#0369a1' : '#b45309'} />
-                      <text textAnchor="middle" y={size * 0.34} fontSize={size} fill="white">
-                        {String.fromCharCode(65 + i)}
-                      </text>
+                      {door && (
+                        <line
+                          x1={sign * half}
+                          x2={sign * (half - door.widthCm / preview.scale.cmPerPixel)}
+                          stroke="#047857"
+                          strokeWidth={size * 0.9}
+                        />
+                      )}
                     </g>
                   );
                 })}
@@ -324,6 +325,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     ))}
                   </g>
                 )}
+                {current && !focusScale && <DifferenceOverlay difference={current} size={size} />}
               </svg>
             </div>
           </div>
@@ -344,16 +346,34 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                   ? 'Gemini 正在核對圖面…'
                   : aiDone
                     ? hasNewEvidence
-                      ? 'AI 分析完成，請對照原圖'
-                      : 'AI 沒有新增可用建議，已保留本機結果'
+                      ? `交叉辨識完成 · ${report.agreed} 項相符 · ${differences.length} 處差異`
+                      : 'AI 未提供可比對的資料，已保留本機結果'
                     : requested
                       ? 'AI 分析未完成 · 可套用本機結果'
                       : '本機辨識完成 · 未使用 AI 額度'}
             </p>
+            {aiDone && hasNewEvidence && (
+              <p className="mt-1 leading-relaxed text-neutral-300">
+                只列出可比對的差異與新增建議。AI 未提到的項目會保留。
+                {current && (
+                  <button
+                    type="button"
+                    className="mt-2 block w-full rounded-lg bg-teal-100 p-2.5 font-semibold text-teal-950"
+                    onClick={() => {
+                      setFocusScale(false);
+                      reviewPanel.current?.scrollIntoView({ block: 'nearest' });
+                    }}
+                  >
+                    查看差異
+                  </button>
+                )}
+              </p>
+            )}
             {!aiDone && (
               <>
                 <p className="mt-1 leading-relaxed text-neutral-300">
-                  選用 AI 會將整張圖面、牆線與區域輪廓傳給 Google，可能產生費用。模型為 {selectedModel()}。
+                  與本機結果比對牆線、門窗、用途及家具。會將整張圖面、牆線與區域輪廓傳給
+                  Google，可能產生費用。模型為 {selectedModel()}。
                 </p>
                 {hasAI() ? (
                   <button
@@ -361,7 +381,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     onClick={requestAI}
                     className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-teal-100 px-3 py-2.5 font-semibold text-teal-950 hover:bg-white disabled:opacity-50"
                   >
-                    <Sparkles size={15} /> 傳送圖面給 AI 分析
+                    <Sparkles size={15} /> 傳送圖面給 AI 交叉辨識
                   </button>
                 ) : (
                   <button
@@ -382,8 +402,15 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
               </p>
             )}
           </div>
-          <section className="mb-4 space-y-2">
+          <section
+            className="mb-4 space-y-2"
+            onFocus={() => setFocusScale(true)}
+            onBlur={() => setFocusScale(false)}
+          >
             <h3 className="text-sm font-semibold">圖面比例</h3>
+            {aiDone && ref && (
+              <p className="text-neutral-300">變更比例會重新比對並清除差異選擇，不會再次傳送圖面。</p>
+            )}
             {ref ? (
               <>
                 <p className="text-neutral-300">請核對原圖上紅線兩端的距離，單位為公分。</p>
@@ -396,8 +423,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                       setRefIndex(Number(e.target.value));
                       setLength(undefined);
                       setConfirmed(false);
-                      setAccepted(new Set());
-                      clearPanels();
+                      resetChecks();
                     }}
                   >
                     {refs.map((r, i) => (
@@ -423,8 +449,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     onChange={(e) => {
                       setLength(e.target.value);
                       setConfirmed(false);
-                      setAccepted(new Set());
-                      clearPanels();
+                      resetChecks();
                     }}
                   />{' '}
                   cm
@@ -437,8 +462,7 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     checked={confirmed}
                     onChange={(e) => {
                       setConfirmed(e.target.checked);
-                      setAccepted(new Set());
-                      clearPanels();
+                      resetChecks();
                     }}
                   />
                   確認紅線長度並校正全圖
@@ -457,24 +481,26 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
               <p className="text-amber-200">比例尚未確認，家具先用模型預設尺寸。</p>
             )}
           </section>
-          {reviews.map(review=>(
-            <div key={review.opening.id} id={'review-'+review.opening.id}>
-              <SlidingAccess review={review} side={panels[review.opening.id]} onChange={side=>choose(review,side)}/>
+          {current && (
+            <div ref={reviewPanel}>
+              <PlanDifferences
+                differences={differences}
+                current={current}
+                decisions={decisions}
+                select={setCurrentId}
+                decide={(value) => setDecisions((old) => ({ ...old, [current.id]: value }))}
+              />
+            </div>
+          )}
+          {reviews.map((review) => (
+            <div key={review.opening.id} id={'review-' + review.opening.id}>
+              <SlidingAccess
+                review={review}
+                side={panels[review.opening.id]}
+                onChange={(side) => choose(review, side)}
+              />
             </div>
           ))}
-          {!!openings.length && (
-            <section className="mb-4 space-y-2">
-              <h3 className="text-sm font-semibold">AI 建議新增的門窗</h3>
-              <p className="text-neutral-300">對照圖中字母，勾選後才會開孔。</p>
-              {openings.map((o, i) => (
-                <label key={o.id} className="flex items-center gap-2 py-1 text-sky-100">
-                  <input type="checkbox" checked={accepted.has(o.id)} onChange={() => toggleOpening(o.id)} />
-                  {String.fromCharCode(65 + i)} · {o.type === 'door' ? '門' : '窗'} · 約{' '}
-                  {Math.round(o.widthCm)} cm
-                </label>
-              ))}
-            </section>
-          )}
           <h3 className="mb-2 text-sm font-semibold">房間與家具</h3>
           <div className="space-y-2">
             {rows.map(({ id, use, items }, i) => (
@@ -519,11 +545,13 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                     />
                     <span>
                       {itemLabel(id, item)}
-                      {aiDone && !localIds.has(symbolId(item)) && (
-                        <span className="ml-2 rounded bg-indigo-950 px-1.5 py-0.5 text-[11px] text-indigo-100">
-                          AI
-                        </span>
-                      )}
+                      {aiDone &&
+                        (!localIds.has(symbolId(item)) ||
+                          differences.some((d) => d.kind === 'item' && d.after === item)) && (
+                          <span className="ml-2 rounded bg-indigo-950 px-1.5 py-0.5 text-[11px] text-indigo-100">
+                            AI
+                          </span>
+                        )}
                       {item.key === 'dining_set' && (
                         <span className="block text-neutral-300">含椅子，採用整組預設尺寸</span>
                       )}
@@ -545,15 +573,23 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
       </div>
       <footer className="flex items-center justify-between gap-2 border-t border-neutral-800 p-4 text-xs">
         <span className="text-neutral-300">
-          {!busy && !hasChanges ? '尚未選取項目，可先查看格局。' :
-            <>用途 {labels} · 家具 {count} · 新增門窗 {additions.length + changedPanels}</>}
+          {!busy && !hasChanges ? (
+            '尚未選取項目，可先查看格局。'
+          ) : (
+            <>
+              用途 {labels} · 家具 {count} · 門窗調整{' '}
+              {changedPanels +
+                differences.filter((d) => d.kind === 'opening' && decisions[d.id] === 'ai').length}
+            </>
+          )}
+          {!!wallMarks && <> · 牆線標記 {wallMarks}</>}
           {confirmed ? ' · 已校正' : ''}
         </span>
         <button
           disabled={!!busy}
           className="shrink-0 rounded-full bg-[#f4f1ea] px-4 py-2 font-semibold text-[#141413] hover:bg-white disabled:opacity-40 transition-colors"
           onClick={() => {
-            if (hasChanges) onApply(applySuggestions(withReviewedOpenings(reviewed, additions), furniture, selected));
+            if (hasChanges) onApply(applySuggestions(checked, furniture, selected));
             close();
           }}
         >

@@ -11,7 +11,7 @@ export interface Reference {
   label: string;
 }
 
-function imageCoordinate(layout: EmptySpaceLayout, raw: unknown): Point2D | undefined {
+export function imageCoordinate(layout: EmptySpaceLayout, raw: unknown): Point2D | undefined {
   if (
     !Array.isArray(raw) ||
     raw.length !== 2 ||

@@ -159,6 +159,8 @@ export interface EmptySpaceRoom {
 }
 
 export interface EmptySpaceIssue {
+  /** A reference line on the uploaded image, never part of wall geometry. */
+  referencePx?: Point2D[];
   id: string;
   severity: 'info' | 'warning' | 'error';
   targetType: 'scale' | 'wall' | 'opening' | 'room' | 'model';
