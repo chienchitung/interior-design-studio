@@ -1,4 +1,4 @@
-import { clearDoorWidth } from '../services/floorPlanModel';
+import { doorClearance, openingElevation } from '../services/floorPlanModel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Ruler, Trash2, ArrowRight, DoorOpen, MousePointer2, X, Plus, GitBranch, ScanLine, CheckCircle2, SlidersHorizontal, LockKeyhole, UnlockKeyhole, ListFilter, BadgeCheck, Undo2, Redo2, Maximize2 } from 'lucide-react';
 import { EmptySpaceLayout, EmptySpaceOpening, EmptySpaceRoom, EmptySpaceWall, RoomType, ROOM_TYPE_LABELS } from '../types';
@@ -32,6 +32,7 @@ type PendingReviewItem = { type: 'wall' | 'opening'; id: string; label: string }
 
 interface FloorPlanAnalysisWorkbenchProps {
   floorPlan: File;
+  wallHeightCm: number;
   layout: EmptySpaceLayout;
   isAnalyzing: boolean;
   isAIDetectingDoors?: boolean;
@@ -48,7 +49,7 @@ interface FloorPlanAnalysisWorkbenchProps {
   defaultRoomType?: RoomType;
   onAIDetectOpenings?: () => Promise<void>;
   onUpdateWall?: (wallId: string, pixel: PixelState) => void;
-  onUpdateOpening?: (openingId: string, updates: Partial<Pick<EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'sillHeightCm'>>) => void;
+  onUpdateOpening?: (openingId: string, updates: Partial<Pick<EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'heightCm' | 'sillHeightCm'>>) => void;
   onReanalyze: () => void;
   onConfirmLayout?: () => void;
   onSetLocked?: (locked: boolean) => void;
@@ -100,6 +101,7 @@ const getBoundaryCoverage = (walls: EmptySpaceWall[], orientation: 'horizontal' 
 
 export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProps> = ({
   floorPlan,
+  wallHeightCm,
   layout,
   isAnalyzing,
   isAIDetectingDoors,
@@ -217,8 +219,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
   const selectedWall = useMemo(() => layout.walls.find(w => w.id === selectedWallId) ?? null, [layout.walls, selectedWallId]);
   const selectedOpening = useMemo(() => layout.openings.find(op => op.id === selectedOpeningId) ?? null, [layout.openings, selectedOpeningId]);
+  const elevation = selectedOpening && openingElevation(selectedOpening, wallHeightCm);
   const passage = useMemo(() => selectedOpening?.type === 'door'
-    ? clearDoorWidth(layout,selectedOpening) : null, [layout,selectedOpening]);
+    ? doorClearance(layout, selectedOpening, wallHeightCm) : null, [layout, selectedOpening, wallHeightCm]);
   const selectedWallLength = selectedWall ? getWallLengthCm(selectedWall) : 0;
   const actualLength = Number(knownLengthCm);
   const canCalibrate = Boolean(selectedWall && Number.isFinite(actualLength) && actualLength > 0);
@@ -1800,9 +1803,23 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     {onUpdateOpening && (
                       <div className="grid grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2">
                         <label className="text-xs text-neutral-500">類型
-                          <select value={selectedOpening.type} onChange={event => onUpdateOpening(selectedOpening.id, { type: event.target.value as 'door' | 'window', sillHeightCm: event.target.value === 'window' ? (selectedOpening.sillHeightCm ?? 90) : undefined })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white">
+                          <select value={selectedOpening.type} onChange={event => onUpdateOpening(selectedOpening.id, { type: event.target.value as 'door' | 'window', heightCm: undefined, sillHeightCm: event.target.value === 'window' ? (selectedOpening.sillHeightCm ?? 90) : undefined })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white">
                             <option value="door">門口</option><option value="window">窗戶</option>
                           </select>
+                        </label>
+                        <label className="text-xs text-neutral-300">{selectedOpening.type === 'door' ? '門洞高度' : '窗洞高度'}（cm）
+                          <input key={selectedOpening.id + '-height-' + selectedOpening.type + selectedOpening.heightCm}
+                            type="number" min="10" max="600" step="0.1" disabled={layout.locked}
+                            placeholder={String(elevation.height)} defaultValue={selectedOpening.heightCm ?? ''}
+                            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                            onBlur={e => {
+                              const n = e.currentTarget.valueAsNumber;
+                              if (!e.currentTarget.value && selectedOpening.heightCm !== undefined) {
+                                onUpdateOpening(selectedOpening.id, { heightCm: undefined });
+                              } else if (n >= 10 && n <= 600 && n !== selectedOpening.heightCm) {
+                                onUpdateOpening(selectedOpening.id, { heightCm: +n.toFixed(1) });
+                              } else e.currentTarget.value = String(selectedOpening.heightCm ?? '');
+                            }} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white placeholder:text-neutral-400" />
                         </label>
                         <label className="text-xs text-neutral-300">開口寬度（cm）
                           <input key={selectedOpening.id + '-' + selectedOpening.widthCm} type="number" min="20" max="500" step="0.1" defaultValue={+selectedOpening.widthCm.toFixed(1)}
@@ -1813,10 +1830,16 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                               else e.currentTarget.value = String(+selectedOpening.widthCm.toFixed(1));
                             }} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
                         </label>
+                        <p className="col-span-2 text-xs leading-5 text-neutral-300">
+                          {elevation.measured ? '已指定高度，清空可恢復預設。' : '高度採用預設值，可填入實測值。'}
+                          {elevation.clipped && <span role="alert" className="block text-amber-200">
+                            開口頂端超過牆高 {wallHeightCm} cm，{elevation.head - elevation.sill < 10 ? '無法建立開口。' : '模型僅顯示至牆頂。'}
+                          </span>}
+                        </p>
                         {selectedOpening.type === 'door' && (
                           <div className="col-span-2 rounded-lg bg-teal-950/60 p-2 text-xs text-teal-100">
                             {passage === null ? '開口重疊或超過牆端，請核對位置。' :
-                              <>模型淨寬約 {+passage.toFixed(1)} cm{passage < 75 && ' · 偏窄，請核對比例與現場尺寸'}</>}
+                              <>模型淨寬約 {+passage.width.toFixed(1)} cm · 淨高約 {+passage.height.toFixed(1)} cm{passage.height < 180 ? ' · 淨高不足 180 cm，漫遊無法通過' : passage.width < 75 && ' · 偏窄，請核對比例與現場尺寸'}</>}
                             <div className="mt-2 flex items-center gap-1">
                               <span>試調門洞</span>
                               {[85,90,100].map(n => <button key={n} disabled={layout.locked}
@@ -1859,8 +1882,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                             )}
                           </>
                         ) : (
-                          <label className="col-span-2 text-xs text-neutral-500">窗台高度（cm）
-                            <input type="number" min="0" max="250" value={selectedOpening.sillHeightCm ?? 90} onChange={event => onUpdateOpening(selectedOpening.id, { sillHeightCm: Math.max(0, Number(event.target.value) || 0) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
+                          <label className="text-xs text-neutral-300">窗台高度（cm）
+                            <input type="number" min="0" max="600" disabled={layout.locked} value={selectedOpening.sillHeightCm ?? 90} onChange={event => onUpdateOpening(selectedOpening.id, { sillHeightCm: Math.min(600, Math.max(0, Number(event.target.value) || 0)) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
                           </label>
                         )}
                       </div>

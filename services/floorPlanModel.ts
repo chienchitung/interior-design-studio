@@ -27,6 +27,15 @@ function wallPath(wall: EmptySpaceWall) {
   return { wall, segments, length, cuts };
 }
 
+export function openingElevation(opening: EmptySpaceOpening, wallHeight = Infinity) {
+  const isWindow = opening.type === 'window';
+  const sill = isWindow ? Math.max(0, opening.sillHeightCm ?? 90) : 0;
+  const measured = Number.isFinite(opening.heightCm) && opening.heightCm > 0;
+  const height = measured ? opening.heightCm : isWindow ? 120 : 210;
+  const head = Math.min(wallHeight, sill + height);
+  return { sill, height, head, measured, clipped: head < sill + height };
+}
+
 export function buildFloorPlanModel(layout: Pick<EmptySpaceLayout, 'walls' | 'openings'>, height: number) {
   const paths = layout.walls.map(wallPath);
   const warnings = new Set<string>();
@@ -64,8 +73,7 @@ export function buildFloorPlanModel(layout: Pick<EmptySpaceLayout, 'walls' | 'op
       const start = edges[i], mid = (start + end) / 2;
       const cut = cuts.find(c => c.start <= mid && mid < c.end);
       const op = cut?.opening;
-      const sill = op?.type === 'window' ? Math.max(0, op.sillHeightCm ?? 90) : 0;
-      const head = Math.min(height, op?.type === 'window' ? sill + 120 : 210);
+      const { sill, head } = op ? openingElevation(op, height) : { sill: 0, head: height };
       if (op && head - sill < 10) warnings.add(op.id);
       return {
         id: wall.id, thickness: wall.thicknessCm, length: end - start,
@@ -126,18 +134,22 @@ export function placementGeometry(layout:EmptySpaceLayout,roomId:string|null) {
 
 // Pick the nearest viable starting position once in room-local coordinates.
 // The user’s explicit offsets are added afterwards and are never clamped.
-export function fitInitialPosition(layout:EmptySpaceLayout,roomId:string|null,x:number,y:number,halfX:number,halfY:number,occupied:Footprint[]=[]) {
+export function fitInitialPosition(layout:EmptySpaceLayout,roomId:string|null,x:number,y:number,halfX:number,halfY:number,occupied:Footprint[]=[], fromPlan=false) {
   const {outside,walls}=placementGeometry(layout,roomId);
+  // Closely fitted units in a traced run can share a side. Keep the larger
+  // editing margin and coarse search for a manually inserted duplicate.
+  const gap = fromPlan ? 0.1 : 3;
+  const step = fromPlan ? 0.5 : 5;
   const fits=(cx:number,cy:number)=>{
     const box={minX:cx-halfX,maxX:cx+halfX,minY:cy-halfY,maxY:cy+halfY};
-    return !outside(box) && !occupied.some(b=>box.maxX+3>b.minX && box.minX-3<b.maxX &&
-      box.maxY+3>b.minY && box.minY-3<b.maxY) && !walls.some(w=>crosses(box,w.a,w.b,w.padding+2));
+    return !outside(box) && !occupied.some(b=>box.maxX+gap>b.minX && box.minX-gap<b.maxX &&
+      box.maxY+gap>b.minY && box.minY-gap<b.maxY) && !walls.some(w=>crosses(box,w.a,w.b,w.padding+(fromPlan ? 0.2 : 2)));
   };
   if (fits(x,y)) return {x,y};
-  for(let ring=1;ring<=(roomId && !occupied.length ? 30 : 60);ring++){
+  for(let ring=1;ring<=(fromPlan || roomId && !occupied.length ? 30 : 60);ring++){
     for(let i=0;i<=ring;i++) for(const sign of [-1,1]) for(const other of [-1,1]) {
       for(const [dx,dy] of [[i*sign,ring*other],[ring*other,i*sign]]) {
-        const cx=x+dx*5,cy=y+dy*5;
+        const cx=x+dx*step,cy=y+dy*step;
         if (fits(cx,cy)) return {x:cx,y:cy};
       }
     }
@@ -157,9 +169,9 @@ export function checkPlacements(layout: EmptySpaceLayout, roomId: string | null,
       clearance.push(label + '距牆可能不足 60 cm，請確認走道位置');
     }
     if (layout.openings.some(o => {
+      const { sill, head } = openingElevation(o);
+      if (maxH <= sill || minH >= head) return false;
       if (fitted) {
-        const sill=o.type==='door'?0:o.sillHeightCm??90;
-        if (maxH<=sill || minH>=sill+(o.type==='door'?210:120)) return false;
         const x=Math.cos(o.rotation)*o.widthCm/2, y=Math.sin(o.rotation)*o.widthCm/2;
         const wall=layout.walls.find(w=>w.id===o.hostWallId);
         return parts.some(box=>crosses(box,{x:o.x-x,y:o.y-y},{x:o.x+x,y:o.y+y},
@@ -188,10 +200,17 @@ export function doorProfile(piece: ReturnType<typeof buildFloorPlanModel>['piece
   return { jamb, sides, clearWidth: piece.length - jamb * sides.length, clearHeight: piece.head - jamb };
 }
 
-export function clearDoorWidth(layout: EmptySpaceLayout, opening: EmptySpaceOpening) {
-  const { pieces, warnings } = buildFloorPlanModel(layout, 260);
+export function doorClearance(layout: EmptySpaceLayout, opening: EmptySpaceOpening, wallHeight = 260) {
+  const { pieces, warnings } = buildFloorPlanModel(layout, wallHeight);
   if (warnings.includes(opening.id)) return null;
-  return pieces
-    .filter((p) => p.opening?.id === opening.id)
-    .reduce((width, piece) => width + doorProfile(piece).clearWidth, 0);
+  const profiles = pieces.filter(p => p.opening?.id === opening.id).map(doorProfile);
+  if (!profiles.length) return null;
+  return {
+    width: profiles.reduce((width, p) => width + p.clearWidth, 0),
+    height: Math.min(...profiles.map(p => p.clearHeight)),
+  };
+}
+
+export function clearDoorWidth(layout: EmptySpaceLayout, opening: EmptySpaceOpening) {
+  return doorClearance(layout, opening)?.width ?? null;
 }

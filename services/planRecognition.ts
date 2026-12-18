@@ -1,3 +1,5 @@
+import { fitInitialPosition } from './floorPlanModel.ts';
+import { wardrobeCandidates } from './wardrobeSymbols.ts';
 import {toiletCandidates} from './sanitarySymbols.ts';
 import { kindOf } from './furnitureSize.ts';
 import { modules } from './kitchen.ts';
@@ -286,9 +288,16 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
   for (let i = 0; i < mask.length; i++) mask[i] = Number(pixels[i * 4] < 190 && pixels[i * 4 + 3] > 90);
   const runs = collectRuns(mask, width, height, Math.max(12, Math.round(18 / layout.scale.cmPerPixel)));
   const local = readFurnitureLines(layout, runs);
+  const closets = reviewMatches(layout, wardrobeCandidates(layout, mask, runs));
   const sanitary = reviewMatches(layout, toiletCandidates(layout, mask, runs));
   // Do not mix sanitaryware into a room with clear living or sleeping symbols.
-  return [...local, ...sanitary.filter((g) => !local.some((r) => r.id === g.id))];
+  const groups = [...local, ...sanitary.filter((g) => !local.some((r) => r.id === g.id))];
+  for (const closet of closets) {
+    const group = groups.find(g => g.id === closet.id);
+    if (!group) groups.push(closet);
+    else if (group.use !== 'bath') group.items.push(...closet.items);
+  }
+  return groups;
 }
 
 export function applySuggestions(layout: EmptySpaceLayout, furniture: RoomFurniture, groups: Suggestion[]) {
@@ -300,12 +309,24 @@ export function applySuggestions(layout: EmptySpaceLayout, furniture: RoomFurnit
     const original = furniture[room.id] ?? { items: [], transforms: {} };
     const items = [...original.items],
       transforms = { ...original.transforms };
+    const occupied: EmptySpaceLayout['bounds'][] = [];
     for (const item of group.items) {
       if (alreadyPlaced(layout, { items, transforms }, item)) continue;
       let key: EmptyRoomFurnishingKey = item.key;
       for (let i = 2; items.includes(key); i++) key = `${item.key}#${i}`;
       items.push(key);
+      let originCm: Point2D | undefined;
+      if (item.footprint && layout.walls?.length) {
+        const center = modelPoint(layout, item.center);
+        const { width, depth } = item.footprint;
+        const halfX = (item.rotation % 180 ? depth : width) / 2;
+        const halfY = (item.rotation % 180 ? width : depth) / 2;
+        originCm = fitInitialPosition(layout, room.id, center.x, center.y, halfX, halfY, occupied, true);
+        occupied.push({ minX: originCm.x - halfX, maxX: originCm.x + halfX,
+          minY: originCm.y - halfY, maxY: originCm.y + halfY });
+      }
       transforms[key] = {
+        ...(originCm ? { planAnchorPx: imagePoint(layout, originCm) } : {}),
         planCenterPx: item.center,
         rotationDeg: item.rotation,
         scale: item.scale,

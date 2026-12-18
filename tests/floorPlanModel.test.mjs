@@ -1,7 +1,7 @@
 // Run with node --test tests/floorPlanModel.test.mjs (Node 22.18+).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFloorPlanModel, checkPlacements } from '../services/floorPlanModel.ts';
+import { buildFloorPlanModel, checkPlacements, doorClearance, doorProfile, openingElevation, fitInitialPosition } from '../services/floorPlanModel.ts';
 
 const wall = { id: 'main', x1: 0, y1: 0, x2: 600, y2: 0, thicknessCm: 15 };
 const door = { id: 'D', x: 90, y: 0, rotation: 0, widthCm: 90, type: 'door' };
@@ -72,4 +72,42 @@ test('a gap between matching interior runs becomes a reviewable doorway', () => 
 
 test('wide windows survive refinement', () => {
   assert.equal(refineEmptySpaceOpenings({walls:[wall]}, [windowOp])[0].widthCm,235);
+});
+
+test('explicit vertical measurements survive clipping and the door lining is deducted only once',()=>{
+  const openings=[{...door,heightCm:226.5},{...windowOp,heightCm:155}];
+  const model=height=>buildFloorPlanModel({walls:[wall],openings},height).pieces.filter(p=>p.opening);
+  const [entry,window]=model(230);
+  assert.equal(doorProfile(entry).clearHeight,225);
+  assert.equal(window.sill,85);
+  assert.equal(window.head,230);
+  assert.equal(model(260)[1].head,240);
+  assert.equal(openingElevation(openings[1],230).clipped,true);
+  assert.equal(openingElevation({...door,heightCm:NaN}).height,210);
+  assert.equal(openingElevation({...windowOp,heightCm:0}).height,120);
+  assert.equal(model(90).length,1);
+});
+
+test('imported pieces stay near their original positions without overlapping an adjacent cabinet',()=>{
+  const layout={bounds:{minX:0,minY:0,maxX:600,maxY:450},walls:[wall],rooms:[]};
+  const first=fitInitialPosition(layout,null,130,46,30,40,[],true);
+  const next=fitInitialPosition(layout,null,130,127,30,40,[{minX:100,maxX:160,minY:first.y-40,maxY:first.y+40}],true);
+  assert.equal(first.y,48);
+  assert.ok(next.y>first.y+80 && next.y<131);
+  assert.equal(first.x,next.x);
+});
+
+test('clearance shows the same capped height as the 3D model and ignores low objects below windows', () => {
+  const entry = { ...door, heightCm: 240 };
+  const layout = {
+    bounds: { minX: 0, minY: 0, maxX: 600, maxY: 450 },
+    rooms: [],
+    walls: [wall],
+    openings: [entry, windowOp],
+  };
+  assert.deepEqual(doorClearance(layout, entry, 220), { width: 87, height: 218.5 });
+  const parts = [{ minX: 320, minY: 12, maxX: 400, maxY: 82 }];
+  const warnings = maxH => checkPlacements(layout, null, [{ label: 'bench', parts, maxH }]);
+  assert.ok(!warnings(84).some(text => text.includes('門窗')));
+  assert.ok(warnings(100).some(text => text.includes('門窗')));
 });

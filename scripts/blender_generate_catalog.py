@@ -375,20 +375,24 @@ def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
 
     # 2 decorative accent throw pillows + 1 cream linen bolster pillow
     add_plush_cushion(
-        "ThrowPillow_L", (0.39, 0.14, 0.37), (-0.82, -0.09, 0.58),
+        "ThrowPillow_L", (0.39, 0.14, 0.37), (-0.732, -0.052, 0.63),
         mats["accent"], rot=(-0.24, 0.08, 0.32), puff=0.26, wrinkle_amp=0.011, subdiv_cuts=4,
     )
     add_plush_cushion(
-        "ThrowPillow_R", (0.39, 0.14, 0.37), (0.82, -0.09, 0.58),
+        "ThrowPillow_R", (0.39, 0.14, 0.37), (0.705, -0.052, 0.63),
         mats["accent"], rot=(-0.22, -0.08, -0.30), puff=0.26, wrinkle_amp=0.011, subdiv_cuts=4,
     )
     add_plush_cushion(
-        "ThrowPillow_Mid", (0.35, 0.13, 0.33), (-0.54, -0.06, 0.55),
+        "ThrowPillow_Mid", (0.35, 0.13, 0.33), (-0.40, 0.036, 0.615),
         mats["linen_warm"], rot=(-0.26, 0.05, 0.14), puff=0.24, wrinkle_amp=0.009, subdiv_cuts=3,
     )
 
     # Casually draped throw blanket over the right armrest (sculpted cloth sheet)
     bm = bmesh.new()
+    def smooth(t):
+        t = max(0.0, min(1.0, t))
+        return t * t * (3.0 - 2.0 * t)
+
     nx_seg, ny_seg = 16, 22
     verts_grid: List[List[bmesh.types.BMVert]] = []
     for j in range(ny_seg + 1):
@@ -411,6 +415,8 @@ def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
                 x = 1.175 + math.sin(s * math.pi) * 0.014
                 z = 0.63 - s * 0.38
             fold = math.sin(u * math.pi * 5.0 + t * 3.0) * 0.007
+            # Clear the puffed armrest, with the outer hem falling beyond the crown.
+            z += smooth((z - 0.47) / 0.13) * (0.028 + 0.044 * smooth((x - 1.05) / 0.12))
             row.append(bm.verts.new((x + fold * 0.5, y, z + fold)))
         verts_grid.append(row)
     for j in range(ny_seg):

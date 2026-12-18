@@ -787,9 +787,9 @@ export function createPlasterWallMaterial(colorHex = 0xede9e1): THREE.MeshStanda
     for (let i = 0; i < 900; i++) {
       const x = seeded01(i * 5.71) * size;
       const y = seeded01(i * 9.13 + 3) * size;
-      const w = 1 + seeded01(i * 2.3) * 3;
+      const w = 0.5 + seeded01(i * 2.3) * 0.8;
       const h = 1 + seeded01(i * 4.1) * 3;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(30,26,22,0.048)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(30,26,22,0.022)';
       ctx.fillRect(x, y, w, h);
     }
   });

@@ -1,7 +1,7 @@
 import { Route } from 'lucide-react';
 import { CirculationPlanner } from './CirculationPlanner';
-import type { Furnishing } from '../services/circulation';
-import { doorProfile } from '../services/floorPlanModel';
+import { operationChecks, planRoutes, type Furnishing } from '../services/circulation';
+import { doorProfile, openingElevation } from '../services/floorPlanModel';
 import { isKitchen, modules } from '../services/kitchen';
 import { buildKitchenModel } from './KitchenModel';
 import { doorCount, furnitureSize, kindOf, wardrobeBase, type SizePreview } from '../services/furnitureSize';
@@ -611,9 +611,9 @@ const addFurnitureToScene = (
     const size=furnitureSize(base,transform);
     group.userData={base,size,grounded};
     const { halfX, halfZ: halfY } = computeRotatedHalfExtents(size.width, size.depth, transform?.rotationDeg ?? 0);
-    const anchor = transform?.originCm ?? (grounded
-      ? fitInitialPosition(layout,targetRoom?.id??null,at.x,at.y,halfX,halfY)
-      : at);
+    const anchor = transform?.originCm ?? (transform?.planAnchorPx
+      ? modelPoint(layout, transform.planAnchorPx)
+      : grounded ? fitInitialPosition(layout, targetRoom?.id ?? null, at.x, at.y, halfX, halfY) : at);
     group.position.set(
       (anchor.x + (transform?.offsetXcm ?? 0))/100,
       grounded ? lift/100 : center.y,
@@ -778,8 +778,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const [showPlanDetails, setShowPlanDetails] = useState(false);
   const [showSpecModal, setShowSpecModal] = useState(false);
   const [circulation, setCirculation] = useState<Furnishing[] | null>(null);
-  // Snapshot the same transforms as the editor when opening the modal.
-  function openCirculation() {
+  function circulationSnapshot() {
     const items = furnitureGroupsRef.current.flatMap<Furnishing>(group => {
       const { kind, roomId, grounded } = group.userData;
       if (['area_rug', 'curtains', 'table_lamp', 'wall_art', 'mirror', 'vase', 'diffuser'].includes(kind)) return [];
@@ -805,8 +804,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         width: asset.baseWidthCm * asset.scale, depth: asset.baseDepthCm * asset.scale,
         bottom: 0, top: asset.baseHeightCm * asset.scale });
     }
+    return items;
+  }
+  function openCirculation() {
     setOpenMenu(null);
-    setCirculation(items);
+    setCirculation(circulationSnapshot());
   }
   const [openMenu, setOpenMenu] = useState<'tools' | 'scene' | null>(null);
   const [customGlbs, setCustomGlbs] = useState<CustomGlbAsset[]>([]);
@@ -1686,15 +1688,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       section.rotation.y = p.angle;
       structure.add(section);
       const box = (bottom: number, top: number, material: THREE.Material,
-        depth = p.thickness, length = p.length, x = 0) => {
-        if (top <= bottom) return;
+        depth = p.thickness, length = p.length, x = 0, z = 0) => {
+        if (top <= bottom || length <= 0 || depth <= 0) return;
         const mesh = addBox(section, [length/100, (top-bottom)/100, depth/100],
-          [x/100, (bottom+top)/200, 0], material);
+          [x/100, (bottom+top)/200, z/100], material);
         mesh.userData.bottom = bottom;
         mesh.userData.top = top;
         mesh.castShadow = material !== glassMat;
       };
-      if (!p.opening || p.sill >= 9) box(0,8,trimMat,p.thickness+2);
+      if (!p.opening || p.sill >= 9) box(0,Math.min(8,heightCm),trimMat,p.thickness+2);
       if (!p.opening) {
         box(0, heightCm, wallMat);
         continue;
@@ -1704,24 +1706,44 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (p.opening.type === 'door') {
         const { jamb, sides, clearHeight } = doorProfile(p);
         if (!jamb) continue;
-        // Flush floor, light oak lining and no casing on an open passage.
+        // Keep all trim outside the clear opening. Do not add a threshold at floor level.
         box(clearHeight, p.head, doorFrameMat, p.thickness + 0.8);
         for (const side of sides) {
           box(0, clearHeight, doorFrameMat, p.thickness + 0.8, jamb, side * (p.length - jamb) / 2);
         }
+        if (p.left && p.right) {
+          for (const face of [-1, 1]) {
+            const z = face * (p.thickness / 2 + 0.95);
+            if (p.opening.openingStyle === 'sliding') {
+              box(p.head, Math.min(heightCm, p.head + 3), windowFrameMat, 2.4, p.length, 0, z);
+              continue;
+            }
+            const casing = 4.5;
+            for (const side of sides) {
+              box(0, p.head, doorFrameMat, 1.5, casing, side * (p.length + casing) / 2, z);
+            }
+            box(p.head, Math.min(heightCm, p.head + casing), doorFrameMat, 1.5, p.length + casing * 2, 0, z);
+          }
+        }
       } else {
-        // Reflective glass pane + modern slim dark metal sill, header, jambs & center mullion
-        box(p.sill + 3.5, p.head - 3.5, glassMat, 1.2);
-        box(p.sill, p.sill + 4, windowFrameMat, p.thickness + 3);
-        box(p.head - 4, p.head, windowFrameMat, p.thickness + 2.2);
+        // Recess the metal sash into the reveal, with a separate sill and evenly spaced panes.
+        const frameDepth = Math.min(7, p.thickness);
+        box(p.sill + 4, p.head - 4, glassMat, 0.8);
+        box(p.sill, p.sill + 2, trimMat, p.thickness + 3);
+        box(p.sill + 2, p.sill + 4, windowFrameMat, frameDepth);
+        box(p.head - 4, p.head, windowFrameMat, frameDepth);
         const post = Math.min(4, p.length/2);
         for (const side of [-1, 1]) {
           if (side < 0 ? p.left : p.right) {
-            box(p.sill + 4, p.head - 4, windowFrameMat, p.thickness + 2.2, post, side*(p.length-post)/2);
+            box(p.sill + 4, p.head - 4, windowFrameMat, frameDepth, post, side*(p.length-post)/2);
           }
         }
-        if (p.length >= 110) {
-          box(p.sill + 4, p.head - 4, windowFrameMat, 4, 3, 0);
+        if (p.left && p.right && p.length >= 110) {
+          const panes = Math.min(8, Math.ceil(p.length / 105));
+          for (let i = 1; i < panes; i++) {
+            const postX = p.length * (i / panes - 0.5);
+            box(p.sill + 4, p.head - 4, windowFrameMat, frameDepth, 3.2, postX);
+          }
         }
       }
     }
@@ -1918,7 +1940,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         baseSize.depth / 100,
         renderQuality === 'high' ? 0.34 : 0.24,
       );
-      shadow.visible = renderQuality === 'high';
+      shadow.visible = group.userData.grounded && group.position.y < 0.01 && kind !== 'bedroom_stands';
       group.add(shadow);
     }
 
@@ -1995,8 +2017,21 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       return [{ label, parts, minH: box.min.y * 100, maxH: box.max.y * 100, fitted: isKitchen(key) }];
     });
     onMeasurements?.(measured);
-    onPlacementWarnings([...tooTall, ...checkPlacements(layout, targetRoomId, placements)]);
-  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, recoveryNonce, catalogRevision, onMeasurements, onPlacementWarnings]);
+    const warnings = [...tooTall, ...checkPlacements(layout, targetRoomId, placements)];
+    onPlacementWarnings(warnings);
+    if (!selectedFurnishing) return;
+    // Wait for the edit to settle. Avoid solving routes on every pointer move.
+    const timer = window.setTimeout(() => {
+      const items = circulationSnapshot();
+      const active = (item?: Furnishing) => item?.key === selectedFurnishing && item.roomId === targetRoomId;
+      if (!items.some(active)) return;
+      const conflict = operationChecks(layout, items, heightCm, 60).checks.find(c => active(c.item) || active(c.blocker));
+      const pinch = planRoutes(layout, items, heightCm).routes.find(r => r.width < 75 && active(r.near));
+      const detail = conflict?.title ?? (pinch && ('往' + pinch.name + '的通道約 ' + pinch.width + ' cm'));
+      if (detail) onPlacementWarnings([detail + '，可開啟「檢查空間與動線」查看。', ...warnings]);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [roomFurniture, layout, style, targetRoomId, heightCm, cabinetFinish, renderQuality, recoveryNonce, catalogRevision, onMeasurements, onPlacementWarnings, selectedFurnishing, customGlbs]);
 
   // A drag changes only the visible mesh. Release commits one undoable edit.
   React.useLayoutEffect(()=>{
@@ -2202,7 +2237,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const preset = LIGHTING_PRESETS[lightingPreset];
     if (scene && rig) {
       scene.background = new THREE.Color(walking ? preset.backgroundWalk : preset.backgroundOrbit);
-      rig.renderer.toneMappingExposure = preset.exposure;
+      // The environment also illuminates matte surfaces. Reduce it at dusk and
+      // when viewing the open roof, so the key light can still model depth.
+      scene.environmentIntensity = lightingPreset === 'evening' ? 0.16 : walking ? 0.38 : 0.32;
+      rig.renderer.toneMappingExposure = preset.exposure * (walking ? 0.84 : 0.81);
       rig.ambient.color.setHex(preset.ambientColor);
       rig.ambient.intensity = walking ? preset.ambientWalk : preset.ambientOrbit;
       rig.hemi.color.setHex(preset.hemiSky);
@@ -2490,6 +2528,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     if (model.warnings.length > 0) {
       items.push(`${model.warnings.length} 處開口未建完整，請核對位置`);
     }
+    if (layout.openings.some(o => openingElevation(o, heightCm).clipped)) items.push('門窗超過牆高，請核對實際高度');
     if (glbError) items.push(glbError);
     if (exportError) items.push('匯出失敗，請重試');
     return items;
@@ -2657,6 +2696,18 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
       {circulation && <CirculationPlanner layout={layout} height={heightCm} calibrated={spaceReport.calibrated}
         items={circulation} onClose={() => setCirculation(null)}
+        onMove={onFurnitureTransformChange && (({item, dx, dy}) => {
+          if (!item.key) return;
+          const current = roomFurniture[item.roomId ?? 'whole']?.transforms[item.key];
+          onFurnitureTransformChange(item.key, {
+            scale: 1, rotationDeg: 0, ...current,
+            offsetXcm: (current?.offsetXcm ?? 0) + dx,
+            offsetZcm: (current?.offsetZcm ?? 0) + dy,
+          }, item.roomId);
+          setCirculation(null);
+          setSelectedCustomGlbId(null);
+          onSelectFurnishing?.(item.key, item.roomId);
+        })}
         onLocate={item => {
           setCirculation(null);
           setSelectedCustomGlbId(item.custom ?? null);

@@ -1272,7 +1272,7 @@ const App: React.FC = () => {
 
   const handleUpdateFloorPlanOpening = (
     openingId: string,
-    updates: Partial<Pick<import('./types').EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'sillHeightCm'>>,
+    updates: Partial<Pick<import('./types').EmptySpaceOpening, 'type' | 'x' | 'y' | 'hostWallId' | 'rotation' | 'widthCm' | 'openingStyle' | 'swingDirection' | 'swingSide' | 'heightCm' | 'sillHeightCm'>>,
   ) => {
     setFloorPlanLayout(prev => {
       if (!prev) return prev;
@@ -2567,6 +2567,7 @@ const App: React.FC = () => {
                         {workbenchTab === 'analysis' ? (
                           config.floorPlan && (
                             <FloorPlanAnalysisWorkbench
+                              wallHeightCm={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
                               floorPlan={config.floorPlan}
                               layout={floorPlanLayout}
                               isAnalyzing={isAnalyzingFloorPlan}

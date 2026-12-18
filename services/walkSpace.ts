@@ -195,7 +195,7 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     }
     let hasEntry = false;
     for (const p of pieces) {
-      if (p.opening?.type !== 'door' || p.head < 180) continue;
+      if (p.opening?.type !== 'door' || doorProfile(p).clearHeight < 180) continue;
       const nx = Math.sin(p.angle), nz = Math.cos(p.angle);
       const positive = insidePolygon(outline, p.x + nx, p.z + nz);
       if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) continue;
@@ -274,7 +274,7 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
   }
 
   function inwardNormal(p: Piece) {
-    if (p.opening?.type !== 'door' || p.head < 180) return null;
+    if (p.opening?.type !== 'door' || doorProfile(p).clearHeight < 180) return null;
     const nx = Math.sin(p.angle), nz = Math.cos(p.angle);
     const positive = insidePolygon(outline, p.x + nx, p.z + nz);
     if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) return null;

@@ -89,3 +89,17 @@ test('findPath steers around walls through doorways and reaches deep inside ever
   assert.ok(space.findPath(spawn.x, spawn.z, 280, 55), 'expected full path deep into bathroom near tub/toilet');
   assert.ok(space.findPath(spawn.x, spawn.z, 280, -305), 'expected full path to north side of master bed');
 });
+
+test('walkthrough checks the measured clear height after allowing for the frame', () => {
+  function passable(heightCm, openingStyle) {
+    const door = { ...opening, heightCm, openingStyle };
+    const { pieces } = buildFloorPlanModel({ walls: [wall], openings: [door] }, 260);
+    const pose = { x: -60, z: 0, yaw: 0, pitch: 0 };
+    createWalkSpace(bounds, pieces, []).move(pose, 120, 0);
+    return pose.x > 0;
+  }
+  assert.equal(passable(181, 'swing'), false);
+  assert.equal(passable(181.5, 'swing'), true);
+  assert.equal(passable(180, 'open'), true);
+  assert.equal(passable(179.9, 'open'), false);
+});

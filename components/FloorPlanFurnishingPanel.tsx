@@ -520,7 +520,9 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
               >
                 <span className="flex items-center gap-1.5">
                   <AlertTriangle size={13} className="flex-shrink-0 text-[#d9b166]" />
-                  配置位置待確認 · {placementWarnings.length} 項
+                  {showWarnings ? `配置位置待確認 · ${placementWarnings.length} 項` : (
+                    <span>{placementWarnings[0]}{placementWarnings.length > 1 && `（另有 ${placementWarnings.length - 1} 項）`}</span>
+                  )}
                 </span>
                 <ChevronDown size={13} className={`flex-shrink-0 transition-transform ${showWarnings ? 'rotate-180' : ''}`} />
               </button>

@@ -135,6 +135,8 @@ export interface EmptySpaceOpening {
   // side indicates which room the panel swings into.
   swingDirection?: 'left' | 'right' | 'unknown';
   swingSide?: 1 | -1;
+  /** Vertical size of the wall cut. Floor-plan scale never changes a measured elevation. */
+  heightCm?: number;
   sillHeightCm?: number;
   pixel?: {
     centerX: number;
@@ -243,6 +245,8 @@ export interface FloorPlanFurnitureTransform {
   sizeLocked?: boolean;
   elevationCm?: number;
   planCenterPx?: Point2D;
+  /** Fitted position in the same image as the original symbol, for later scale corrections. */
+  planAnchorPx?: Point2D;
   offsetXcm: number;
   offsetZcm: number;
   rotationDeg: number;

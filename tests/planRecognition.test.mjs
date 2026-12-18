@@ -193,3 +193,26 @@ test('bathroom fixtures infer bath use and calibrate vanity and tub footprints',
   assert.deepEqual(furniture['2'].transforms.bath_vanity.dimensions, { width: 120, depth: 54 });
   assert.deepEqual(furniture['2'].transforms.bath_tub.dimensions, { width: 160, depth: 72 });
 });
+
+test('fitted wardrobes keep a separate image anchor that follows scale changes', () => {
+  const plan = {
+    ...layout,
+    walls: [{ id: 'w', x1: 0, x2: 0, y1: -250, y2: 250, thicknessCm: 16 }],
+  };
+  const item = {
+    key: 'wardrobe',
+    center: { x: 530, y: 300 },
+    rotation: 90,
+    footprint: { width: 100, depth: 60 },
+    scale: 1,
+  };
+  const suggestions = [{ id: '2', items: [item] }];
+  const first = applySuggestions(plan, {}, suggestions);
+  const unit = first.furniture['2'].transforms.wardrobe;
+  assert.deepEqual(unit.planCenterPx, item.center);
+  assert.equal(modelPoint(plan, unit.planAnchorPx).x, 38.5);
+  const adjusted = { ...plan, scale: { cmPerPixel: 1.2 } };
+  assert.ok(Math.abs(modelPoint(adjusted, unit.planAnchorPx).x - 46.2) < 1e-6);
+  const again = applySuggestions(adjusted, first.furniture, suggestions);
+  assert.deepEqual(again.furniture['2'].items, ['wardrobe']);
+});

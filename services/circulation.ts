@@ -172,7 +172,7 @@ export function operationChecks(
         blocker: hit.item,
         zone,
         title: `${fronts[kind]} · 前方約 ${Math.round(available)} cm`,
-        detail: `${hit.item?.label ?? '牆面'}擋住操作區，還需預留約 ${Math.ceil(frontCm - available - 0.05)} cm。`,
+        detail: `${hit.item?.label ?? '牆面'}擋住操作區，還需預留約 ${Math.max(1, frontCm - Math.round(available))} cm。`,
       });
   }
   return { checks, swingZones, frontZones, warnings };
@@ -402,4 +402,118 @@ export function planRoutes(layout: EmptySpaceLayout, items: Furnishing[], height
     routes.push({ id: room.id, name: room.name, path: path.reverse(), width: best[goal] || 0, pinch, near });
   }
   return { ...base, step, error: undefined };
+}
+
+// Only suggest translating a single freestanding unit. Moving a plumbed fixture,
+// an imported asset, or a composite group requires an explicit manual edit.
+export function canSuggestMove(item?: Furnishing) {
+  return (
+    !!item?.key &&
+    [
+      'bedroom_bed',
+      'living_sofa',
+      'living_coffee_table',
+      'living_tv_console',
+      'dining_set',
+      'office_desk',
+      'wardrobe',
+      'bookcase',
+      'plant',
+      'floor_lamp',
+    ].includes(item.key.split('#')[0])
+  );
+}
+export type MoveSuggestion = {
+  item: Furnishing;
+  to: Furnishing;
+  dx: number;
+  dy: number;
+  result: string;
+};
+type MoveGoal = { problem: Check } | { roomId: string; target: number };
+
+// Evaluate short moves on request only. Reject any layout that introduces an
+// operational conflict or narrows another route from the selected entrance.
+export function suggestMove(
+  layout: EmptySpaceLayout,
+  items: Furnishing[],
+  height: number,
+  item: Furnishing,
+  goal: MoveGoal,
+  front: number,
+  entryId?: string,
+): MoveSuggestion | undefined {
+  if (!canSuggestMove(item) || !items.includes(item) || items.length > 100) return;
+  const original = planRoutes(layout, items, height, entryId);
+  if (original.error) return;
+  const route = 'roomId' in goal ? original.routes.find((r) => r.id === goal.roomId) : undefined;
+  if ('roomId' in goal && (!route || route.width >= goal.target)) return;
+  const scope = item.roomId
+    ? layout.rooms.find((r) => r.id === item.roomId)?.polygon
+    : traceRooms(layout.walls).outline;
+  if (!scope?.length) return;
+  const fullWalls = buildFloorPlanModel(layout, height).pieces.map((p) =>
+    corners({ x: p.x, y: p.z, width: p.length, depth: p.thickness, angle: -p.angle }),
+  );
+  const others = items.filter((f) => f !== item && f.bottom < item.top && f.top > item.bottom).map(corners);
+  const before = operationChecks(layout, items, height, front).checks;
+  const sameCheck = (a: Check, b: Check) => a.door === b.door && a.item === b.item && a.blocker === b.blocker;
+  const problem = 'problem' in goal ? goal.problem : undefined;
+  if (
+    problem &&
+    (problem.uncertain ||
+      (problem.item !== item && problem.blocker !== item) ||
+      !before.some((c) => sameCheck(c, problem)))
+  )
+    return;
+  const distance = 'target' in goal ? Math.max(5, Math.ceil((goal.target - route.width) / 5) * 5) : 5;
+  const steps = Array.from({ length: 12 }, (_, i) => 5 * (i + 1));
+  if (route) steps.sort((a, b) => Math.abs(a - distance) - Math.abs(b - distance));
+  const axes = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  if (route?.pinch) {
+    const score = ([dx, dy]: number[]) => dx * (item.x - route.pinch.x) + dy * (item.y - route.pinch.y);
+    axes.sort((a, b) => score(b) - score(a));
+  }
+  let best: MoveSuggestion | undefined,
+    gain = 0,
+    attempts = 0;
+  for (const step of steps)
+    for (const [sx, sy] of axes) {
+      const dx = sx * step,
+        dy = sy * step;
+      const to = { ...item, x: item.x + dx, y: item.y + dy };
+      const footprint = corners(to);
+      if (
+        !footprint.every((p) => insidePolygon(scope, p.x, p.y)) ||
+        fullWalls.some((w) => intersects(footprint, w)) ||
+        others.some((o) => intersects(footprint, o))
+      )
+        continue;
+      if (problem?.blocker === item && intersects(footprint, problem.zone)) continue;
+      const trial = items.map((i) => (i === item ? to : i));
+      const after = operationChecks(layout, trial, height, front).checks;
+      if (after.some((c) => c.item === to || c.blocker === to || !before.some((b) => sameCheck(c, b))))
+        continue;
+      if (problem?.item && after.some((c) => c.item === problem.item)) continue;
+      if (++attempts > 8) return best;
+      const updated = planRoutes(layout, trial, height, entryId);
+      if (
+        updated.error ||
+        updated.routes.length !== original.routes.length ||
+        updated.routes.some((r, i) => r.width < original.routes[i].width)
+      )
+        continue;
+      if (problem) return { item, to, dx, dy, result: '可排除這處阻擋' };
+      const next = updated.routes.find((r) => r.id === route.id);
+      if (!next || next.width - route.width <= gain) continue;
+      gain = next.width - route.width;
+      best = { item, to, dx, dy, result: `${route.name} · ${route.width || '未連通'} → 約 ${next.width} cm` };
+      if ('target' in goal && next.width >= goal.target) return best;
+    }
+  return best;
 }

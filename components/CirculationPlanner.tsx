@@ -2,7 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Route, X, Undo2, ArrowUpRight } from 'lucide-react';
 import type { EmptySpaceLayout, Point2D } from '../types';
 import { buildFloorPlanModel } from '../services/floorPlanModel';
-import { corners, operationChecks, planRoutes, type Furnishing } from '../services/circulation';
+import {
+  corners,
+  operationChecks,
+  planRoutes,
+  suggestMove,
+  canSuggestMove,
+  type MoveSuggestion,
+  type Furnishing,
+} from '../services/circulation';
 
 type Props = {
   layout: EmptySpaceLayout;
@@ -11,6 +19,7 @@ type Props = {
   calibrated: boolean;
   onClose: () => void;
   onLocate: (item: Furnishing) => void;
+  onMove?: (move: MoveSuggestion) => void;
 };
 const points = (ps: Point2D[]) => ps.map((p) => p.x + ',' + p.y).join(' ');
 const metric = (w: number) => (w ? (w >= 160 ? '≥ ' : '約 ') + w + ' cm' : '未連通');
@@ -19,7 +28,7 @@ const same = (a: Furnishing, b?: Furnishing) =>
 const active = 'bg-teal-950 ring-1 ring-teal-400 text-teal-100';
 const idle = 'bg-white/[0.055] text-neutral-200 hover:bg-white/10';
 
-export function CirculationPlanner({ layout, height, items, calibrated, onClose, onLocate }: Props) {
+export function CirculationPlanner({ layout, height, items, calibrated, onClose, onLocate, onMove }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current;
@@ -69,11 +78,28 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
       (!o.swingSide || !o.swingDirection || o.swingDirection === 'unknown'),
   ).length;
   const changeTrial = (next?: Furnishing) => {
+    setAdvice(undefined);
     setRemoved(next);
     setPicked(undefined);
     setIssue(0);
     setRoom(route?.id);
   };
+  const [advice, setAdvice] = useState<{ context: string; move?: MoveSuggestion }>();
+  const context = [operations, issue, front, entryId, route?.id, width, items.indexOf(selected)].join('/');
+  const eligible =
+    onMove &&
+    !removed &&
+    !error &&
+    canSuggestMove(selected) &&
+    (operations
+      ? problem && !problem.uncertain && (selected === problem.item || selected === problem.blocker)
+      : route && route.width < width);
+  const preview = eligible && advice?.context === context ? advice : null;
+  const move = preview?.move;
+  function recommend() {
+    const goal = operations ? { problem } : { roomId: route.id, target: width };
+    setAdvice({ context, move: suggestMove(layout, items, height, selected, goal, front, entryId) });
+  }
   const color = route?.width < width ? '#b74319' : '#00796e';
   return (
     <dialog
@@ -169,7 +195,16 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
                 );
               })}
               <g pointerEvents="none">
-                {operations && problem && (
+                {move && (
+                  <polygon
+                    points={points(corners(move.to))}
+                    stroke="#006858"
+                    fill="#6de1c577"
+                    strokeDasharray={5 * unit}
+                    strokeWidth={2.5 * unit}
+                  />
+                )}
+                {!move && operations && problem && (
                   <polygon
                     points={points(problem.zone)}
                     stroke="#c53517"
@@ -225,15 +260,17 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
               </g>
             </svg>
             <div className="pb-2 text-center text-xs font-medium text-neutral-700 md:pb-5">
-              {operations
-                ? problem
-                  ? '虛線為操作區 · 紅色為選取的衝突範圍'
-                  : '虛線為平開門與櫃前操作範圍'
-                : route?.width
-                  ? '數字為入口 · 橘圈為路線最窄處'
-                  : route
-                    ? '淡橘色為未連通的房間'
-                    : '請先確認格局與入口'}
+              {move
+                ? '橘色為原位 · 綠色虛線為建議位置'
+                : operations
+                  ? problem
+                    ? '虛線為操作區 · 紅色為選取的衝突範圍'
+                    : '虛線為平開門與櫃前操作範圍'
+                  : route?.width
+                    ? '數字為入口 · 橘圈為路線最窄處'
+                    : route
+                      ? '淡橘色為未連通的房間'
+                      : '請先確認格局與入口'}
             </div>
           </section>
           <section className="flex min-h-0 flex-col">
@@ -402,9 +439,55 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
               </div>
             </div>
             <footer className="border-t border-white/10 p-3 text-xs">
-              {selected ? (
-                <div className="flex items-center gap-2">
-                  <strong className="min-w-0 flex-1 truncate">{selected.label}</strong>
+              {preview ? (
+                <div className="space-y-2">
+                  <div role="status" className="leading-5">
+                    {move ? (
+                      <>
+                        <strong className="text-teal-200">
+                          {move.item.label} 往
+                          {move.dx ? (move.dx > 0 ? '右' : '左') : move.dy > 0 ? '下' : '上'}移{' '}
+                          {Math.abs(move.dx || move.dy)} cm
+                        </strong>
+                        <div>
+                          {move.result}。{calibrated ? '套用後可復原。' : '比例尚未校正，請先核對尺寸。'}
+                        </div>
+                      </>
+                    ) : (
+                      '附近未找到合適的位置。可手動調整尺寸或試算移開其他家具。'
+                    )}
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      className={'rounded-lg p-2.5 ' + idle}
+                      onClick={() => setAdvice(undefined)}
+                    >
+                      返回檢查
+                    </button>
+                    {move && (
+                      <button
+                        type="button"
+                        className="rounded-lg bg-teal-200 p-2.5 font-semibold text-teal-950"
+                        onClick={() => onMove(move)}
+                      >
+                        套用移動
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : selected ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="min-w-[5em] flex-1 truncate">{selected.label}</strong>
+                  {eligible && (
+                    <button
+                      type="button"
+                      onClick={recommend}
+                      className="shrink-0 rounded-lg border border-teal-500/60 bg-teal-950 p-2 text-teal-100"
+                    >
+                      建議調整
+                    </button>
+                  )}
                   {!same(selected, removed) && (
                     <button
                       type="button"

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planRoutes, operationChecks } from '../services/circulation.ts';
+import { planRoutes, operationChecks, suggestMove } from '../services/circulation.ts';
 import { traceRooms } from '../services/planRooms.ts';
 import { createSampleApartmentData } from '../services/sampleFloorPlan.ts';
 import { designOptions, roomRole } from '../services/autoLayout.ts';
@@ -206,4 +206,44 @@ test('an unsupported slanted outline or an excessive plan does not return mislea
   );
   layout.walls[0].y1 += 30;
   assert.equal(planRoutes(layout, [], 260).routes.length, 0);
+});
+
+test('a low lintel blocks entry consistently with the walkthrough height check', () => {
+  const layout = home();
+  layout.openings[0].heightCm = 181;
+  assert.equal(planRoutes(layout, [], 260).entries.length, 0);
+  layout.openings[0].heightCm = 181.5;
+  assert.equal(planRoutes(layout, [], 260).entries.length, 1);
+});
+test('suggestions preserve the original furniture and only move a blocker when all routes remain usable', () => {
+  const layout = home();
+  const cabinet = { ...chair, key: 'wardrobe#2', x: 435, y: 90, width: 110, depth: 50, top: 210 };
+  const bed = { ...chair, key: 'bedroom_bed', x: 444, y: 215, width: 110, depth: 90 };
+  const items = [cabinet, bed];
+  const original = structuredClone(items);
+  const [problem] = operationChecks(layout, items, 260, 80).checks;
+  assert.equal(problem.blocker, bed);
+  const move = suggestMove(layout, items, 260, bed, { problem }, 80);
+  assert.ok(move);
+  assert.deepEqual(items, original);
+  assert.equal(move.dx, 0);
+  assert.equal(move.dy, 25);
+  assert.equal(operationChecks(layout, [cabinet, move.to], 260, 80).checks.length, 0);
+  const fixed = { ...bed, key: 'bath_vanity' };
+  assert.equal(suggestMove(layout, [cabinet, fixed], 260, fixed, { problem }, 80), undefined);
+  assert.equal(
+    suggestMove(layout, items, 260, bed, { problem: { ...problem, uncertain: true } }, 80),
+    undefined,
+  );
+});
+test('route suggestions cannot make another room narrower', () => {
+  const layout = home();
+  const blocker = { ...chair, x: 340, y: 165, angle: Math.PI / 4, width: 65 };
+  const before = planRoutes(layout, [blocker], 260).routes;
+  const narrow = before.find((r) => r.width < 87);
+  const move = suggestMove(layout, [blocker], 260, blocker, { roomId: narrow.id, target: 75 }, 60);
+  assert.ok(move);
+  const after = planRoutes(layout, [move.to], 260).routes;
+  assert.ok(after.every((r, i) => r.width >= before[i].width));
+  assert.ok(after.find((r) => r.id === narrow.id).width > narrow.width);
 });
