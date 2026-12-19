@@ -2,9 +2,8 @@ import { crossCheckPlan, resolveChecks, type Decisions } from '../services/planC
 import { DifferenceOverlay, PlanDifferences } from './PlanDifferences';
 import { SlidingAccess, useSlidingAccess } from './SlidingAccess';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
-import { selectedModel } from '../services/aiModels';
 import {
   applySuggestions,
   alreadyPlaced,
@@ -27,10 +26,20 @@ interface Props {
   file: File;
   furniture: RoomFurniture;
   onApply: (result: ReturnType<typeof applySuggestions>) => void;
-  onSettings: () => void;
+  startAI: boolean;
+  consumeAI: () => void;
 }
 
-export function PlanRecognition({ layout, file, furniture, onApply, onSettings, close, back }: Props) {
+export function PlanRecognition({
+  layout,
+  file,
+  furniture,
+  onApply,
+  startAI,
+  consumeAI,
+  close,
+  back,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [aiRows, setAiRows] = useState<unknown[]>([]);
@@ -140,19 +149,26 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
     el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2 + (x - w / 2) * ratio;
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 2 + (y - h / 2) * ratio;
   }, [zoomed, ref, w, h, target]);
-  const requestAI = async () => {
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!startAI || !ready || sent.current || !canvas.current) return;
+    sent.current = true;
+    consumeAI();
     setRequested(true);
+    if (!hasAI()) {
+      setError('尚未設定 Gemini 金鑰，已保留本機結果。');
+      return;
+    }
     setBusy('ai');
     setError('');
-    try {
-      setAiRows(await recognizePlanSymbols(canvas.current!, layout));
-      setFocusScale(false);
-    } catch {
-      setError('AI 沒有回傳可用的建議。已保留本機結果，請檢查模型與金鑰設定。');
-    } finally {
-      setBusy(null);
-    }
-  };
+    void recognizePlanSymbols(canvas.current, layout)
+      .then((rows) => {
+        setAiRows(rows);
+        setFocusScale(false);
+      })
+      .catch(() => setError('AI 沒有回傳可用的建議。已保留本機結果，請檢查模型與金鑰設定。'))
+      .finally(() => setBusy(null));
+  }, [startAI, ready, layout, consumeAI]);
   const toggle = (k: string) =>
     setExcluded((old) => {
       const next = new Set(old);
@@ -343,14 +359,14 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
               {busy === 'local'
                 ? '正在本機分析線條…'
                 : busy === 'ai'
-                  ? 'Gemini 正在核對圖面…'
+                  ? 'AI 精準建模 · Gemini 正在核對圖面…'
                   : aiDone
                     ? hasNewEvidence
                       ? `交叉辨識完成 · ${report.agreed} 項相符 · ${differences.length} 處差異`
                       : 'AI 未提供可比對的資料，已保留本機結果'
                     : requested
                       ? 'AI 分析未完成 · 可套用本機結果'
-                      : '本機辨識完成 · 未使用 AI 額度'}
+                      : '快速建模 · 本機辨識完成 · 未使用 AI 額度'}
             </p>
             {aiDone && hasNewEvidence && (
               <p className="mt-1 leading-relaxed text-neutral-300">
@@ -368,33 +384,6 @@ export function PlanRecognition({ layout, file, furniture, onApply, onSettings, 
                   </button>
                 )}
               </p>
-            )}
-            {!aiDone && (
-              <>
-                <p className="mt-1 leading-relaxed text-neutral-300">
-                  與本機結果比對牆線、門窗、用途及家具。會將整張圖面、牆線與區域輪廓傳給
-                  Google，可能產生費用。模型為 {selectedModel()}。
-                </p>
-                {hasAI() ? (
-                  <button
-                    disabled={!!busy || !ready}
-                    onClick={requestAI}
-                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-teal-100 px-3 py-2.5 font-semibold text-teal-950 hover:bg-white disabled:opacity-50"
-                  >
-                    <Sparkles size={15} /> 傳送圖面給 AI 交叉辨識
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => {
-                      close();
-                      onSettings();
-                    }}
-                    className="mt-2 rounded-lg bg-teal-100 px-3 py-2 font-semibold text-teal-950"
-                  >
-                    設定 Gemini 金鑰
-                  </button>
-                )}
-              </>
             )}
             {error && (
               <p role="alert" className="mt-2 text-amber-300">

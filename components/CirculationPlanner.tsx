@@ -5,6 +5,8 @@ import { buildFloorPlanModel } from '../services/floorPlanModel';
 import {
   corners,
   operationChecks,
+  initialClearance,
+  type CirculationHint,
   planRoutes,
   suggestMove,
   canSuggestMove,
@@ -16,6 +18,7 @@ type Props = {
   layout: EmptySpaceLayout;
   height: number;
   items: Furnishing[];
+  initial?: CirculationHint;
   calibrated: boolean;
   onClose: () => void;
   onLocate: (item: Furnishing) => void;
@@ -28,20 +31,29 @@ const same = (a: Furnishing, b?: Furnishing) =>
 const active = 'bg-teal-950 ring-1 ring-teal-400 text-teal-100';
 const idle = 'bg-white/[0.055] text-neutral-200 hover:bg-white/10';
 
-export function CirculationPlanner({ layout, height, items, calibrated, onClose, onLocate, onMove }: Props) {
+export function CirculationPlanner({
+  layout,
+  height,
+  items,
+  initial,
+  calibrated,
+  onClose,
+  onLocate,
+  onMove,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current;
     el.showModal();
     return () => el.close();
   }, []);
-  const [operations, setOperations] = useState(false);
-  const [width, setWidth] = useState(75);
-  const [front, setFront] = useState(60);
+  const [operations, setOperations] = useState(initial?.issue !== undefined);
+  const [width, setWidth] = useState(initialClearance.passage);
+  const [front, setFront] = useState(initialClearance.front);
   const [entryId, setEntryId] = useState<string>();
-  const [room, setRoom] = useState<string>();
-  const [issue, setIssue] = useState(0);
-  const [picked, setPicked] = useState<Furnishing>();
+  const [room, setRoom] = useState<string>(initial?.room);
+  const [issue, setIssue] = useState(initial?.issue ?? 0);
+  const [picked, setPicked] = useState<Furnishing>(initial?.item);
   const [removed, setRemoved] = useState<Furnishing>();
   const current = useMemo(() => (removed ? items.filter((i) => !same(i, removed)) : items), [items, removed]);
   const original = useMemo(
@@ -100,6 +112,12 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
     const goal = operations ? { problem } : { roomId: route.id, target: width };
     setAdvice({ context, move: suggestMove(layout, items, height, selected, goal, front, entryId) });
   }
+  const openedHint = useRef(false);
+  useEffect(() => {
+    if (!initial || openedHint.current || !eligible) return;
+    openedHint.current = true;
+    recommend();
+  }, [initial, eligible, context]);
   const color = route?.width < width ? '#b74319' : '#00796e';
   return (
     <dialog
@@ -315,26 +333,31 @@ export function CirculationPlanner({ layout, height, items, calibrated, onClose,
                   </select>
                 </label>
               )}
-              <div className="flex items-center justify-between gap-1 text-xs">
-                <span>{operations ? '櫃前預留' : '目標淨寬'} (cm)</span>
-                {(operations ? [45, 60, 90] : [60, 75, 90]).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={target === n}
-                    onClick={() => {
-                      if (operations) {
-                        setFront(n);
-                        setIssue(0);
-                      } else setWidth(n);
-                      setPicked(undefined);
-                    }}
-                    className={'rounded-lg px-4 py-2 font-semibold ' + (target === n ? active : idle)}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
+              <details className="text-xs text-neutral-300">
+                <summary className="cursor-pointer py-1">
+                  進階設定 · {operations ? '櫃前預留' : '目標淨寬'} {target} cm
+                </summary>
+                <div className="mt-2 flex items-center justify-between gap-1 text-xs">
+                  <span>{operations ? '櫃前預留' : '目標淨寬'} (cm)</span>
+                  {(operations ? [45, 60, 90] : [60, 75, 90]).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={target === n}
+                      onClick={() => {
+                        if (operations) {
+                          setFront(n);
+                          setIssue(0);
+                        } else setWidth(n);
+                        setPicked(undefined);
+                      }}
+                      className={'rounded-lg px-4 py-2 font-semibold ' + (target === n ? active : idle)}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </details>
               {removed && (
                 <div
                   role="status"

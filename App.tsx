@@ -46,10 +46,10 @@ const FloorPlanEmptyViewer = lazy(() =>
 );
 
 class ThreeViewerErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; onEdit: () => void },
   { hasError: boolean; message: string }
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: { children: React.ReactNode; onEdit: () => void }) {
     super(props);
     this.state = { hasError: false, message: '' };
   }
@@ -77,6 +77,7 @@ class ThreeViewerErrorBoundary extends React.Component<
             >
               重新載入 3D 畫面
             </button>
+            <button className="block w-full py-2 text-sm text-teal-200" onClick={this.props.onEdit}>返回格局編輯</button>
           </div>
         </div>
       );
@@ -439,6 +440,9 @@ const App: React.FC = () => {
   const [floorPlanAnalysisStage, setFloorPlanAnalysisStage] = useState<'idle' | 'walls' | 'fallback' | 'finalizing'>('idle');
   const [isAIDetectingDoors, setIsAIDetectingDoors] = useState(false);
   const [floorPlanLayoutError, setFloorPlanLayoutError] = useState<string | null>(null);
+  const [studioHost, setStudioHost] = useState<HTMLDivElement | null>(null);
+  // Authorize one recognition only, for the exact file chosen in PlanStart.
+  const [precisionFile, setPrecisionFile] = useState<File | null>(null);
   const [planFlow, setPlanFlow] = useState<'choose' | PlanIntent | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'analysis' | '3d'>('analysis');
   const [showFloorPlanFurnishingPanel, setShowFloorPlanFurnishingPanel] = useState(false);
@@ -936,6 +940,7 @@ const App: React.FC = () => {
     setIsAnalyzingFloorPlan(false);
     setFloorPlanAnalysisStage('idle');
     setConfig(prev => ({ ...prev, floorPlan: file }));
+    setPrecisionFile(null);
     setPlanFlow(file ? 'choose' : null);
     setFloorPlanLayout(null);
     setSelectedFloorPlanFurnitureKey(null);
@@ -946,15 +951,20 @@ const App: React.FC = () => {
     setFloorPlanLayoutError(null);
   };
 
-  const startPlanEditor = (layout: EmptySpaceLayout, intent: PlanIntent) => {
+  const startPlanEditor = (layout: EmptySpaceLayout, intent: PlanIntent, precise = false) => {
+    setPrecisionFile(precise && intent === 'restore' && layout.walls.length && layout.rooms.length ? config.floorPlan : null);
     const needsRooms = intent !== 'manual' && !layout.rooms.length;
     setPlanFlow(intent === 'manual' ? null : intent);
     setWorkbenchTab(!layout.walls.length || needsRooms ? 'analysis' : '3d');
     setShowFloorPlanFurnishingPanel(intent === 'manual');
-    if (needsRooms && layout.walls.length) setFloorPlanLayoutError('尚未辨識到房間。先補畫房間範圍，再按「3D 模型」繼續。');
+    if (needsRooms && layout.walls.length) {
+      setFloorPlanLayoutError(precise
+        ? '尚未辨識到房間，未傳送圖面。補畫範圍後請回到 3D，從「空間」重選 AI 精準建模。'
+        : '尚未辨識到房間。先補畫房間範圍，再按「查看 3D 模型」繼續。');
+    }
   };
 
-  const handleAnalyzeFloorPlanLayout = async (allowAI = false, intent?: PlanIntent) => {
+  const handleAnalyzeFloorPlanLayout = async (allowAI = false, intent?: PlanIntent, precise = false) => {
     const floorPlanFile = config.floorPlan;
     if (!floorPlanFile || isAnalyzingFloorPlan) return;
     setPlanFlow(intent ?? null);
@@ -975,7 +985,7 @@ const App: React.FC = () => {
     try {
       layout = await analyzeFloorPlanForEmptySpace(floorPlanFile);
       warnMsg = layout.openings.length > 0
-        ? `已標出 ${layout.openings.length} 個開口候選，請逐一核對；也可清除候選後手動標記。`
+        ? `已標出 ${layout.openings.length} 個開口候選，可在格局編輯器核對。`
         : '牆線已完成解析。門窗請手動標記，或在工作台視需要啟用 AI 輔助偵測。';
     } catch (pixelErr: any) {
       if (analysisRevision !== floorPlanAnalysisRevisionRef.current) return;
@@ -1022,7 +1032,7 @@ const App: React.FC = () => {
     setSelectedFloorPlanFurnitureKey(null);
     if (!layout.walls.length) setFloorPlanLayoutError('未辨識到牆線，請在原圖補畫牆面或換圖。');
     else if (usedAI || !layout.rooms.length) setFloorPlanLayoutError(warnMsg);
-    if (intent) startPlanEditor(layout, intent);
+    if (intent) startPlanEditor(layout, intent, precise);
     else if (!floorPlanLayout) setPlanFlow('choose');
     setIsAnalyzingFloorPlan(false);
     setFloorPlanAnalysisStage('idle');
@@ -1036,12 +1046,12 @@ const App: React.FC = () => {
     else if (config.floorPlan && !isAnalyzingFloorPlan) setPlanFlow('choose');
   };
 
-  const choosePlanIntent = (intent: PlanIntent) => {
+  const choosePlanIntent = (intent: PlanIntent, precise = false) => {
     setViewMode('3d');
     setThreeDSpaceSource('floor_plan');
     setIsSidebarCollapsed(true);
-    if (floorPlanLayout) startPlanEditor(floorPlanLayout, intent);
-    else void handleAnalyzeFloorPlanLayout(false, intent);
+    if (floorPlanLayout) startPlanEditor(floorPlanLayout, intent, precise);
+    else void handleAnalyzeFloorPlanLayout(false, intent, precise);
   };
 
   const leavePlanStudio = () => {
@@ -1616,10 +1626,10 @@ const App: React.FC = () => {
   return (
     <div className="flex flex-col lg:flex-row h-screen w-screen bg-neutral-950 text-white overflow-hidden font-sans">
 
-      {planFlow === 'choose' && config.floorPlan && (
+      {planFlow === 'choose' && config.floorPlan && !showApiKeyModal && (
         <PlanStart file={config.floorPlan} inStudio={viewMode === '3d'}
           existing={customGlbs.length > 0 || Object.values(roomFurniture).some(room => room.items.length > 0)}
-          choose={choosePlanIntent} close={() => setPlanFlow(null)} />
+          settings={handleSelectKey} choose={choosePlanIntent} close={() => setPlanFlow(null)} />
       )}
       {showVideoPlan && <Suspense fallback={<div className="fixed inset-0 z-[250] grid place-items-center bg-black/80">載入影片工具…</div>}>
         <VideoPlanWizard close={()=>setShowVideoPlan(false)} settings={handleSelectKey}
@@ -2400,161 +2410,73 @@ const App: React.FC = () => {
                 ) : floorPlanLayout ? (
                     <div className="flex h-full w-full flex-col gap-2">
                       {isAnalyzingFloorPlan && <p role="status" className="text-xs text-[#96a585]">重新解析中，完成後將更新格局…</p>}
-                      {/* Keep project navigation together on narrow screens. */}
-                      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-2xl bg-[#151517] px-2 py-1.5 sm:gap-2 sm:px-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5">
-                            <button
-                              onClick={() => setWorkbenchTab('analysis')}
-                              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${
-                                workbenchTab === 'analysis'
-                                  ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
-                                  : 'text-neutral-400 hover:text-white'
-                              }`}
-                            >
-                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-                              調整格局與尺寸
-                            </button>
-                            <button
-                              onClick={() => setWorkbenchTab('3d')}
-                              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${
-                                workbenchTab === '3d'
-                                  ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
-                                  : 'text-neutral-400 hover:text-white'
-                              }`}
-                            >
-                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4.5v9L12 20 4 15.5v-9L12 2z"/></svg>
-                              3D 模型
-                            </button>
-                          </div>
-                          <span
-                            className="hidden max-w-44 truncate text-[11px] text-neutral-500 xl:inline"
-                            title={`${floorPlanLayout.imageName} · 牆體 ${floorPlanLayout.walls.length} 段 · 開口 ${floorPlanLayout.openings.length} 處`}
-                          >
-                            {floorPlanLayout.imageName}
-                          </span>
+                      {workbenchTab === 'analysis' ? (
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <button onClick={() => setWorkbenchTab('3d')} className="rounded-xl bg-teal-100 px-4 py-2 font-semibold text-teal-950">查看 3D 模型</button>
+                          <span className="min-w-0 flex-1 truncate text-neutral-400">{floorPlanLayout.imageName}</span>
+                          <button onClick={leavePlanStudio} className="shrink-0 px-2 py-2">更換來源</button>
                         </div>
-
-                        <div className="contents items-center gap-1.5 text-xs text-neutral-300 sm:flex sm:flex-wrap">
-                          {workbenchTab === '3d' && (
-                            <>
-                              <label className="flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-1 text-[11px] text-neutral-300 max-sm:order-2">
-                                牆高
-                                <input
-                                  type="number"
-                                  min="1"
-                                  placeholder="260"
-                                  value={roomDimensions.height}
-                                  onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
-                                  className="no-spinner w-11 bg-transparent text-right font-semibold tabular-nums text-[#f4f1ea] outline-none"
-                                />
-                                <span className="text-neutral-500">cm</span>
-                              </label>
-                              {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence === 'estimated' && (
-                                <button
-                                  className="rounded-full bg-[#96a585]/20 px-3 py-1 max-sm:order-2 text-[11px] font-semibold text-[#d5e0c8] hover:bg-[#96a585]/30 transition-colors"
-                                  onClick={() => setFloorPlanLayout(prev => prev && rescaleEmptySpaceLayout(prev, 1))}
-                                >
-                                  確認標註 {floorPlanLayout.dimensionHint.lengths.join('+')} cm
-                                </button>
-                              )}
-                              {config.floorPlan && !isAnalyzingFloorPlan && (
-                                <button type="button" onClick={() => setPlanFlow('choose')}
-                                  className="flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-950 hover:bg-white max-sm:order-1">
-                                  <Sparkles size={14} /> 選擇設計方式
-                                </button>
-                              )}
-                              {planFlow === 'design' && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
-                                <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
-                                  height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
-                                  style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
-                                  close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
-                                  apply={(furniture, furnitureStyle, updated) => {
-                                    setFloorPlanLayout(updated);
-                                    setRoomFurniture(furniture);
-                                    setScenePrefs(prev=>({...prev,furnitureStyle}));
-                                    setSelectedFloorPlanFurnitureKey(null);
-                                    setSelectedFloorPlanRoomId(null);
-                                    setShowFloorPlanFurnishingPanel(false);
-                                    setFloorPlanLayoutError(null);
-                                  }}
-                                />
-                              )}
-                              {planFlow === 'restore' && config.floorPlan && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
-                                <PlanRecognition
-                                  layout={floorPlanLayout}
-                                  file={config.floorPlan}
-                                  furniture={roomFurniture}
-                                  close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
-                                  onSettings={handleSelectKey}
-                                  onApply={({ layout, furniture }) => {
-                                    setFloorPlanLayoutError(null);
-                                    setFloorPlanLayout(layout);
-                                    setRoomFurniture(furniture);
-                                    setSelectedFloorPlanFurnitureKey(null);
-                                    setSelectedFloorPlanRoomId(null);
-                                    setShowFloorPlanFurnishingPanel(false);
-                                  }}
-                                />
-                              )}
-                              <div className="flex items-center gap-0.5 rounded-full bg-white/[0.04] px-1 py-0.5 max-sm:order-1">
-                                <button
-                                  title="復原上一步 (Ctrl+Z / ⌘Z) — 包含家具、位置角度、材質與牆高"
-                                  aria-label="復原配置"
-                                  disabled={!floorPlanUndoRef.current.length}
-                                  className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
-                                  onClick={handleUndoFloorPlanLayout}
-                                >
-                                  <Undo2 size={14} />
-                                </button>
-                                <button
-                                  title="重做下一步 (Ctrl+Y / Ctrl+Shift+Z / ⌘⇧Z)"
-                                  aria-label="重做配置"
-                                  disabled={!floorPlanRedoRef.current.length}
-                                  className="rounded-full p-1.5 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
-                                  onClick={handleRedoFloorPlanLayout}
-                                >
-                                  <Redo2 size={14} />
-                                </button>
-                                <span className="mx-0.5 h-3.5 w-px bg-white/[0.08]" aria-hidden="true" />
-                                <button
-                                  type="button"
-                                  title="還原此空間的預設家具、牆高與地板／牆面／光線設定（仍可按復原取消）"
-                                  aria-label="還原預設"
-                                  disabled={!canReset3DToDefault}
-                                  className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-30 ${
-                                    justReset3D
-                                      ? 'bg-[#96a585]/20 text-[#d5e0c8]'
-                                      : 'text-neutral-300 hover:bg-white/[0.08] hover:text-[#f4f1ea]'
-                                  }`}
-                                  onClick={handleReset3DToDefault}
-                                >
-                                  <RotateCcw size={12} />
-                                  <span className="hidden sm:inline">{justReset3D ? '已還原' : '還原預設'}</span>
-                                </button>
-                              </div>
+                      ) : (
+                        <>
+                          <div className="relative flex shrink-0 items-center gap-1 rounded-2xl bg-[#191a1e] p-1 sm:px-2">
+                            <div ref={setStudioHost} className="flex min-w-0 flex-1" />
+                            <div className="flex border-l border-white/10 pl-1">
                               <button
-                                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors max-sm:order-1 ${
-                                  showFloorPlanFurnishingPanel
-                                    ? 'bg-white/[0.12] text-[#f4f1ea] hover:bg-white/[0.18]'
-                                    : 'bg-[#f4f1ea] text-[#141413] hover:bg-white'
-                                }`}
-                                onClick={() => setShowFloorPlanFurnishingPanel(value => !value)}
+                                title="復原上一步 (Ctrl+Z / ⌘Z) — 包含家具、位置角度、材質與牆高"
+                                aria-label="復原配置"
+                                disabled={!floorPlanUndoRef.current.length}
+                                className="rounded-full p-2 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
+                                onClick={handleUndoFloorPlanLayout}
                               >
-                                <Armchair size={13} />
-                                {showFloorPlanFurnishingPanel ? '收起家具' : activeRoom ? '配置家具' : '擺放家具'}
+                                <Undo2 size={14} />
                               </button>
-                            </>
+                              <button
+                                title="重做下一步 (Ctrl+Y / Ctrl+Shift+Z / ⌘⇧Z)"
+                                aria-label="重做配置"
+                                disabled={!floorPlanRedoRef.current.length}
+                                className="rounded-full p-2 text-neutral-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 transition-colors"
+                                onClick={handleRedoFloorPlanLayout}
+                              >
+                                <Redo2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                          {planFlow === 'design' && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
+                            <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
+                              height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
+                              style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
+                              close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
+                              apply={(furniture, furnitureStyle, updated) => {
+                                setFloorPlanLayout(updated);
+                                setRoomFurniture(furniture);
+                                setScenePrefs(prev=>({...prev,furnitureStyle}));
+                                setSelectedFloorPlanFurnitureKey(null);
+                                setSelectedFloorPlanRoomId(null);
+                                setShowFloorPlanFurnishingPanel(false);
+                                setFloorPlanLayoutError(null);
+                              }}
+                            />
                           )}
-                          <button
-                            onClick={leavePlanStudio}
-                            className="flex-shrink-0 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-neutral-400 transition-colors hover:bg-white/[0.07] hover:text-[#f4f1ea]"
-                            title="返回選擇其他建模方式"
-                          >
-                            更換來源
-                          </button>
-                        </div>
-                      </div>
+                          {planFlow === 'restore' && config.floorPlan && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
+                            <PlanRecognition
+                              layout={floorPlanLayout}
+                              file={config.floorPlan}
+                              furniture={roomFurniture}
+                              close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
+                              startAI={precisionFile === config.floorPlan}
+                              consumeAI={() => setPrecisionFile(null)}
+                              onApply={({ layout, furniture }) => {
+                                setFloorPlanLayoutError(null);
+                                setFloorPlanLayout(layout);
+                                setRoomFurniture(furniture);
+                                setSelectedFloorPlanFurnitureKey(null);
+                                setSelectedFloorPlanRoomId(null);
+                                setShowFloorPlanFurnishingPanel(false);
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
                       {/* AI detection warning (non-blocking) */}
                       {floorPlanLayoutError && (
                         <div className="flex flex-shrink-0 items-start justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -2611,7 +2533,7 @@ const App: React.FC = () => {
                           <div className={`relative grid h-full min-h-0 grid-cols-1 gap-3 ${
                             showFloorPlanFurnishingPanel ? 'grid-rows-2 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_340px]' : ''
                           }`}>
-                            <ThreeViewerErrorBoundary>
+                            <ThreeViewerErrorBoundary onEdit={() => setWorkbenchTab('analysis')}>
                             <Suspense fallback={
                               <div className="flex h-full min-h-[360px] items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 text-sm text-neutral-500">
                                 <div className="w-4 h-4 border-2 border-neutral-600 border-t-white rounded-full animate-spin" />
@@ -2619,6 +2541,54 @@ const App: React.FC = () => {
                               </div>
                             }>
                               <FloorPlanEmptyViewer
+                                controls={{
+                                  host: studioHost,
+                                  furnitureOpen: showFloorPlanFurnishingPanel,
+                                  toggleFurniture: () => setShowFloorPlanFurnishingPanel(value => !value),
+                                  edit: () => setWorkbenchTab('analysis'),
+                                  design: () => choosePlanIntent('design'),
+                                  reselect: config.floorPlan && !isAnalyzingFloorPlan ? () => setPlanFlow('choose') : undefined,
+                                  changeSource: leavePlanStudio,
+                                  dimensions: <>
+                                    <label className="flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-2 text-xs text-neutral-300">
+                                      牆高
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        placeholder="260"
+                                        value={roomDimensions.height}
+                                        onChange={e => setRoomDimensions(prev => ({ ...prev, height: e.target.value }))}
+                                        className="no-spinner w-14 rounded-md bg-white/10 p-1 text-right font-semibold tabular-nums text-[#f4f1ea] outline-none"
+                                      />
+                                      <span className="text-neutral-500">cm</span>
+                                    </label>
+                                    {floorPlanLayout.dimensionHint && !floorPlanLayout.locked && floorPlanLayout.scale.confidence === 'estimated' && (
+                                      <button
+                                        className="rounded-full bg-[#96a585]/20 px-3 py-1 text-[11px] font-semibold text-[#d5e0c8] hover:bg-[#96a585]/30 transition-colors"
+                                        onClick={() => setFloorPlanLayout(prev => prev && rescaleEmptySpaceLayout(prev, 1))}
+                                      >
+                                        確認標註 {floorPlanLayout.dimensionHint.lengths.join('+')} cm
+                                      </button>
+                                    )}
+                                  </>,
+                                  reset: (
+                                    <button
+                                      type="button"
+                                      title="還原此空間的預設家具、牆高與地板／牆面／光線設定（仍可按復原取消）"
+                                      aria-label="還原預設"
+                                      disabled={!canReset3DToDefault}
+                                      className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-30 ${
+                                        justReset3D
+                                          ? 'bg-[#96a585]/20 text-[#d5e0c8]'
+                                          : 'text-neutral-300 hover:bg-white/[0.08] hover:text-[#f4f1ea]'
+                                      }`}
+                                      onClick={handleReset3DToDefault}
+                                    >
+                                      <RotateCcw size={12} />
+                                      <span>{justReset3D ? '已還原' : '還原預設'}</span>
+                                    </button>
+                                  ),
+                                }}
                                 onMeasurements={setMeasurements}
                                 sizePreview={showFloorPlanFurnishingPanel ? sizePreview : null}
                                 onPlacementWarnings={setFloorPlanPlacementWarnings}
@@ -2775,7 +2745,7 @@ const App: React.FC = () => {
                         )}
                         {config.floorPlan && floorPlanLayoutError && !isAnalyzingFloorPlan && (
                           <button className="mt-3 w-full text-xs text-indigo-300" onClick={() => handleAnalyzeFloorPlanLayout(true, planFlow && planFlow !== 'choose' ? planFlow : undefined)}>
-                            重試並允許 AI 備援解析（失敗時傳送圖片）
+                            重試本機解析，失敗時傳圖給 Google（可能計費）
                           </button>
                         )}
                       </div>

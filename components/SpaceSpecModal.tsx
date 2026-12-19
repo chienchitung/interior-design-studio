@@ -258,7 +258,7 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
               <Ruler size={18} />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-bold text-white">空間坪數、預算與家具規格提案表</h2>
+              <h2 className="truncate text-sm font-bold text-white">裝修預算與家具清單</h2>
               <p className="truncate text-xs text-neutral-400">
                 {projectName} · 可直接列印 PDF 提案書，或匯出給設計師、木工與系統櫃廠比對
               </p>
@@ -310,6 +310,47 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
               </p>
             </div>
           </div>
+
+          {/* Taiwanese Renovation Budget Tiers */}
+          <section>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wallet size={14} className="text-emerald-400" />
+                <h3 className="text-xs font-bold text-neutral-300">台灣裝修參考預算區間（TWD）</h3>
+              </div>
+              {report.budgetEstimate.cabinetLinearMeters > 0 && (
+                <span className="text-xs text-neutral-400">
+                  已計入系統櫃／廚具約 {report.budgetEstimate.cabinetLinearMeters} 米
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {report.budgetEstimate.tiers.map((tier) => (
+                <div
+                  key={tier.id}
+                  className={`rounded-xl p-3.5 ${
+                    tier.id === 'standard'
+                      ? 'bg-[#96a585]/15 ring-1 ring-[#96a585]/35'
+                      : 'bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#f4f1ea]">{tier.label}</span>
+                    {tier.id === 'standard' && (
+                      <span className="whitespace-nowrap flex-shrink-0 rounded-full bg-[#96a585]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#d5e0c8]">
+                        多數屋主
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-base font-bold tabular-nums text-white">
+                    {tier.minWan}–{tier.maxWan}{' '}
+                    <span className="text-xs font-normal text-neutral-400">萬</span>
+                  </p>
+                  <p className="mt-1 leading-relaxed text-xs text-neutral-400">{tier.desc}</p>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* Kitchen Work Triangle & Counter Check */}
           {report.kitchenErgonomics && (
@@ -366,47 +407,6 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
               </p>
             </section>
           )}
-
-          {/* Taiwanese Renovation Budget Tiers */}
-          <section>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Wallet size={14} className="text-emerald-400" />
-                <h3 className="text-xs font-bold text-neutral-300">台灣裝修參考預算區間（TWD）</h3>
-              </div>
-              {report.budgetEstimate.cabinetLinearMeters > 0 && (
-                <span className="text-xs text-neutral-400">
-                  已計入系統櫃／廚具約 {report.budgetEstimate.cabinetLinearMeters} 米
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {report.budgetEstimate.tiers.map((tier) => (
-                <div
-                  key={tier.id}
-                  className={`rounded-xl p-3.5 ${
-                    tier.id === 'standard'
-                      ? 'bg-[#96a585]/15 ring-1 ring-[#96a585]/35'
-                      : 'bg-white/[0.04]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#f4f1ea]">{tier.label}</span>
-                    {tier.id === 'standard' && (
-                      <span className="whitespace-nowrap flex-shrink-0 rounded-full bg-[#96a585]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#d5e0c8]">
-                        多數屋主
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1.5 text-base font-bold tabular-nums text-white">
-                    {tier.minWan}–{tier.maxWan}{' '}
-                    <span className="text-xs font-normal text-neutral-400">萬</span>
-                  </p>
-                  <p className="mt-1 leading-relaxed text-xs text-neutral-400">{tier.desc}</p>
-                </div>
-              ))}
-            </div>
-          </section>
 
           {/* Room breakdown */}
           {report.rooms.length > 0 && (

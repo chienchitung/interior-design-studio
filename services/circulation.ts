@@ -166,14 +166,18 @@ export function operationChecks(
         hit = obj;
       }
     }
-    if (hit)
+    if (hit) {
+      const room = layout.rooms.find(r => r.id === item.roomId)?.name;
+      const copy = item.key?.split('#')[1];
+      const name = copy ? `${fronts[kind]} ${copy}` : fronts[kind];
       checks.push({
         item,
         blocker: hit.item,
         zone,
-        title: `${fronts[kind]} · 前方約 ${Math.round(available)} cm`,
+        title: `${room ? room + ' · ' : ''}${name} · 前方約 ${Math.round(available)} cm`,
         detail: `${hit.item?.label ?? '牆面'}擋住操作區，還需預留約 ${Math.max(1, frontCm - Math.round(available))} cm。`,
       });
+    }
   }
   return { checks, swingZones, frontZones, warnings };
 }
@@ -516,4 +520,29 @@ export function suggestMove(
       if ('target' in goal && next.width >= goal.target) return best;
     }
   return best;
+}
+
+// Use the same defaults for automatic hints and for the detailed inspection.
+export const initialClearance = { front: 60, passage: 75 };
+export type CirculationHint = { title: string; item: Furnishing; issue?: number; room?: string };
+
+export function circulationHint(
+  checks: Check[],
+  routes: Passage[],
+  step: number,
+  matches: (item: Furnishing) => boolean,
+): CirculationHint | undefined {
+  for (const [issue, problem] of checks.entries()) {
+    if (problem.uncertain) continue;
+    const item = [problem.blocker, problem.item].find(i => i && canSuggestMove(i) && matches(i));
+    if (item) return { title: problem.title, issue, item };
+  }
+  // Leave marginal differences within one grid step to the detailed report.
+  for (const route of routes) {
+    const item = route.near;
+    if (item && matches(item) && canSuggestMove(item) && route.width <= initialClearance.passage - step) {
+      const detail = route.width ? '通道約 ' + route.width + ' cm' : '通道未連通';
+      return { title: '往' + route.name + '的' + detail, room: route.id, item };
+    }
+  }
 }

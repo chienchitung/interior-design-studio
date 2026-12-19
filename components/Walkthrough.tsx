@@ -17,6 +17,7 @@ import {
   Minus,
   Plus,
   Save,
+  Settings2,
   User,
 } from 'lucide-react';
 import { createWalkSpace, type Pose } from '../services/walkSpace';
@@ -100,6 +101,7 @@ export function Walkthrough({
   const speedRef = useRef<WalkSpeedLevel>('normal');
   speedRef.current = speedLevel;
 
+  const [settings, setSettings] = useState(false);
   const [seated, setSeated] = useState(false);
   const eyeHeightRef = useRef<number>(Math.min(155, heightCm - 10));
   const targetEyeCm = seated ? Math.min(112, heightCm - 15) : Math.min(155, heightCm - 10);
@@ -767,70 +769,68 @@ export function Walkthrough({
 
       {/* Keep the dock opaque so light floors cannot wash out the controls. */}
       <div role="group" aria-label="漫遊控制" className="pointer-events-auto flex w-max max-w-[96%] flex-wrap items-center justify-center gap-2 rounded-2xl border border-neutral-600 bg-neutral-900 px-3 py-2 text-xs text-white shadow-2xl shadow-black/40">
-        {/* Lens Zoom (Focal Length) */}
-        <div className="flex items-center gap-1 rounded-xl border border-neutral-500 bg-neutral-800 p-0.5" role="group" aria-label="鏡頭縮放">
-          <button
-            type="button"
-            onClick={() => adjustFov(8)}
-            disabled={fovDeg >= MAX_FOV}
-            className="rounded-lg px-2 py-1 text-white transition-colors enabled:hover:bg-neutral-600 disabled:text-neutral-400"
-            title="拉遠廣角（滾輪向下 / -）"
-            aria-label="拉遠廣角"
-          >
-            <Minus size={13} />
+        {([false, true] as const).map(sitting => (
+          <button type="button" key={String(sitting)} aria-pressed={seated === sitting}
+            onClick={() => setSeated(sitting)}
+            className={'flex items-center gap-1.5 rounded-xl px-4 py-2.5 font-semibold ' +
+              (seated === sitting ? 'bg-teal-100 text-teal-950' : 'bg-neutral-800 hover:bg-neutral-700')}>
+            <User size={14} /> {sitting ? '坐姿' : '站立'}
           </button>
-          <button
-            type="button"
-            onClick={() => setFovDeg(DEFAULT_FOV)}
-            className="min-w-[78px] rounded-lg px-2 py-1 text-center font-semibold tabular-nums text-white transition-colors hover:bg-neutral-600"
-            title="點擊重設為自然人眼鏡頭（亦可用滑鼠滾輪縮放）"
-          >
-            <span className="mr-1 text-neutral-200 font-medium">鏡頭</span>
-            {fovToFocalMm(fovDeg)}mm
-          </button>
-          <button
-            type="button"
-            onClick={() => adjustFov(-8)}
-            disabled={fovDeg <= MIN_FOV}
-            className="rounded-lg px-2 py-1 text-white transition-colors enabled:hover:bg-neutral-600 disabled:text-neutral-400"
-            title="拉近特寫（滾輪向上 / +）"
-            aria-label="拉近特寫"
-          >
-            <Plus size={13} />
-          </button>
-        </div>
+        ))}
+        <button type="button" aria-expanded={settings} aria-label="漫遊設定" title="漫遊設定"
+          onClick={() => setSettings(value => !value)}
+          className="rounded-xl border border-neutral-600 p-2.5 hover:bg-neutral-700">
+          <Settings2 size={15} />
+        </button>
+        {settings && (
+          <div className="order-last flex basis-full flex-wrap items-center justify-center gap-2 border-t border-neutral-600 pt-2">
+            <span className="tabular-nums">視高 {targetEyeCm} cm</span>
+            {/* Lens Zoom (Focal Length) */}
+            <div className="flex items-center gap-1 rounded-xl border border-neutral-500 bg-neutral-800 p-0.5" role="group" aria-label="鏡頭縮放">
+              <button
+                type="button"
+                onClick={() => adjustFov(8)}
+                disabled={fovDeg >= MAX_FOV}
+                className="rounded-lg px-2 py-1 text-white transition-colors enabled:hover:bg-neutral-600 disabled:text-neutral-400"
+                title="拉遠廣角（滾輪向下 / -）"
+                aria-label="拉遠廣角"
+              >
+                <Minus size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFovDeg(DEFAULT_FOV)}
+                className="min-w-[78px] rounded-lg px-2 py-1 text-center font-semibold tabular-nums text-white transition-colors hover:bg-neutral-600"
+                title="點擊重設為自然人眼鏡頭（亦可用滑鼠滾輪縮放）"
+              >
+                <span className="mr-1 text-neutral-200 font-medium">鏡頭</span>
+                {fovToFocalMm(fovDeg)}mm
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustFov(-8)}
+                disabled={fovDeg <= MIN_FOV}
+                className="rounded-lg px-2 py-1 text-white transition-colors enabled:hover:bg-neutral-600 disabled:text-neutral-400"
+                title="拉近特寫（滾輪向上 / +）"
+                aria-label="拉近特寫"
+              >
+                <Plus size={13} />
+              </button>
+            </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {/* Eye Height (Standing vs Seated) */}
-          <button
-            type="button"
-            aria-pressed={seated}
-            onClick={() => setSeated((s) => !s)}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-semibold transition-colors ${
-              seated
-                ? 'border-indigo-400 bg-indigo-800 text-white hover:bg-indigo-700'
-                : 'border-neutral-500 bg-neutral-800 text-white hover:bg-neutral-700'
-            }`}
-            title="切換站姿與坐姿視角高度"
-          >
-            <User size={13} className={seated ? 'text-indigo-200' : 'text-sky-300'} />
-            <span className="text-neutral-200 font-medium">視高</span>
-            <span className="tabular-nums">{seated ? `坐姿 ${targetEyeCm}cm` : `站姿 ${targetEyeCm}cm`}</span>
-          </button>
-
-          {/* Walk Speed */}
-          <button
-            type="button"
-            onClick={cycleSpeed}
-            className="flex items-center gap-1.5 rounded-xl border border-neutral-500 bg-neutral-800 px-3 py-1.5 font-semibold text-white transition-colors hover:bg-neutral-700"
-            title="切換移動步速（按住 Shift 可加速）"
-          >
-            <Footprints size={13} className="text-emerald-300" />
-            <span className="text-neutral-200 font-medium">步速</span>
-            <span>{WALK_SPEED_CM_S[speedLevel].label}</span>
-          </button>
-        </div>
-
+            {/* Walk Speed */}
+            <button
+              type="button"
+              onClick={cycleSpeed}
+              className="flex items-center gap-1.5 rounded-xl border border-neutral-500 bg-neutral-800 px-3 py-1.5 font-semibold text-white transition-colors hover:bg-neutral-700"
+              title="切換移動步速（按住 Shift 可加速）"
+            >
+              <Footprints size={13} className="text-emerald-300" />
+              <span className="text-neutral-200 font-medium">步速</span>
+              <span>{WALK_SPEED_CM_S[speedLevel].label}</span>
+            </button>
+          </div>
+        )}
         <span className="hidden border-l border-neutral-600 pl-2.5 text-xs text-neutral-200 lg:inline">
           點地板滑移 · 拖曳環顧 · 滾輪縮放 · WASD
         </span>

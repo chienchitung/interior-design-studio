@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowRight, HardDrive, X } from 'lucide-react';
+import { hasAI } from '../services/geminiService';
+import { selectedModel } from '../services/aiModels';
+import { ArrowRight, Sparkles, X } from 'lucide-react';
 
 const choices = [
   {
     id: 'restore',
     name: '還原原始設計',
-    action: '依照原圖建立 3D',
+    action: '快速建模 · 本機免費',
     detail: '圖上已有家具？核對尺寸、門窗和家具位置，再放進模型。',
     color: 'text-teal-200',
     panel: 'bg-[#d3ebe3] text-[#24594f]',
@@ -13,7 +15,7 @@ const choices = [
   {
     id: 'design',
     name: '重新設計空間',
-    action: 'AI 幫我設計',
+    action: '產生配置提案',
     detail: '保留格局，依居住人數和預算，比較三套家具配置。',
     color: 'text-amber-200',
     panel: 'bg-[#f3e4c8] text-[#795134]',
@@ -82,12 +84,14 @@ type Props = {
   file: File;
   existing: boolean;
   inStudio: boolean;
-  choose: (intent: PlanIntent) => void;
+  choose: (intent: PlanIntent, precise?: boolean) => void;
+  settings: () => void;
   close: () => void;
 };
 
-export function PlanStart({ file, existing, inStudio, choose, close }: Props) {
+export function PlanStart({ file, existing, inStudio, choose, settings, close }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const aiNotice = `AI 精準建模會將整張圖面、牆線與區域輪廓傳給 Google 比對，可能計費。模型為 ${selectedModel()}。`;
   const preview = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -134,52 +138,69 @@ export function PlanStart({ file, existing, inStudio, choose, close }: Props) {
           {choices.map((c) => {
             const edit = c.id === 'manual' && existing;
             return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => choose(c.id)}
-                aria-labelledby={'intent-' + c.id}
-                aria-describedby={'detail-' + c.id}
-                className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-[#232428] p-3 text-left transition-colors hover:border-white/40 hover:bg-[#2a2c31] focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-200 md:flex-col md:items-stretch md:gap-4"
-              >
-                <span
-                  className={
-                    'flex h-20 w-[27%] shrink-0 items-center rounded-xl md:h-36 md:w-full ' + c.panel
-                  }
+              <div key={c.id} className="flex flex-col rounded-2xl border border-white/10 bg-[#232428]">
+                <button
+                  type="button"
+                  onClick={() => choose(c.id)}
+                  aria-labelledby={'intent-' + c.id}
+                  aria-describedby={'detail-' + c.id}
+                  className="group flex flex-1 items-center gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-[#2a2c31] focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-200 md:flex-col md:items-stretch md:gap-4"
                 >
-                  <PlanSketch mode={c.id} />
-                </span>
-                <span className="flex flex-1 flex-col md:px-1 md:pb-1">
-                  <strong id={'intent-' + c.id} className="text-base font-semibold md:text-lg">
-                    {c.name}
-                  </strong>
-                  <span
-                    id={'detail-' + c.id}
-                    className="mt-1 flex-1 text-xs leading-5 text-neutral-300 md:mt-2 md:text-sm md:leading-6"
-                  >
-                    {edit ? '保留現有配置，繼續新增、移動或調整家具。' : c.detail}
-                  </span>
                   <span
                     className={
-                      'mt-2 flex items-center justify-between text-xs font-semibold md:mt-5 md:text-sm ' +
-                      c.color
+                      'flex h-20 w-[27%] shrink-0 items-center rounded-xl md:h-36 md:w-full ' + c.panel
                     }
                   >
-                    {edit ? '繼續手動編輯' : c.action}
-                    <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                    <PlanSketch mode={c.id} />
                   </span>
-                </span>
-              </button>
+                  <span className="flex flex-col md:px-1 md:pb-1">
+                    <strong id={'intent-' + c.id} className="text-base font-semibold md:text-lg">
+                      {c.name}
+                    </strong>
+                    <span
+                      id={'detail-' + c.id}
+                      className="mt-1 text-xs leading-5 md:min-h-12 text-neutral-300 md:mt-2 md:text-sm md:leading-6"
+                    >
+                      {edit ? '保留現有配置，繼續新增、移動或調整家具。' : c.detail}
+                    </span>
+                    <span
+                      className={
+                        'mt-2 flex items-center justify-between text-xs font-semibold md:mt-5 md:text-sm ' +
+                        c.color
+                      }
+                    >
+                      {edit ? '繼續手動編輯' : c.action}
+                      <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </span>
+                </button>
+                {c.id === 'restore' && (
+                  <div className="mx-3 border-t border-white/10 py-3 md:mx-4">
+                    <button
+                      type="button"
+                      aria-describedby="ai-transfer"
+                      onClick={() => (hasAI() ? choose('restore', true) : settings())}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-100/10 px-2 py-2.5 text-sm font-semibold text-teal-100 hover:bg-teal-100/20"
+                    >
+                      <Sparkles size={14} aria-hidden />
+                      {hasAI() ? 'AI 精準建模' : 'AI 精準建模 · 設定金鑰'}
+                    </button>
+                    <p aria-hidden="true" className="mt-2 text-xs leading-5 text-neutral-300 md:hidden">
+                      {aiNotice}
+                    </p>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
         <footer className="mt-4 flex items-center justify-between gap-3 text-xs leading-5 text-neutral-400 md:mt-6">
-          <span className="flex items-center gap-2">
-            <HardDrive size={15} className="shrink-0" />
-            {existing
-              ? '現有家具會保留，重新配置前可先預覽。'
-              : '先在本機處理。主動選用 Gemini 才會傳送資料並可能計費。'}
-          </span>
+          <div className="space-y-1">
+            <p id="ai-transfer" className="hidden text-neutral-300 md:block">
+              {aiNotice}
+            </p>
+            {existing && <p>現有家具會保留，重新配置前可先預覽。</p>}
+          </div>
           <button
             type="button"
             onClick={close}

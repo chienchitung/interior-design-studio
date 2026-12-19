@@ -145,7 +145,7 @@ test('rotated cabinet uses the face normal, physical height, and nearest obstruc
   const obstacle = { ...chair, x: 500, y: 210, width: 20 };
   const check = (cm, other) => operationChecks(home(), [cabinet, ...other], 260, cm).checks;
   assert.equal(check(60, [obstacle])[0].item, cabinet);
-  assert.match(check(60, [obstacle])[0].title, /40 cm/);
+  assert.match(check(60, [obstacle])[0].title, /衣櫃門片 2 · 前方約 40 cm/);
   assert.equal(check(40, [obstacle]).length, 0);
   assert.equal(check(60, [{ ...obstacle, bottom: 215, top: 235 }]).length, 0);
   assert.equal(check(60, [{ ...obstacle, x: 370 }]).length, 0);

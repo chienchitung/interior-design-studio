@@ -1,3 +1,4 @@
+import { planReview, reviewStatus, type PendingReviewItem } from '../services/planReview';
 import { SlidingAccess } from './SlidingAccess';
 import { accessReviews, applyAccess } from '../services/planAccess';
 import { doorClearance, openingElevation } from '../services/floorPlanModel';
@@ -30,7 +31,7 @@ type OpeningDrag = {
 type WallDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
 type RoomDrawState = { x1: number; y1: number; x2: number; y2: number } | null;
 type GuideStep = 'scale' | 'room' | 'walls' | 'openings' | 'review';
-type PendingReviewItem = { type: 'wall' | 'opening'; id: string; label: string };
+
 
 interface FloorPlanAnalysisWorkbenchProps {
   floorPlan: File;
@@ -275,19 +276,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     return uniqueSuggestions.sort((a, b) => a.areaSqM - b.areaSqM).slice(0, 6);
   }, [layout.walls]);
   const isLocked = Boolean(layout.locked);
-  const getWallReviewStatus = (wall: EmptySpaceWall) => wall.reviewStatus ?? (wall.confidence === 1 ? 'confirmed' : 'pending');
-  const getOpeningReviewStatus = (opening: EmptySpaceOpening) => opening.reviewStatus ?? (opening.confidence === 1 ? 'confirmed' : 'pending');
-  const pendingWallCount = layout.walls.filter(wall => getWallReviewStatus(wall) === 'pending').length;
-  const pendingOpeningCount = layout.openings.filter(opening => getOpeningReviewStatus(opening) === 'pending').length;
-  const totalPendingCount = pendingWallCount + pendingOpeningCount;
-  const pendingReviewItems = useMemo<PendingReviewItem[]>(() => [
-    ...layout.walls
-      .filter(wall => getWallReviewStatus(wall) === 'pending')
-      .map((wall, index) => ({ type: 'wall' as const, id: wall.id, label: `牆線 ${index + 1}` })),
-    ...layout.openings
-      .filter(opening => getOpeningReviewStatus(opening) === 'pending')
-      .map((opening, index) => ({ type: 'opening' as const, id: opening.id, label: `${opening.type === 'door' ? '門口' : '窗戶'} ${index + 1}` })),
-  ], [layout.openings, layout.walls]);
+  const [fullReview, setFullReview] = useState(false);
+  const checklist = useMemo(() => planReview(layout), [layout]);
+  const totalPendingCount = checklist.all.length;
+  const pendingReviewItems = fullReview ? checklist.all : checklist.priority;
+  const pendingWallCount = checklist.all.filter(item => item.type === 'wall').length;
+  const pendingOpeningCount = totalPendingCount - pendingWallCount;
+  const visibleWallCount = pendingReviewItems.filter(item => item.type === 'wall').length;
   const activePendingIndex = pendingReviewItems.findIndex(item =>
     (item.type === 'wall' && item.id === selectedWallId)
     || (item.type === 'opening' && item.id === selectedOpeningId),
@@ -388,7 +383,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
       const { drawingBoundsPx } = layout.sourceImage;
       const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2 + selectedOpening.x / layout.scale.cmPerPixel;
       const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2 + selectedOpening.y / layout.scale.cmPerPixel;
-      const half = Math.max(50, selectedOpening.widthCm / layout.scale.cmPerPixel);
+      const half = Math.max(50, (selectedOpening.widthCm / layout.scale.cmPerPixel) * 0.6);
       minX = cx - half; minY = cy - half; maxX = cx + half; maxY = cy + half;
     } else {
       return `0 0 ${drawingWidth} ${drawingHeight}`;
@@ -418,7 +413,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     const cx = (drawingBoundsPx.minX + drawingBoundsPx.maxX) / 2;
     const cy = (drawingBoundsPx.minY + drawingBoundsPx.maxY) / 2;
     const cpp = layout.scale.cmPerPixel;
-    return layout.openings.filter(op => !showPendingOnly || getOpeningReviewStatus(op) === 'pending').map(op => {
+    return layout.openings.filter(op => !showPendingOnly || reviewStatus(op) === 'pending').map(op => {
       const px = cx + op.x / cpp;
       const py = cy + op.y / cpp;
       const hw = (op.widthCm / 2) / cpp;
@@ -436,7 +431,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   // Wall visual: one colour (cyan) for all walls; yellow when selected; dim when in opening mode
   const getWallStyle = (wall: EmptySpaceWall) => {
     const selected = wall.id === selectedWallId;
-    const pending = getWallReviewStatus(wall) === 'pending';
+    const pending = reviewStatus(wall) === 'pending';
     const baseSw = Math.max(3, Math.min(12, wall.pixel?.thicknessPx ?? 4));
     if (selected) return { stroke: '#facc15', opacity: 0.97, sw: baseSw + 1 };
     if (filterMode === 'openings') return { stroke: '#22d3ee', opacity: 0.18, sw: baseSw };
@@ -448,7 +443,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   const getOpeningStyle = (opId: string) => {
     const selected = opId === selectedOpeningId;
     const opening = layout.openings.find(item => item.id === opId);
-    const pending = opening ? getOpeningReviewStatus(opening) === 'pending' : false;
+    const pending = opening ? reviewStatus(opening) === 'pending' : false;
     if (selected) return { color: '#f97316', opacity: 1.0, dashed: false };
     if (filterMode === 'walls') return { color: '#4ade80', opacity: 0.18, dashed: true };
     return { color: opening?.type === 'window' ? '#0284c7' : '#15803d', opacity: 1, dashed: pending };
@@ -1003,13 +998,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[44%_minmax(0,1fr)] gap-2 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
 
       {/* ── Floor plan panel ── */}
-      <div className="relative min-h-0 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div className="relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
 
         {/* Badge bar */}
-        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
+        <div className="z-10 flex shrink-0 flex-wrap items-center gap-1 p-1 lg:absolute lg:left-3 lg:top-3 lg:gap-1.5 lg:p-0">
           <span className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm ${
             layout.scale.confidence === 'calibrated'
               ? 'border-emerald-500/50 bg-emerald-900/80 text-emerald-200'
@@ -1062,7 +1057,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         </div>
 
         {/* Floor plan image + SVG overlay */}
-        <div className="flex h-full w-full items-center justify-center p-3">
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center px-1 lg:p-3">
           <div className="relative h-full w-full overflow-hidden rounded-lg border border-neutral-800 bg-white shadow-2xl shadow-black/40">
             <svg
               ref={svgRef}
@@ -1102,7 +1097,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 return <polygon points={points} fill="rgba(16,185,129,0.22)" stroke="#34d399" strokeWidth={Math.max(2, 3 / svgScale)} strokeDasharray={`${8 / svgScale} ${4 / svgScale}`} pointerEvents="none" />;
               })()}
               {/* Walls */}
-              {layout.walls.filter(wall => !showPendingOnly || getWallReviewStatus(wall) === 'pending').map(wall => {
+              {layout.walls.filter(wall => !showPendingOnly || reviewStatus(wall) === 'pending').map(wall => {
                 if (!wall.pixel) return null;
                 const px = getWallPx(wall);
                 const { stroke, opacity, sw } = getWallStyle(wall);
@@ -1267,22 +1262,21 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   strokeDasharray={8 / svgScale} fill="none" />
               ))}
             </svg>
-
-            {/* Legend */}
-            <div className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-lg border border-neutral-700/60 bg-neutral-900/90 px-2.5 py-2 text-xs leading-5 backdrop-blur-sm shadow-sm shadow-black/40">
-              <div className="mb-0.5 font-bold text-neutral-400">圖例</div>
-              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-cyan-400" />牆線</div>
-              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-orange-400" />待確認</div>
-              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-0.5 w-4 rounded-full bg-yellow-400" />已選取端點</div>
-              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-2 w-2 rounded-full bg-violet-500" />彎折點</div>
-              <div className="flex items-center gap-1.5 text-neutral-300"><span className="inline-block h-px w-4 border-t-2 border-dashed border-emerald-400" />門口　<span className="inline-block h-px w-4 border-t-2 border-dashed border-sky-500" />窗戶</div>
-            </div>
           </div>
+        </div>
+        {/* Legend */}
+        <div className="flex shrink-0 justify-center gap-2 overflow-x-auto whitespace-nowrap px-2 py-1 text-[11px] lg:pointer-events-none lg:absolute lg:bottom-5 lg:right-5 lg:z-10 lg:block lg:rounded-lg lg:border lg:border-neutral-700/60 lg:bg-neutral-900/90 lg:px-2.5 lg:py-2 lg:text-xs lg:leading-5 lg:backdrop-blur-sm">
+          <div className="mb-0.5 hidden font-bold text-neutral-400 lg:block">圖例</div>
+          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-cyan-400" />牆線</div>
+          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-orange-400" />待確認</div>
+          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-yellow-400" />已選取端點</div>
+          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-2 w-2 rounded-full bg-violet-500" />彎折點</div>
+          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-px w-2.5 lg:w-4 border-t-2 border-dashed border-emerald-400" />門口 <span className="inline-block h-px w-2.5 lg:w-4 border-t-2 border-dashed border-sky-500" />窗戶</div>
         </div>
       </div>
 
       {/* ── Sidebar ── */}
-      <aside className="flex min-h-0 flex-col rounded-xl border border-neutral-800 bg-neutral-950/90">
+      <aside className="flex min-h-0 flex-col rounded-xl border border-neutral-800 bg-neutral-950/90 [@media(max-height:600px)]:overflow-y-auto">
         {/* Header */}
         <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-neutral-800 px-3 py-2.5">
           <div className="min-w-0">
@@ -1320,24 +1314,30 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         </div>
 
         {/* Scrollable content */}
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 [@media(max-height:600px)]:flex-none [@media(max-height:600px)]:overflow-visible">
 
-          <div className={`rounded-xl border p-3 ${isLocked ? 'border-emerald-500/30 bg-emerald-500/8' : totalPendingCount > 0 ? 'border-amber-500/25 bg-amber-500/8' : 'border-neutral-800 bg-neutral-900/60'}`}>
+          <div className={`rounded-xl border p-3 ${isLocked ? 'border-emerald-500/30 bg-emerald-500/8' : pendingReviewItems.length > 0 ? 'border-amber-500/25 bg-amber-500/8' : 'border-neutral-800 bg-neutral-900/60'}`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {isLocked ? <LockKeyhole size={14} className="flex-shrink-0 text-emerald-300" /> : <BadgeCheck size={14} className={`flex-shrink-0 ${totalPendingCount > 0 ? 'text-amber-300' : 'text-emerald-300'}`} />}
+                {isLocked ? <LockKeyhole size={14} className="flex-shrink-0 text-emerald-300" /> : <BadgeCheck size={14} className={`flex-shrink-0 ${pendingReviewItems.length > 0 ? 'text-amber-300' : 'text-emerald-300'}`} />}
                 <div>
-                  <p className={`text-xs font-bold ${isLocked ? 'text-emerald-100' : 'text-neutral-200'}`}>{isLocked ? '格局已鎖定' : totalPendingCount > 0 ? `還有 ${totalPendingCount} 項待確認` : '牆線與門窗皆已確認'}</p>
-                  <p className="mt-0.5 text-xs text-neutral-500">
-                    {totalPendingCount > 0
-                      ? `待確認牆線 ${pendingWallCount} · 門窗 ${pendingOpeningCount}`
-                      : `已確認牆線 ${layout.walls.length} 段 · 門窗 ${layout.openings.length} 處`}
+                  <p className={`text-xs font-bold ${isLocked ? 'text-emerald-100' : 'text-neutral-200'}`}>{isLocked ? '格局已鎖定' : pendingReviewItems.length > 0 ? (fullReview ? `全部待確認 ${totalPendingCount} 項` : `優先核對 ${pendingReviewItems.length} 處`) : totalPendingCount ? '沒有需優先核對的牆線或門窗' : '牆線與門窗皆已確認'}</p>
+                  <p className="mt-0.5 text-xs text-neutral-300">
+                    {pendingReviewItems.length > 0
+                      ? `待確認牆線 ${visibleWallCount} · 門窗 ${pendingReviewItems.length - visibleWallCount}`
+                      : totalPendingCount ? '可先查看 3D，完整檢查後才能鎖定格局' : `已確認牆線 ${layout.walls.length} 段 · 門窗 ${layout.openings.length} 處`}
                   </p>
                 </div>
               </div>
-              {!isLocked && totalPendingCount > 0 && <span className="text-xs font-bold text-amber-200">{activePendingItem ? `${activePendingIndex + 1}/${pendingReviewItems.length}` : '尚未開始'}</span>}
+              {!isLocked && pendingReviewItems.length > 0 && <span className="text-xs font-bold text-amber-200">{activePendingItem ? `${activePendingIndex + 1}/${pendingReviewItems.length}` : '尚未開始'}</span>}
             </div>
             {!isLocked && totalPendingCount > 0 && (
+              <button type="button" className="mt-2 py-1 text-xs font-medium text-teal-200 hover:underline"
+                aria-pressed={fullReview} onClick={() => setFullReview(value => !value)}>
+                {fullReview ? '只看需優先核對的項目' : `完整檢查（${totalPendingCount} 項待確認）`}
+              </button>
+            )}
+            {!isLocked && pendingReviewItems.length > 0 && (
               <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
                 <button
                   type="button"
@@ -1370,8 +1370,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3">
             <div className="mb-2 flex items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-bold text-indigo-100">依序完成格局確認</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-neutral-500">一次只處理一件事，也可以點選已完成步驟回頭修改。</p>
+                <p className="text-xs font-bold text-indigo-100">編輯格局</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-neutral-500">可直接選擇想調整的項目。</p>
               </div>
               <button
                 type="button"
@@ -1644,7 +1644,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 拖曳牆身可整條移動，拖曳黃點調整端點，拖曳紫點調整彎折
               </p>
             )}
-            {selectedWall && getWallReviewStatus(selectedWall) === 'pending' && onReviewWall && (
+            {selectedWall && reviewStatus(selectedWall) === 'pending' && onReviewWall && (
               <button
                 type="button"
                 onClick={() => {
@@ -1909,7 +1909,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                         )}
                       </div>
                     )}
-                    {getOpeningReviewStatus(selectedOpening) === 'pending' && onReviewOpening && (
+                    {reviewStatus(selectedOpening) === 'pending' && onReviewOpening && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1955,7 +1955,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               onClick={() => setGuideStep('review')}
               className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-black hover:bg-neutral-200"
             >
-              門窗已確認，最後檢查 <ArrowRight size={12} />
+              查看檢查結果 <ArrowRight size={12} />
             </button>
           </div>
 
@@ -1988,31 +1988,31 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         {onConfirmLayout && (
           <div className="flex-shrink-0 border-t border-neutral-800 p-3">
             {!canLockLayout && (
-              <div className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/8 px-2.5 py-2 text-xs leading-relaxed text-amber-300/80">
-                <p className="font-bold text-amber-200">正式配置前還需要：</p>
-                <ul className="mt-1 space-y-0.5">
-                  {completionBlockers.map(blocker => <li key={blocker}>• {blocker}</li>)}
-                </ul>
+              <div className="text-xs leading-relaxed text-amber-200">
+                <details className="mb-2"><summary className="cursor-pointer py-1">鎖定格局前還需確認（{completionBlockers.length} 類）</summary>
+                  <ul className="mt-1 space-y-0.5">
+                    {completionBlockers.map(blocker => <li key={blocker}>• {blocker}</li>)}
+                  </ul>
+                </details>
                 <button
                   type="button"
                   onClick={onConfirmLayout}
-                  className="mt-1.5 font-semibold text-amber-200 underline underline-offset-2 hover:text-white"
+                  className="w-full rounded-lg bg-teal-100 py-2.5 font-semibold text-teal-950 hover:bg-white"
                 >
-                  暫時以估算比例預覽
+                  直接查看 3D，保留待確認項目
                 </button>
               </div>
             )}
-            <button
+            {canLockLayout && <button
               onClick={() => {
                 onSetLocked?.(true);
                 onConfirmLayout();
               }}
-              disabled={!canLockLayout}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:hover:bg-neutral-800"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200 active:scale-[0.98]"
             >
-              {canLockLayout ? (isLocked ? '格局已鎖定，開始配置家具' : '確認並鎖定格局，開始配置家具') : '完成上列項目後開始精準配置'}
+              {isLocked ? '格局已鎖定，開始配置家具' : '確認並鎖定格局，開始配置家具'}
               <ArrowRight size={13} />
-            </button>
+            </button>}
           </div>
         )}
       </aside>
