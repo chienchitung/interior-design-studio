@@ -48,6 +48,8 @@ export interface DesignConfig {
   prompt: string;
   floorPlan: File | null;
   realScenes: File[];
+  reference3DSnapshot?: File | null;
+  spatialLayoutBrief?: string;
 }
 
 export interface GeneratedResult {

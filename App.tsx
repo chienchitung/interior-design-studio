@@ -13,7 +13,7 @@ import {
 } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Video, Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, RotateCcw, History, Eye, EyeOff, Box, Lightbulb, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
+import { Video, Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, RotateCcw, History, Eye, EyeOff, Box, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
@@ -22,6 +22,8 @@ import { PlanRecognition } from './components/PlanRecognition';
 import { FloorPlanAnalysisWorkbench } from './components/FloorPlanAnalysisWorkbench';
 import { FloorPlanFurnishingPanel } from './components/FloorPlanFurnishingPanel';
 import { MaskCanvasOverlay } from './components/MaskCanvasOverlay';
+import { StudioSelect } from './components/StudioSelect';
+import { buildSpatialOrientationBrief } from './services/spatialBrief';
 import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, RoomFurniture, FloorPlanFurnitureTransform } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
@@ -329,7 +331,7 @@ const App: React.FC = () => {
   const [threeDSpaceSource, setThreeDSpaceSource] = useState<'floor_plan' | null>(null);
   const [activeWorkflowStep, setActiveWorkflowStep] = useState<1 | 2 | 3 | 4>(1);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [showTipsPopover, setShowTipsPopover] = useState(false);
+  const capture3DSnapshotRef = useRef<(() => Promise<File | null>) | null>(null);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [showResultDetails, setShowResultDetails] = useState(false);
   const [resultInfoTab, setResultInfoTab] = useState<'version' | 'check'>('check');
@@ -661,11 +663,6 @@ const App: React.FC = () => {
       if (e.isComposing) return;
       if (e.target instanceof Element && e.target.closest('dialog[open]')) return;
       if (e.key === 'Escape') {
-        if (showTipsPopover) {
-          e.preventDefault();
-          setShowTipsPopover(false);
-          return;
-        }
         if (showApiKeyModal) {
           e.preventDefault();
           setShowApiKeyModal(false);
@@ -680,7 +677,7 @@ const App: React.FC = () => {
       }
 
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      if (showTipsPopover || showApiKeyModal || showLightbox) return;
+      if (showApiKeyModal || showLightbox) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -703,7 +700,7 @@ const App: React.FC = () => {
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [showTipsPopover, showApiKeyModal, showLightbox]);
+  }, [showApiKeyModal, showLightbox]);
 
   useEffect(() => {
     let active = true;
@@ -820,33 +817,6 @@ const App: React.FC = () => {
   ].filter(Boolean);
 
   const [floorPlanPlacementWarnings, setFloorPlanPlacementWarnings] = useState<string[]>([]);
-
-  const nextStepGuide = {
-    1: {
-      title: '上傳現況',
-      now: '上傳平面圖、格局圖或現場照片；如果手邊資料不完整，也可以先放一張最清楚的照片開始。',
-      ai: '可先在本機建立 3D，再自行選擇是否請 AI 分析房間。',
-      result: '完成後會得到可用於設計討論的空間基礎，後續生成比較不容易偏離現況。',
-    },
-    2: {
-      title: '整理需求',
-      now: '用 AI 引導回答家庭成員、預算、生活痛點、風格偏好和不能接受的元素。',
-      ai: 'AI 會把零散回答整理成 ProjectBrief，並轉成可用於生成的設計指令。',
-      result: '完成後會得到需求摘要與渲染指令，不需要自己寫 prompt。',
-    },
-    3: {
-      title: '看設計圖',
-      now: '先看整體風格、色調、主家具比例和空間氛圍，暫時不用糾結每個小物件。',
-      ai: 'AI 會依你的現況與需求生成第一版設計圖，也可以依一句話做局部微調。',
-      result: '完成後會得到設計圖、版本紀錄，以及好不好住的初步檢查。',
-    },
-    4: {
-      title: '空間配置',
-      now: '上傳平面圖後點選直牆校正比例，再按「室內漫遊」查看家具與走道。',
-      ai: '本機漫遊不使用 AI。拍下喜歡的視角後，可選擇 AI 寫實化。',
-      result: '完成後會得到更接近可溝通、可估價的家具配置參考。',
-    },
-  }[activeWorkflowStep];
 
   const displayedVersionIndex = isComparing && historyIndex > 0 ? historyIndex - 1 : historyIndex;
   const currentVersion = displayedVersionIndex >= 0 ? versionRecords[displayedVersionIndex] : null;
@@ -1437,9 +1407,23 @@ const App: React.FC = () => {
         ? `Room dimensions: ${length}cm × ${width}cm.`
         : '';
     const contextTags = [dimensionTag, `Lighting: ${lightingDesc}.`].filter(Boolean).join(' ');
-    let enrichedConfig = {
+    const resolvedWallHeightCm = Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260;
+    const spatialLayoutBrief = buildSpatialOrientationBrief(
+      floorPlanLayout,
+      roomFurniture,
+      baseConfig.roomType,
+      resolvedWallHeightCm,
+      selectedFloorPlanRoomId,
+    );
+    const reference3DSnapshot =
+      floorPlanLayout && capture3DSnapshotRef.current
+        ? await capture3DSnapshotRef.current().catch(() => null)
+        : null;
+    let enrichedConfig: DesignConfig = {
       ...baseConfig,
       prompt: prompt ? `${prompt}\n${contextTags}` : contextTags,
+      ...(reference3DSnapshot ? { reference3DSnapshot } : {}),
+      ...(spatialLayoutBrief ? { spatialLayoutBrief } : {}),
     };
 
     if (!baseConfig.floorPlan) return enrichedConfig;
@@ -1466,7 +1450,7 @@ const App: React.FC = () => {
         };
       }
     } catch {
-      // Spatial analysis is helpful context, but image generation can still proceed without it.
+      // Spatial analysis is helpful context; deterministic spatialLayoutBrief & 3D snapshot still anchor orientation.
     }
 
     return enrichedConfig;
@@ -1499,6 +1483,7 @@ const App: React.FC = () => {
         aiSummary: currentProjectBrief?.summary,
         projectBrief: currentProjectBrief,
       });
+      setViewMode('2d');
       setEditPrompt("");
       setIsComparing(false);
       setAppliedRefinements([]);
@@ -1825,69 +1810,6 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Designer Guide Tips Modal */}
-      {showTipsPopover && (
-        <div
-          className="fixed inset-0 z-[1000] bg-black/80 flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in duration-200"
-          onClick={() => setShowTipsPopover(false)}
-        >
-          <div
-            className="max-w-md w-full max-h-[85vh] flex flex-col bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl animate-in zoom-in-95 duration-200 text-neutral-200 select-text"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between gap-4 p-6 border-b border-neutral-800">
-              <div className="flex items-center gap-2">
-                <div className="p-2 bg-indigo-950 border border-indigo-800 rounded-xl">
-                  <Lightbulb size={18} className="text-indigo-400" />
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold text-indigo-400 tracking-wider uppercase">下一步提醒</div>
-                  <h3 className="text-sm sm:text-base font-bold text-white mt-0.5">
-                    {nextStepGuide.title}
-                  </h3>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowTipsPopover(false)}
-                className="p-1 text-neutral-400 hover:text-white hover:bg-neutral-805 rounded-lg transition-all text-xs w-6 h-6 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Content Area */}
-            <div className="flex-1 p-6 space-y-3 pr-5">
-              {[
-                ['你現在要做什麼', nextStepGuide.now],
-                ['AI 會幫你做什麼', nextStepGuide.ai],
-                ['完成後會得到什麼', nextStepGuide.result],
-              ].map(([label, text], idx) => (
-                <div key={label} className="bg-neutral-950 p-4 rounded-xl border border-neutral-800 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
-                      {idx + 1}
-                    </span>
-                    <span className="text-xs font-bold text-neutral-200">{label}</span>
-                  </div>
-                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">{text}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* Footer */}
-            <div className="p-4 border-t border-neutral-800 flex justify-end bg-neutral-950/40 rounded-b-2xl flex-shrink-0">
-              <button
-                onClick={() => setShowTipsPopover(false)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg text-xs font-bold shadow-lg shadow-indigo-600/20 cursor-pointer transition-all"
-              >
-                我知道了
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Sidebar Controls */}
       <aside className={`flex-shrink-0 bg-[#151517] flex flex-col overflow-y-auto z-10 transition-all duration-300 ${
         isSidebarCollapsed
@@ -2049,40 +1971,28 @@ const App: React.FC = () => {
 	            <div className="grid grid-cols-2 gap-2.5">
 	              <div className="space-y-1 min-w-0">
 	                <label className="text-[11px] text-neutral-500">空間</label>
-	                <div className="relative">
-	                  <select
-	                    aria-label="空間類型"
-	                    className="w-full appearance-none truncate bg-white/[0.05] hover:bg-white/[0.08] rounded-xl pl-3 pr-8 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors cursor-pointer"
-	                    value={config.roomType}
-	                    onChange={(e) => setConfig(prev => ({ ...prev, roomType: e.target.value as RoomType }))}
-	                  >
-	                    {ROOM_TYPES.map(t => (
-	                      <option key={t} value={t} className="bg-[#151517] text-white">
-	                        {(ROOM_TYPE_LABELS[t as RoomType] || t).split(' (')[0]}
-	                      </option>
-	                    ))}
-	                  </select>
-	                  <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-	                </div>
+	                <StudioSelect
+	                  ariaLabel="空間類型"
+	                  value={config.roomType}
+	                  options={ROOM_TYPES.map((t) => ({
+	                    value: t as RoomType,
+	                    label: (ROOM_TYPE_LABELS[t as RoomType] || t).split(' (')[0],
+	                  }))}
+	                  onChange={(value) => setConfig((prev) => ({ ...prev, roomType: value }))}
+	                />
 	              </div>
 
 	              <div className="space-y-1 min-w-0">
 	                <label className="text-[11px] text-neutral-500">風格</label>
-	                <div className="relative">
-	                  <select
-	                    aria-label="設計風格"
-	                    className="w-full appearance-none truncate bg-white/[0.05] hover:bg-white/[0.08] rounded-xl pl-3 pr-8 py-2 text-[0.8125rem] font-medium text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] transition-colors cursor-pointer"
-	                    value={config.style}
-	                    onChange={(e) => setConfig(prev => ({ ...prev, style: e.target.value as DesignStyle }))}
-	                  >
-	                    {DESIGN_STYLES.map(s => (
-	                      <option key={s} value={s} className="bg-[#151517] text-white">
-	                        {(DESIGN_STYLE_LABELS[s as DesignStyle] || s).split(' (')[0]}
-	                      </option>
-	                    ))}
-	                  </select>
-	                  <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-	                </div>
+	                <StudioSelect
+	                  ariaLabel="設計風格"
+	                  value={config.style}
+	                  options={DESIGN_STYLES.map((s) => ({
+	                    value: s as DesignStyle,
+	                    label: (DESIGN_STYLE_LABELS[s as DesignStyle] || s).split(' (')[0],
+	                  }))}
+	                  onChange={(value) => setConfig((prev) => ({ ...prev, style: value }))}
+	                />
 	              </div>
 	            </div>
 
@@ -2266,16 +2176,6 @@ const App: React.FC = () => {
             >
               <Type size={13} />
               <span>{uiScale === 'comfortable' ? '舒適大字' : '標準字體'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowTipsPopover(true)}
-              className="p-1.5 rounded-full text-neutral-400 hover:text-[#f4f1ea] hover:bg-white/[0.07] transition-colors"
-              title={`操作指引：${nextStepGuide.title}`}
-              aria-label="操作指引"
-            >
-              <Lightbulb size={15} />
             </button>
 
             <button
@@ -2649,6 +2549,9 @@ const App: React.FC = () => {
                                     onCustomGlbsChange={setCustomGlbs}
                                     scenePrefs={scenePrefs}
                                     onScenePrefsChange={setScenePrefs}
+                                    onRegisterSnapshotCapture={(fn) => {
+                                      capture3DSnapshotRef.current = fn;
+                                    }}
                                     onDeleteFurnishing={(key) => {
                                       handleToggleFloorPlanFurnishing(key);
                                       setSelectedFloorPlanFurnitureKey(null);

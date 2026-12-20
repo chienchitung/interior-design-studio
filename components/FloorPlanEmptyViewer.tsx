@@ -92,6 +92,7 @@ interface FloorPlanEmptyViewerProps {
   onCustomGlbsChange?: (glbs: PersistedCustomGlb[]) => void;
   scenePrefs?: SceneMaterialPrefs;
   onScenePrefsChange?: (prefs: SceneMaterialPrefs) => void;
+  onRegisterSnapshotCapture?: (fn: (() => Promise<File | null>) | null) => void;
 }
 
 const getFurnishingPalette = (style: DesignStyle) => {
@@ -692,6 +693,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   onCustomGlbsChange,
   scenePrefs,
   onScenePrefsChange,
+  onRegisterSnapshotCapture,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -708,6 +710,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const onCustomGlbsChangeRef = useRef(onCustomGlbsChange);
   onCustomGlbsChangeRef.current = onCustomGlbsChange;
   const onScenePrefsChangeRef = useRef(onScenePrefsChange);
+  const onRegisterSnapshotCaptureRef = useRef(onRegisterSnapshotCapture);
+  onRegisterSnapshotCaptureRef.current = onRegisterSnapshotCapture;
   onScenePrefsChangeRef.current = onScenePrefsChange;
   const furnitureTransformsRef = useRef(furnitureTransforms);
   const roomFurnitureRef = useRef(roomFurniture);
@@ -1848,6 +1852,19 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     controls.addEventListener('change', requestRender);
     invalidate.current = requestRender;
     walkRig.current = {camera:eyes, renderer, scene, render:requestRender};
+    onRegisterSnapshotCaptureRef.current?.(async () => {
+      if (sceneDisposed || isContextLost || renderer.getContext().isContextLost()) return null;
+      try {
+        renderNow();
+        const blob = await new Promise<Blob | null>((resolve) =>
+          renderer.domElement.toBlob((b) => resolve(b), 'image/png'),
+        );
+        if (!blob) return null;
+        return new File([blob], 'viewport-3d-reference.png', { type: 'image/png' });
+      } catch {
+        return null;
+      }
+    });
 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(mount);
@@ -1856,6 +1873,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
     return () => {
       sceneDisposed = true;
+      onRegisterSnapshotCaptureRef.current?.(null);
       clearSnapGuides();
       walkRig.current = null;
       sceneRigRef.current = null;

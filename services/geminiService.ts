@@ -255,16 +255,16 @@ export const extractSpatialContextForRendering = async (
   }
 
   parts.push({
-    text: `請分析這張平面配置圖，專注於「${roomType}」這個空間，提取以下空間語境資訊：
+    text: `請分析這張平面配置圖，專注於「${roomType}」這個空間，提取精確的方位與空間語境資訊（嚴禁左右顛倒）：
 
-1. 建議拍攝視角：從哪個位置看、朝哪個方向、相機大約高度
-2. 空間尺寸估計：長×寬×天花板高度
-3. 採光：窗戶位置和自然光進入方向（幾點鐘方向）
-4. 門的位置：位於哪面牆、開向哪裡
-5. 現有家具配置：依據平面圖描述家具位置（靠哪面牆、置中等）
+1. 固定相機站位與朝向：明確說明相機站在哪一側（如南側入口）、朝哪一側看（如朝北牆看）、相機高度約 150 cm
+2. 相機視野中的左／正／右牆配置：明確列出「畫面左側牆面有什麼（窗/門/家具）」「畫面正面牆面有什麼」「畫面右側牆面有什麼」
+3. 空間尺寸估計：長×寬×天花板高度
+4. 採光方向：窗戶在相機視野的左側、正面或右側，自然光從哪一側進入
+5. 家具位置：依平面圖嚴格標示每件主要家具在畫面中的左／中／右位置
 
-請用簡潔的中文回答，格式如下（約60-80字）：
-視角：[描述]。空間：[長×寬×高估計]。採光：[窗戶方向和光線特性]。家具配置：[嚴格依據平面圖的家具位置描述]。`
+請用簡潔明確的中文回答（約 80–120 字）：
+相機視角：[站位與朝向]。視野方位：左牆[內容]；正面牆[內容]；右牆[內容]。空間：[長×寬×高]。採光：[窗位與進光方向]。家具配置：[依左右中對應平面圖位置]。`
   });
 
   const response = await generateContentWithRetry(() => generateContent({
@@ -286,20 +286,36 @@ export const generateDesign = async (config: DesignConfig): Promise<string> => {
     if (config.floorPlan) {
       const floorPlanPart = await fileToPart(config.floorPlan);
       parts.push(floorPlanPart);
-      imageReferenceInstruction += `Image ${imageCounter} is the FLOOR PLAN/BLUEPRINT. You must STRICTLY adhere to this spatial layout. Construct the 3D room with the exact wall configuration, door placements, and window locations shown in this blueprint. Do not hallucinate new walls or change the room shape.\n`;
+      imageReferenceInstruction += `Image ${imageCounter} is the TOP-DOWN 2D FLOOR PLAN. Strictly preserve its room proportions, wall geometry, door openings, and window positions. Do NOT mirror, flip horizontally, or relocate windows/doors to different walls.\n`;
       imageCounter++;
     }
 
-    // 2. Add Real Scenes (Reference)
+    // 2. Add 3D Perspective Viewport Snapshot (EXACT CAMERA & ORIENTATION ANCHOR)
+    if (config.reference3DSnapshot) {
+      const snapshotPart = await fileToPart(config.reference3DSnapshot);
+      parts.push(snapshotPart);
+      imageReferenceInstruction += `Image ${imageCounter} is the 3D MODEL VIEWPORT REFERENCE of this exact space. Use it as your STRICT spatial & orientation anchor: preserve the exact left-to-right wall arrangement, window/door wall sides, and placed furniture positions shown in this 3D model. Do NOT mirror, flip left/right, or rotate the room into a different orientation.\n`;
+      imageCounter++;
+    }
+
+    // 3. Add Real Scenes (Reference)
     if (config.realScenes && config.realScenes.length > 0) {
       for (const sceneFile of config.realScenes) {
          const scenePart = await fileToPart(sceneFile);
          parts.push(scenePart);
       }
-      imageReferenceInstruction += `Images ${imageCounter} to ${imageCounter + config.realScenes.length - 1} are REAL SCENE photos. Use these multiple angles to form a comprehensive understanding of the 3D space, ceiling height, and lighting context. Maintain the structural integrity observed in these photos while applying the new design.\n`;
+      imageReferenceInstruction += `Images ${imageCounter} to ${imageCounter + config.realScenes.length - 1} are REAL SCENE photos. STRICT VIEWPOINT LOCK: Keep the exact same camera angle, perspective, horizon line, and left-to-right wall/window/door positions observed in the real scene photo. NEVER mirror, flip horizontally, or switch to a different wall angle while applying the new design.\n`;
     }
 
-    // 3. Build rendering prompt
+    const structuredSpatialBlock = config.spatialLayoutBrief
+      ? `\nVERIFIED 3D LAYOUT & ORIENTATION (MUST MATCH EXACTLY, NO MIRRORING):\n${config.spatialLayoutBrief}\n`
+      : '';
+
+    const orientationGuard = `ORIENTATION & GEOMETRY LOCK:
+- Keep exact left-to-right spatial orientation of walls, windows, doors, and main furniture matching the reference images and spatial brief.
+- NEVER horizontally mirror the room, swap window/door walls, or invent a different viewpoint when a 3D reference or real photo is provided.`;
+
+    // 4. Build rendering prompt
     // Three modes:
     //   A. [AI_BRIEF] prefix  → full AI designer brief, skip roomType/style entirely
     //   B. [平面圖空間語境:]   → manual mode + pre-analysed spatial context
@@ -318,14 +334,15 @@ export const generateDesign = async (config: DesignConfig): Promise<string> => {
 
 DESIGN BRIEF (follow every specification exactly):
 ${cleanAIPrompt}
-
+${structuredSpatialBlock}
 CRITICAL INSTRUCTIONS:
 1. ROOM & STYLE: Strictly follow the room type, camera angle, and style described in the design brief above. Do NOT substitute with any other room type.
-2. SPATIAL ACCURACY: If a floor plan image is provided, use it to verify wall positions, window locations, and door openings.
-3. FURNITURE: Place furniture exactly as described — do not add or remove pieces.
-4. LIGHTING: Render natural light from the window direction stated.
-5. REALISM: Photo-realistic quality with accurate shadows, materials, and textures.
-6. OUTPUT: High-resolution 4:3 image.
+2. SPATIAL ACCURACY: Strictly verify wall positions, window locations, and door openings against the floor plan and 3D reference.
+3. FURNITURE: Place furniture on the exact same sides/walls as described — do not add, remove, or mirror pieces.
+4. LIGHTING: Render natural light entering from the exact window wall specified.
+5. REALISM: Photo-realistic architectural photography with accurate shadows, materials, and textures.
+6. OUTPUT: High-resolution 4:3 eye-level interior photograph (not a cutaway or isometric dollhouse).
+${orientationGuard}
 ${imageReferenceInstruction}`;
 
     } else if (hasSpatialCtx) {
@@ -337,28 +354,30 @@ Create a ${config.roomType} design in the style of ${config.style}.
 
 DESIGN DETAILS & SPATIAL CONTEXT:
 ${config.prompt}
-
+${structuredSpatialBlock}
 CRITICAL INSTRUCTIONS:
-1. SPATIAL ACCURACY: Strictly follow the [平面圖空間語境] data — camera angle, room dimensions, window/door positions, and furniture layout must match exactly.
-2. CAMERA: Use the exact viewpoint described in the spatial context.
-3. LIGHTING: Render natural light entering from the window direction specified.
-4. FURNITURE: Place furniture exactly as described in the floor plan analysis.
-5. REALISM: Photo-realistic quality with accurate shadows and material textures.
-6. OUTPUT: High-resolution 4:3 image.
+1. SPATIAL ACCURACY: Strictly follow the [平面圖空間語境] and verified 3D layout data — left/front/right walls, room dimensions, window/door sides, and furniture placement must match exactly.
+2. CAMERA: Use the exact eye-level viewpoint and facing direction described in the spatial context (or the real scene photo / 3D reference if provided).
+3. LIGHTING: Render natural light entering from the exact window wall specified.
+4. FURNITURE: Place furniture on the exact walls/sides described in the floor plan & 3D layout.
+5. REALISM: Photo-realistic architectural photography with accurate shadows and natural material textures.
+6. OUTPUT: High-resolution 4:3 eye-level interior photograph (not a cutaway or top-down view).
+${orientationGuard}
 ${imageReferenceInstruction}`;
 
     } else {
-      // Mode C: plain manual mode
+      // Mode C: plain manual mode (still grounded by structuredSpatialBlock & reference3DSnapshot when present)
       promptText = `Generate a high-quality photorealistic interior design visualization.
 
 TASK:
 Create a ${config.roomType} design in the style of ${config.style}.
 ${config.prompt ? `\nSPECIFIC DETAILS:\n${config.prompt}` : ''}
-
+${structuredSpatialBlock}
 CRITICAL INSTRUCTIONS:
-1. SPATIAL ACCURACY: The render must be an exact extrusion of the provided Floor Plan (if available).
-2. REALISM: Advanced ray-tracing style lighting, realistic shadows, and physical textures.
-3. COMPOSITION: High-resolution 4:3 image showing the best angle of the room.
+1. SPATIAL ACCURACY: Strictly match the wall configuration, window wall, door openings, and furniture placement from the provided floor plan, 3D model reference, or real photo.
+2. REALISM: Photorealistic natural daylight, soft architectural shadows, and authentic physical textures.
+3. COMPOSITION: High-resolution 4:3 eye-level interior photograph preserving the exact room orientation.
+${orientationGuard}
 ${imageReferenceInstruction}`;
     }
 
