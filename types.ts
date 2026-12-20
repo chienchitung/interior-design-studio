@@ -245,7 +245,13 @@ export type EmptyRoomFurnishingKey = FurnitureKind | `${FurnitureKind}#${number}
 export type FurnitureSize = { width: number; depth: number; height: number };
 export type FurnitureSizes = Partial<Record<EmptyRoomFurnishingKey,FurnitureSize & { footprint: EmptySpaceLayout['bounds'] }>>;
 
+export type PlanFurnitureProfile =
+  | { kind: 'dining'; topDepthRatio: number }
+  | { kind: 'media'; screenWidthRatio: number; screenWidthCm: number }
+  | { kind: 'coffee'; radiusFraction: number };
+
 export interface FloorPlanFurnitureTransform {
+  planProfile?: PlanFurnitureProfile;
   originCm?: Point2D;
   dimensions?: Partial<FurnitureSize>;
   sizeLocked?: boolean;

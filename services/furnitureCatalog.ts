@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { computeGlbNormalizationScale, createConfiguredGltfLoader } from './customGlbLoader.ts';
-import type { RenderQualityPreset } from './pbrMaterials.ts';
+import { furnitureSurface, type RenderQualityPreset } from './pbrMaterials.ts';
 
 /**
  * Semantic Blender material slot convention:
@@ -156,6 +156,29 @@ export function computeAssetFitScale(
   return { sx, sy, sz };
 }
 
+export function prepareCatalogUVs(mesh: THREE.Mesh) {
+  const geometry = mesh.geometry;
+  if (geometry.hasAttribute('uv') || Array.isArray(mesh.material)) return;
+  const slot = matchBlenderMaterialSlot(mesh.material.name);
+  if (slot !== 'mat_fabric' && slot !== 'mat_accent' && slot !== 'mat_wood') return;
+  // Some Blender cushions have no UVs. Project along their thinnest axis
+  // once on the cached template, keeping authored texture coordinates intact.
+  const position = geometry.getAttribute('position');
+  if (!position) return;
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox.getSize(new THREE.Vector3()).toArray();
+  const [a,b,c] = [0,1,2].sort((i,j) => size[j] - size[i]);
+  const uv = new Float32Array(position.count*2);
+  const repeat = slot === 'mat_wood' ? 1 : 3;
+  for (let i=0; i<position.count; i++) {
+    // Tilt the projection to avoid collapsing side faces to a line.
+    const side = position.getComponent(i,c);
+    uv[2*i] = (position.getComponent(i,a) + 0.45 * side)*repeat;
+    uv[2*i+1] = (position.getComponent(i,b) + 0.78 * side)*repeat;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
 /**
  * Applies active room DesignStyle colors & PBR tuning to any Blender `.glb` meshes
  * whose materials follow the semantic `mat_fabric / mat_accent / mat_wood / mat_metal / ...`
@@ -214,6 +237,14 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
         mat.color.setHex(palette.foliageHex ?? 0x4c7146);
         mat.roughness = Math.max(0.68, mat.roughness);
         mat.metalness = 0.0;
+      }
+      if (!mat.map && obj.geometry.hasAttribute('uv') &&
+          (slot === 'mat_wood' || slot === 'mat_fabric' || slot === 'mat_accent')) {
+        mat.map = furnitureSurface(slot === 'mat_wood' ? 'wood' : 'fabric');
+        if (!mat.normalMap && !mat.bumpMap) {
+          mat.bumpMap = mat.map;
+          mat.bumpScale = slot === 'mat_wood' ? 0.002 : 0.001;
+        }
       }
       mat.needsUpdate = true;
       return mat;
@@ -296,6 +327,7 @@ export async function loadCatalogFurnitureClone(
         root.position.z -= center.z;
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
+            prepareCatalogUVs(obj);
             obj.castShadow = true;
             obj.receiveShadow = true;
             if (obj.geometry) {

@@ -71,7 +71,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
   },
   {
     key: 'living_coffee_table',
-    name: '客廳圓形茶几',
+    name: '客廳茶几',
     icon: Coffee,
     category: 'core_furniture',
     recLabel: '客廳核心',
@@ -79,7 +79,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
   },
   {
     key: 'living_tv_console',
-    name: '客廳懸空電視櫃',
+    name: '客廳電視櫃',
     icon: Tv,
     category: 'core_furniture',
     recLabel: '電視牆',

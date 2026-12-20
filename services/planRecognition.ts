@@ -1,6 +1,8 @@
+import { mediaConsoleInFront } from './mediaSymbols.ts';
+import { coffeeTableInFront, measureDiningSet } from './tableSymbols.ts';
 import { hobCandidates } from './hobSymbols.ts';
 import { accessReviews } from './planAccess.ts';
-import { fitInitialPosition } from './floorPlanModel.ts';
+import { buildFloorPlanModel, fitInitialPosition } from './floorPlanModel.ts';
 import { wardrobeCandidates } from './wardrobeSymbols.ts';
 import {toiletCandidates} from './sanitarySymbols.ts';
 import { kindOf } from './furnitureSize.ts';
@@ -11,6 +13,7 @@ import type {
   EmptySpaceRoom,
   Point2D,
   RoomFurniture,
+  PlanFurnitureProfile,
 } from '../types';
 import { insidePolygon } from './planRooms.ts';
 import { collectRuns } from './planLinework.ts';
@@ -55,6 +58,7 @@ export interface SymbolMatch {
   center: Point2D;
   rotation: number;
   scale: number;
+  profile?: PlanFurnitureProfile;
   footprint?: { width: number; depth: number };
 }
 // Same symbol at nearby coordinates can come from several strokes or both
@@ -291,6 +295,29 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
   for (let i = 0; i < mask.length; i++) mask[i] = Number(pixels[i * 4] < 190 && pixels[i * 4 + 3] > 90);
   const runs = collectRuns(mask, width, height, Math.max(12, Math.round(18 / layout.scale.cmPerPixel)));
   const local = readFurnitureLines(layout, runs);
+  if (layout.scale.confidence === 'calibrated') {
+    const hasSofa = local.some(group => group.items.some(item => item.key === 'living_sofa'));
+    const pieces = hasSofa && layout.walls?.length ? buildFloorPlanModel(layout, 260).pieces : [];
+    for (const group of local) {
+      const room = layout.rooms.find(r => r.id === group.id)!;
+      const contains = (point: Point2D) => {
+        const p = modelPoint(layout, point);
+        return insidePolygon(room.polygon, p.x, p.y);
+      };
+      group.items = group.items.map(item =>
+        item.key === 'dining_set' ? measureDiningSet(item, runs, layout.scale.cmPerPixel) : item,
+      );
+      for (const sofa of group.items.filter(i => i.key === 'living_sofa').slice(0, 4)) {
+        const table = coffeeTableInFront(sofa, mask, runs, layout, contains);
+        const consoleUnit = mediaConsoleInFront(
+          sofa, runs, pieces, layout.scale.cmPerPixel, p => imagePoint(layout, p), contains,
+        );
+        for (const match of [table, consoleUnit]) {
+          if (match && !group.items.some(i => sameSymbol(layout, match, i))) group.items.push(match);
+        }
+      }
+    }
+  }
   const closets = reviewMatches(layout, wardrobeCandidates(layout, mask, runs));
   const kitchens = reviewMatches(layout, hobCandidates(layout, mask, runs));
   const sanitary = reviewMatches(layout, toiletCandidates(layout, mask, runs));
@@ -344,6 +371,7 @@ export function applySuggestions(layout: EmptySpaceLayout, furniture: RoomFurnit
       transforms[key] = {
         ...(originCm ? { planAnchorPx: imagePoint(layout, originCm) } : {}),
         planCenterPx: item.center,
+        ...(item.profile ? { planProfile: item.profile } : {}),
         rotationDeg: item.rotation,
         scale: item.scale,
         ...(item.footprint ? { dimensions: { ...item.footprint } } : {}),

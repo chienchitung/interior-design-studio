@@ -278,11 +278,29 @@ export function PlanRecognition({
                               y={(-depth * k) / 2}
                               width={width * k}
                               height={depth * k}
+                              rx={
+                                item.profile?.kind === 'coffee'
+                                  ? item.profile.radiusFraction * Math.min(width, depth) * k
+                                  : 0
+                              }
                               fill="#4f46e5"
                               fillOpacity=".16"
                               stroke="#4f46e5"
                               strokeWidth={size * 0.13}
                             />
+                            {item.profile?.kind === 'dining' && (
+                              <rect
+                                transform={`rotate(${-rotation})`}
+                                x={(-width * k) / 2}
+                                y={(-depth * k * item.profile.topDepthRatio) / 2}
+                                width={width * k}
+                                height={depth * k * item.profile.topDepthRatio}
+                                fill="#4f46e5"
+                                fillOpacity=".18"
+                                stroke="#4f46e5"
+                                strokeDasharray="5 3"
+                              />
+                            )}
                             <rect
                               x={-size * 1.9}
                               y={-size * 0.71}
@@ -542,11 +560,22 @@ export function PlanRecognition({
                           </span>
                         )}
                       {item.key === 'dining_set' && (
-                        <span className="block text-neutral-300">含椅子，採用整組預設尺寸</span>
+                        <span className="block text-neutral-300">
+                          {item.profile?.kind === 'dining' && item.footprint
+                            ? `桌面約 ${item.footprint.width} × ${Math.round(item.footprint.depth * item.profile.topDepthRatio * 10) / 10} cm`
+                            : '含椅子，採用整組預設尺寸'}
+                        </span>
+                      )}
+                      {item.profile?.kind === 'media' && item.footprint && (
+                        <span className="block text-neutral-300">
+                          螢幕寬約 {Math.round(item.profile.screenWidthCm)} cm · 高度依 16:9 推估
+                        </span>
                       )}
                       {item.footprint && (
                         <span className="block text-neutral-300">
-                          估寬 {item.footprint.width} × 深 {item.footprint.depth} cm · 高度用預設值
+                          {item.profile?.kind === 'dining' ? '含椅子' : ''}估寬 {item.footprint.width} × 深{' '}
+                          {item.footprint.depth} cm ·{' '}
+                          {item.profile?.kind === 'media' ? '櫃高用預設值' : '高度用預設值'}
                         </span>
                       )}
                     </span>

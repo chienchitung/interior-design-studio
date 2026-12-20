@@ -103,3 +103,20 @@ test('walkthrough checks the measured clear height after allowing for the frame'
   assert.equal(passable(180, 'open'), true);
   assert.equal(passable(179.9, 'open'), false);
 });
+
+test('entry framing keeps the standing point and skips targets behind walls or outside the preferred room', () => {
+  const entry = { id:'entry', x1:-300, x2:300, y1:250, y2:250, thicknessCm:12 };
+  const door = { ...opening, x:0, y:250, rotation:0, hostWallId:'entry' };
+  const polygon = [{x:-300,y:-250},{x:300,y:-250},{x:300,y:250},{x:-300,y:250}];
+  const room = (walls) => createWalkSpace(bounds,
+    buildFloorPlanModel({walls:[entry,...walls],openings:[door]},260).pieces,[],polygon);
+  const subject = { x:120, y:-50 };
+  const straight = room([]).spawn(polygon);
+  const framed = room([]).spawn(polygon,[subject]);
+  assert.deepEqual([framed.x,framed.z],[straight.x,straight.z]);
+  assert.ok(framed.yaw < -0.35 && framed.pitch < -0.2);
+  const blocked = room([{ ...entry,id:'partition',y1:40,y2:40 }]);
+  assert.deepEqual(blocked.spawn(polygon,[subject]),straight);
+  const halfRoom = polygon.map(p=>({...p,x:Math.min(p.x,60)}));
+  assert.deepEqual(room([]).spawn(halfRoom,[subject]),straight);
+});

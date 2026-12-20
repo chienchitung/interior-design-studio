@@ -804,62 +804,44 @@ export function createPlasterWallMaterial(colorHex = 0xede9e1): THREE.MeshStanda
   });
 }
 
-export function createWoodFurnitureMaterial(colorHex: number, roughness = 0.56): THREE.MeshStandardMaterial {
-  const map = getOrCreateCanvasTexture(`furn:wood:${colorHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
-    ctx.fillStyle = toHex(colorHex);
-    ctx.fillRect(0, 0, size, size);
-    const grad = ctx.createLinearGradient(0, 0, size, 0);
-    grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-    grad.addColorStop(0.5, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.12)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    ctx.lineWidth = 1.1;
-    for (let y = 4; y < size; y += 8) {
-      ctx.strokeStyle = y % 24 === 0 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.07)';
-      ctx.beginPath();
-      for (let x = 0; x <= size; x += 8) {
-        const py = y + Math.sin(x * 0.04 + y * 0.08) * 3;
-        if (x === 0) ctx.moveTo(x, py);
-        else ctx.lineTo(x, py);
+// Shared neutral maps keep the same grain and weave when the palette changes.
+// Both patterns repeat at the edges and are deterministic across sessions.
+export function furnitureSurface(kind: 'wood' | 'fabric') {
+  return getOrCreateCanvasTexture(`surface:${kind}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
+    const image = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = x * 2 * Math.PI / size, v = y * 2 * Math.PI / size;
+        const noise = seeded01(y * size + x) - 0.5;
+        let shade: number;
+        if (kind === 'wood') {
+          const warp = v + 0.045 * Math.sin(u + 3*v) + 0.013 * Math.sin(3*u - 4*v);
+          const latewood = Math.pow(0.5 + 0.5 * Math.sin(32 * warp + 2 * Math.sin(5 * warp)), 4);
+          shade = 245 + 6 * Math.sin(warp * 6) - 24 * latewood + 8 * noise;
+        } else {
+          const thread = Math.sin(64*u) * Math.sin(64*v);
+          shade = 239 + 13 * thread + 26 * noise + 4 * Math.sin(8*u + Math.sin(6*v));
+        }
+        const i = (y * size + x) * 4;
+        image.data[i] = image.data[i+1] = image.data[i+2] = shade;
+        image.data[i+3] = 255;
       }
-      ctx.stroke();
     }
+    ctx.putImageData(image,0,0);
   });
+}
+
+export function createWoodFurnitureMaterial(colorHex: number, roughness = 0.56): THREE.MeshStandardMaterial {
+  const map = furnitureSurface('wood');
   return new THREE.MeshStandardMaterial({
-    color: map ? 0xffffff : colorHex,
-    map,
-    bumpMap: map,
-    bumpScale: 0.012,
-    roughness,
-    metalness: 0.04,
-    envMapIntensity: 0.7,
+    color: colorHex, map, bumpMap: map, bumpScale: 0.002, roughness, metalness: 0.04, envMapIntensity: 0.7,
   });
 }
 
 export function createFabricFurnitureMaterial(colorHex: number, roughness = 0.88): THREE.MeshStandardMaterial {
-  const map = getOrCreateCanvasTexture(`furn:fabric:${colorHex}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
-    ctx.fillStyle = toHex(colorHex);
-    ctx.fillRect(0, 0, size, size);
-
-    for (let y = 0; y < size; y += 4) {
-      ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
-      ctx.fillRect(0, y, size, 1);
-    }
-    for (let x = 0; x < size; x += 5) {
-      ctx.fillStyle = x % 10 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-      ctx.fillRect(x, 0, 1, size);
-    }
-  });
+  const map = furnitureSurface('fabric');
   return new THREE.MeshStandardMaterial({
-    color: map ? 0xffffff : colorHex,
-    map,
-    bumpMap: map,
-    bumpScale: 0.014,
-    roughness,
-    metalness: 0.0,
-    envMapIntensity: 0.4,
+    color: colorHex, map, bumpMap: map, bumpScale: 0.001, roughness, metalness: 0, envMapIntensity: 0.4,
   });
 }
 
@@ -934,17 +916,16 @@ export function createContactShadowMesh(
 ): THREE.Mesh {
   const safeW = Math.max(0.24, widthM * 1.18);
   const safeD = Math.max(0.24, depthM * 1.18);
-  const map = getOrCreateCanvasTexture('contact-shadow:soft-rect:v1', 128, THREE.SRGBColorSpace, (ctx, size) => {
-    ctx.clearRect(0, 0, size, size);
-    const half = size / 2;
-    // Layered soft elliptical radial gradients create a smooth, natural penumbra
-    const outer = ctx.createRadialGradient(half, half, size * 0.08, half, half, half);
-    outer.addColorStop(0.0, 'rgba(20, 16, 12, 0.85)');
-    outer.addColorStop(0.45, 'rgba(20, 16, 12, 0.56)');
-    outer.addColorStop(0.75, 'rgba(20, 16, 12, 0.18)');
-    outer.addColorStop(1.0, 'rgba(20, 16, 12, 0.0)');
-    ctx.fillStyle = outer;
-    ctx.fillRect(0, 0, size, size);
+  const map = getOrCreateCanvasTexture('contact-shadow:rounded', 128, THREE.SRGBColorSpace, (ctx, size) => {
+    // A rounded rectangle reaches the feet and outer edges of long pieces.
+    const image = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dx = Math.max(0, Math.abs((2*x+1)/size-1)-0.55);
+      const dy = Math.max(0, Math.abs((2*y+1)/size-1)-0.55);
+      const t = Math.min(1, Math.hypot(dx,dy)/0.45);
+      image.data[(y*size+x)*4+3] = 220 * (1-t*t*(3-2*t));
+    }
+    ctx.putImageData(image, 0, 0);
   });
 
   const mat = new THREE.MeshBasicMaterial({

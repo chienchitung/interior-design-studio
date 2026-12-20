@@ -94,8 +94,8 @@ export interface CustomGlbSpec {
 
 const DEFAULT_LABELS: Record<string, string> = {
   living_sofa: '客廳核心沙發組',
-  living_coffee_table: '客廳圓形茶几',
-  living_tv_console: '客廳懸空電視櫃',
+  living_coffee_table: '客廳茶几',
+  living_tv_console: '客廳電視櫃',
   bedroom_bed: '臥室主床鋪',
   bedroom_stands: '床頭櫃一組',
   dining_set: '餐桌椅組',

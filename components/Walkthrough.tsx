@@ -167,7 +167,12 @@ export function Walkthrough({
     const preferredRoom =
       layout.rooms.find((r) => r.type === 'Living Room' || /客|廳/.test(r.name)) ??
       layout.rooms.slice().sort((a,b)=>(b.areaSqM??0)-(a.areaSqM??0))[0];
-    let pose: Pose | null = space.spawn(preferredRoom?.polygon);
+    const subjects = ['living_sofa', 'dining_set', 'bedroom_bed'].flatMap(kind =>
+      scene.children.filter(group => group.visible && group.userData.kind === kind)
+        .map(group => ({ x: group.position.x * 100, y: group.position.z * 100 })),
+    );
+    let pose: Pose | null = space.spawn(preferredRoom?.polygon, subjects);
+
     poseRef.current = pose;
     if (!pose) setHint('找不到可站立的位置，請點小地圖空白處或校正比例。');
     else {

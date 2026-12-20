@@ -280,7 +280,7 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) return null;
     return { dx: positive ? nx : -nx, dz: positive ? nz : -nz };
   }
-  function spawn(preferredPolygon?: Point2D[]): Pose | null {
+  function spawn(preferredPolygon?: Point2D[], subjects: Point2D[] = []): Pose | null {
     const width = bounds.maxX - bounds.minX, depth = bounds.maxY - bounds.minY;
     // Start inside the entry, including furnished homes. Require enough free
     // space ahead so the first view cannot be a close-up of a cabinet.
@@ -293,6 +293,21 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
         const x = p.x+dx*distance, z = p.z+dz*distance;
         if (clear(x,z) && segmentClear(x,z,x+dx*35,z+dz*35) &&
             (!furniture.length || segmentClear(x,z,x+dx*120,z+dz*120))) {
+          // Keep the entry position, but frame a visible piece of furniture
+          // when the view straight ahead would cut off the seating area.
+          for (const target of subjects) {
+            if (preferredPolygon?.length && !insidePolygon(preferredPolygon, target.x, target.y)) continue;
+            const tx = target.x - x, tz = target.y - z;
+            const distance = Math.hypot(tx, tz);
+            if (distance < 155 || distance > 560 || (dx * tx + dz * tz) / distance < 0.72) continue;
+            const ux = tx / distance, uz = tz / distance;
+            if (!segmentClear(x, z, x + ux * 85, z + uz * 85)) continue;
+            let visible = true;
+            for (let t = 0; t < distance; t += 10) {
+              if (!clear(x + ux * t, z + uz * t, true)) { visible = false; break; }
+            }
+            if (visible) return { x, z, yaw: Math.atan2(-tx, -tz), pitch: -Math.atan2(90, distance) };
+          }
           return {x,z,yaw:Math.atan2(-dx,-dz),pitch:-0.15};
         }
       }

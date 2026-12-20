@@ -1,3 +1,5 @@
+import { wallContactShadow } from '../services/roomShadows';
+import { buildCoffeeTable, fitDiningTop } from '../services/tableModels';
 import { StudioNavigation, type StudioControls, type StudioMenu } from './StudioNavigation';
 import { Route } from 'lucide-react';
 import { CirculationPlanner } from './CirculationPlanner';
@@ -254,7 +256,13 @@ const addFurnitureToScene = (
     }
   }
 
-  if (has('living_coffee_table')) {
+  const profile = transform?.planProfile;
+  if (has('living_coffee_table') && profile?.kind === 'coffee') {
+    const width = THREE.MathUtils.clamp(transform.dimensions?.width ?? 100, 60, 165);
+    const depth = THREE.MathUtils.clamp(transform.dimensions?.depth ?? 55, 34, 90);
+    buildCoffeeTable(group, width / 100, depth / 100, profile.radiusFraction, woodMat, metalMat);
+    group.children.forEach(child => { child.position.x += xAt(0.66); child.position.z += zAt(0.72) - 1.28; });
+  } else if (has('living_coffee_table')) {
     const x = xAt(0.66), z = zAt(0.72) - 1.28;
     // Chamfered round tabletop & slim lower tray
     addCylinder(group, 0.42, 0.41, 0.045, [x, 0.355, z], woodMat, 40);
@@ -279,8 +287,13 @@ const addFurnitureToScene = (
     // Thin-bezel TV with glossy screen & central stand
     addBox(group, [0.36, 0.018, 0.18], [x, 0.45, z - 0.04], metalMat, 0, 0.005);
     addBox(group, [0.08, 0.15, 0.03], [x, 0.53, z - 0.06], darkMat);
-    addBox(group, [1.46, 0.76, 0.032], [x, 0.94, z - 0.07], darkMat, 0, 0.01);
-    addBox(group, [1.41, 0.71, 0.008], [x, 0.94, z - 0.051], screenMat);
+    const tvWidth = profile?.kind === 'media' ? 1.7 * profile.screenWidthRatio : 1.46;
+    // Only the screen width is visible on plan. Keep the stand and infer a 16:9 panel.
+    const tvHeight = profile?.kind === 'media'
+      ? profile.screenWidthCm / 100 * 9 / 16 : 0.76;
+    const tvY = 0.56 + tvHeight / 2;
+    addBox(group, [tvWidth, tvHeight, 0.032], [x, tvY, z - 0.07], darkMat, 0, 0.01);
+    addBox(group, [tvWidth - 0.05, tvHeight - 0.05, 0.008], [x, tvY, z - 0.051], screenMat);
   }
 
   if (has('bedroom_bed')) {
@@ -325,9 +338,11 @@ const addFurnitureToScene = (
 
   if (has('dining_set')) {
     const x = xAt(0.38), z = zAt(0.64);
-    // Beveled wood tabletop with 4 refined tapered legs
-    addBox(group, [1.28, 0.055, 0.84], [x, 0.745, z], woodMat, 0, 0.02);
-    for (const lx of [-0.54, 0.54]) for (const lz of [-0.33, 0.33]) {
+    // The fallback and Blender set have different chair depths. Use each
+    // set's own envelope to preserve the tabletop-to-chair ratio.
+    const topDepth = profile?.kind === 'dining' ? 1.525 * profile.topDepthRatio : 0.84;
+    addBox(group, [1.28, 0.055, topDepth], [x, 0.745, z], woodMat, 0, 0.02);
+    for (const lx of [-0.54, 0.54]) for (const lz of [-topDepth * 0.39, topDepth * 0.39]) {
       addCylinder(group, 0.026, 0.018, 0.72, [x + lx, 0.36, z + lz], woodMat, 14);
     }
     const chairOffsets: Array<[number, number]> = transform?.planCenterPx
@@ -614,7 +629,7 @@ const addFurnitureToScene = (
     const span=bounds.getSize(new THREE.Vector3()).multiplyScalar(100);
     const base=kitchen ? modules[kitchen].base : has('wardrobe') ? wardrobeBase : {width:span.x,depth:span.z,height:span.y};
     const size=furnitureSize(base,transform);
-    group.userData={base,size,grounded};
+    group.userData={base,size,grounded,planProfile:profile};
     const { halfX, halfZ: halfY } = computeRotatedHalfExtents(size.width, size.depth, transform?.rotationDeg ?? 0);
     const anchor = transform?.originCm ?? (transform?.planAnchorPx
       ? modelPoint(layout, transform.planAnchorPx)
@@ -1643,6 +1658,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
+    const wallShadow = wallContactShadow(model.pieces, outline);
+    if (wallShadow) scene.add(wallShadow);
 
     const ceiling = new THREE.Mesh(slab.clone(),
       new THREE.MeshStandardMaterial({color:0xf5f2ec,roughness:0.95,side:THREE.BackSide}));
@@ -1968,8 +1985,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       groupsSnapshot.map(async (group) => {
         const kind = group.userData.kind as string;
         const baseSize = group.userData.base as FurnitureSize | undefined;
+        const profile = group.userData.planProfile as FloorPlanFurnitureTransform['planProfile'];
+        if ((kind === 'living_coffee_table' && profile?.kind === 'coffee') ||
+            (kind === 'living_tv_console' && profile?.kind === 'media')) return;
         const glbClone = await loadCatalogFurnitureClone(kind, renderQuality, slotPalette, baseSize);
         if (cancelled || !glbClone || !group.parent) return;
+        if (kind === 'dining_set' && profile?.kind === 'dining') fitDiningTop(glbClone, profile.topDepthRatio);
         const contactShadow = group.children.find((c) => c.userData?.isContactShadow) ?? null;
         for (const child of [...group.children]) {
           if (child === contactShadow || child instanceof THREE.Light) continue;
@@ -2335,7 +2356,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       mat.polygonOffsetUnits = -2;
       const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = 0.01;
+      // Above the slab/joints but under the contact shadows (4 mm).
+      mesh.position.y = 0.002;
       mesh.receiveShadow = true;
       group.add(mesh);
     }
