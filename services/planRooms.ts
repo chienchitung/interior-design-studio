@@ -156,7 +156,7 @@ export function recoverRoomCandidates(walls: EmptySpaceWall[]) {
       b = horizontal ? w.x2 : w.y2;
     if (Math.abs(b - a) < 75) return w;
     function extend(start: number, direction: number) {
-      let gap = Infinity;
+      let gap = Infinity, target = start, face = 0;
       for (const other of walls) {
         if (w === other) continue;
         const x1 = horizontal ? other.x1 : other.y1,
@@ -166,9 +166,15 @@ export function recoverRoomCandidates(walls: EmptySpaceWall[]) {
         if (axis < Math.min(y1, y2) || axis > Math.max(y1, y2)) continue;
         if (start >= Math.min(x1, x2) && start <= Math.max(x1, x2)) return start;
         const d = Math.min((x1 - start) * direction, (x2 - start) * direction);
-        if (d > 0) gap = Math.min(d, gap);
+        if (d > 0 && d < gap) {
+          gap = d;
+          // Match the exact coordinate used by traceRooms, not a rounded sum.
+          target = direction > 0 ? Math.min(x1, x2) : Math.max(x1, x2);
+          face = x1 === x2 ? Math.min(15, other.thicknessCm / 2) : 0;
+        }
       }
-      return gap >= 40 && gap <= 120 ? start + gap * direction : start;
+      // Limit the clear gap to the near face of a perpendicular wall.
+      return gap >= 40 && gap - face <= 120 ? target : start;
     }
     const lo = extend(Math.min(a, b), -1),
       hi = extend(Math.max(a, b), 1);

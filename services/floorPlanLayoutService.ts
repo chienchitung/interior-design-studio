@@ -1,4 +1,4 @@
-import { inferPlanScale, scaleFromGaps } from './planLearning.ts';
+import { inferPlanScale, scaleFromGaps, scaleFromJambs } from './doorScale.ts';
 import { traceRooms, recoverRoomCandidates } from './planRooms.ts';
 import { findDimensionHint } from './planDimensions.ts';
 import { collectRuns, readFramedPlan } from './planLinework.ts';
@@ -671,7 +671,7 @@ const buildLayoutIssues = (
       severity: 'warning',
       targetType: 'scale',
       title: '比例尚未校正',
-      detail: '目前用圖面長邊估算尺寸。請選一段已知長度的牆線輸入實際尺寸，3D 白模會同步縮放。',
+      detail: `找不到可靠的比例，暫以長邊 ${ASSUMED_LONG_SIDE_CM / 100} 公尺建立草圖。請選一段牆線輸入實際長度，校正全屋尺寸。`,
     });
   }
 
@@ -805,6 +805,7 @@ export const rescaleEmptySpaceLayout = (
     ],
     diagnostics: {
       ...layout.diagnostics,
+      assumedLongSideCm: undefined,
       averageWallConfidence: walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length),
     },
   };
@@ -1070,10 +1071,11 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     mask,hSourceMask,vSourceMask,width,height,horizontalBands,verticalBands,cpp,centerX,centerY,
     {minX,minY,maxX,maxY},
   );
-  // Bootstrap from raw interior gaps before cm-based wall filters can discard
-  // smaller doors on a large drawing. The probe is not applied as a scale.
+  // Bootstrap before cm-based wall filters can discard smaller openings.
   const longPx = Math.max(drawingW,drawingH);
-  const probe = dimensionHint ? undefined : scaleFromGaps({minX,minY,maxX,maxY},scan(1300/longPx));
+  const drawingBounds = { minX, minY, maxX, maxY };
+  const probe = dimensionHint ? undefined :
+    scaleFromJambs(mask, width, height, drawingBounds) ?? scaleFromGaps(drawingBounds, scan(1300 / longPx));
   const cmPerPixel = dimensionHint
     ? dimensionHint.lengths.reduce((a,b)=>a+b)/(dimensionHint.ticks.at(-1)!-dimensionHint.ticks[0])
     : probe ?? ASSUMED_LONG_SIDE_CM / longPx;
@@ -1192,7 +1194,10 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     }
   }
   const inferred = framed ? inferPlanScale(result) ?? probe : probe ?? inferPlanScale(result);
-  if (!inferred) return result;
+  if (!inferred) {
+    if (!dimensionHint) result.diagnostics.assumedLongSideCm = ASSUMED_LONG_SIDE_CM;
+    return result;
+  }
   const resized = rescaleEmptySpaceLayout(result,inferred/cmPerPixel);
   const scaleIssue = issues.find(i=>i.id==='scale-estimated');
   if (scaleIssue) scaleIssue.detail='已依門洞與格局推估比例，請用實際尺寸校正。';

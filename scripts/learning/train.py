@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 import numpy as np
 import shapely
-from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier
 
 # Only decode geometry and scalar constructors from these exact files.
 class GeometryReader(pickle.Unpickler):
@@ -41,9 +41,9 @@ def prepare(directory):
     ids = {n: k for k, group in json.loads(split.read_text()).items() for n in group}
     with ZipFile(archive) as f, f.open('ResPlan.pkl') as source:
         data = GeometryReader(source).load()
-    # Keep only training examples and held-out test plans; omit augmented copies.
-    output = {k: [] for k in ('train', 'test')}
-    raster_cases = []
+    # Keep validation separate for an additional check. Never fit on augmented copies.
+    output = {k: [] for k in ('train', 'test', 'val')}
+    raster_cases = {"test": [], "val": []}
     for p in data:
         group = ids[p['id']]
         if group not in output or not all(k in p for k in ['land','wall','area']):
@@ -56,22 +56,41 @@ def prepare(directory):
         cm = 100 * math.sqrt(p['area'] / land)
         if not 400 <= long * cm <= 3000:
             continue
-        if group == 'test' and 'door' in p and len(raster_cases) < 240:
-            raster_cases.append(dict(cm=long * cm, wall=shapely.geometry.mapping(p['wall']),
-                                window=shapely.geometry.mapping(p['window']) if 'window' in p else None))
         doors = spans(parts(p.get('door')))
         lengths = list(doors[:, 1] / long)
         rooms = []
+        left, top, right, bottom = p['wall'].bounds
         for name in ['living', 'bedroom', 'bathroom', 'kitchen', 'balcony']:
             geom = parts(p.get(name))
-            for (a, b), area in zip(spans(geom), shapely.area(geom)):
+            for (a, b), area, (x, y, u, v) in zip(spans(geom), shapely.area(geom), shapely.bounds(geom)):
                 sqm = area * cm**2 / 10000
-                if b > 0 and 1.2 <= sqm <= 120:
-                    rooms.append([name, sqm, a / b, area / long**2])
-        output[group].append((long*cm, short/long, lengths, rooms))
-    # Reserve the first 80 for raster pipeline development.
-    (directory / "raster-test.json").write_text(json.dumps(raster_cases[80:]))
+                if a > 0 and 1.2 <= sqm <= 120:
+                    # Keep this feature order in sync with roomFeatures in planLearning.ts.
+                    inset = min(x-left, y-top, right-u, bottom-v)
+                    offset = max(abs((x+u-left-right)/(right-left)), abs((y+v-top-bottom)/(bottom-top)))
+                    rooms.append([name, sqm, a/b, area/long**2, area/(a*b), inset/long, offset, short/long])
+        plan = (long*cm, short/long, lengths, rooms)
+        output[group].append(plan)
+        if group in raster_cases and 'door' in p and len(raster_cases[group]) < 540:
+            raster_cases[group].append((signature(plan), dict(
+                cm=long*cm, wall=shapely.geometry.mapping(p['wall']),
+                window=shapely.geometry.mapping(p['window']) if 'window' in p else None)))
+    # Preserve the original raster benchmark order and hold back the first 80 development plans.
+    seen = {signature(p) for p in output['train']}
+    for group in ('test', 'val'):
+        output[group] = [p for p in output[group] if signature(p) not in seen]
+    cases = [case for _, case in raster_cases['test']]
+    (directory / 'raster-test.json').write_text(json.dumps(cases[80:240]))
+    (directory / 'raster-460.json').write_text(json.dumps(cases[80:540]))
+    validation = [case for key, case in raster_cases['val'] if key not in seen]
+    (directory / 'raster-val.json').write_text(json.dumps(validation[:200]))
     return output
+
+
+def signature(plan):
+    _, aspect, widths, rooms = plan
+    return (round(aspect, 3), tuple(sorted(round(w, 3) for w in widths)),
+            tuple(sorted((n, round(a, 3), round(r, 3)) for n, _, a, r, *_ in rooms)))
 
 
 def scale_features(data):
@@ -106,46 +125,55 @@ def fit_scale(train, test):
     return coef.round(8).tolist()
 
 
-def fit_rooms(train, test):
-    def samples(data):
-        rows = [r for _,_,_,rooms in data for r in rooms]
-        return np.array([r[1:] for r in rows]), np.array([r[0] for r in rows])
-    x, y = samples(train)
-    tx, ty = samples(test)
-    clf = DecisionTreeClassifier(max_depth=5, min_samples_leaf=200, random_state=42).fit(x,y)
-    proba = clf.predict_proba(tx)
-    accepted = proba.max(axis=1) >= .6
-    correct = clf.predict(tx) == ty
-    print('Rooms train/test',len(y),len(ty),'accuracy',correct.mean(),
-          'accepted',accepted.sum(),'accuracy',correct[accepted].mean())
-    t = clf.tree_
+def room_samples(plans):
+    rows = [r for _, _, _, rooms in plans for r in rooms]
+    return np.array([r[1:] for r in rows]), np.array([r[0] for r in rows])
+
+
+def encode_tree(tree):
+    # sklearn 1.7.2 stores the learning rate in the leaf values. Each tree
+    # is pre-order: left child follows the split, right child uses an offset.
     nodes = []
-    for i, f in enumerate(t.feature):
-        if f < 0:
-            scores = t.value[i][0]
-            nodes.append([str(clf.classes_[scores.argmax()]),round(float(scores.max()/scores.sum()),5)])
+    for i, node in enumerate(tree.nodes):
+        if node['is_leaf']:
+            nodes.extend([-1, float(node['value']), 0])
         else:
-            nodes.append([int(f),round(float(t.threshold[i]),7),int(t.children_left[i]),int(t.children_right[i])])
-    return nodes
+            assert node['left'] == i + 1 and not node['is_categorical']
+            nodes.extend([int(node['feature_idx']), float(node['num_threshold']), 3*(int(node['right'])-i)])
+    return json.dumps(nodes, separators=(',', ':'))
+
+
+def fit_rooms(data, directory):
+    x, y = room_samples(data['train'])
+    model = HistGradientBoostingClassifier(max_iter=80, max_leaf_nodes=15, random_state=42).fit(x, y)
+    print('Training rooms', len(y))
+    for group in ('test', 'val'):
+        tx, ty = room_samples(data[group])
+        scores = model.predict_proba(tx)
+        accepted = scores.max(axis=1) >= .6
+        correct = model.classes_[scores.argmax(axis=1)] == ty
+        print(group, len(ty), 'accuracy', correct.mean(), 'accepted', accepted.sum(),
+              'accuracy', correct[accepted].mean())
+        print({name: round(float(correct[ty == name].mean()), 5) for name in model.classes_})
+        # Temporary reference data for checking browser inference, not for deployment.
+        (directory / f'rooms-{group}.json').write_text(json.dumps(
+            dict(features=tx.tolist(), scores=scores.tolist(), labels=ty.tolist())))
+    trees = [encode_tree(tree) for stage in model._predictors for tree in stage]
+    return ('export const roomLabels = ' + json.dumps(model.classes_.tolist()) + ' as const;\n'
+            + 'export const roomBias = ' + json.dumps(model._baseline_prediction[0].tolist()) + ';\n'
+            + 'export const roomTrees: number[][] = [\n'
+            + ''.join('  ' + t + ',\n' for t in trees) + '];\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('data',type=Path)
-    args=parser.parse_args()
+    parser.add_argument('data', type=Path)
+    args = parser.parse_args()
     data = prepare(args.data)
-    # Filter test geometries identical up to normalized size rounding and reflection.
-    def signature(plan):
-        _, aspect, widths, rooms = plan
-        return (round(aspect,3), tuple(sorted(round(w,3) for w in widths)),
-                tuple(sorted((n,round(a,3),round(r,3)) for n,_,a,r in rooms)))
-    seen = {signature(p) for p in data['train']}
-    test = [p for p in data['test'] if signature(p) not in seen]
-    print('Plans',len(data['train']),len(test),'excluded test overlaps',len(data['test'])-len(test))
-    coef = fit_scale(data['train'],test)
-    tree = fit_rooms(data['train'],test)
-    target = Path(__file__).resolve().parents[2]/'services'/'planWeights.ts'
-    target.write_text('// Generated by scripts/learning/train.py from ResPlan (CC BY 4.0). See scripts/learning/README.md.\n'
-        + 'export const scaleWeights = '+json.dumps(coef)+';\n'
-        + 'export const roomTree: ([number, number, number, number] | [string, number])[] = [\n'
-        + ''.join('  '+json.dumps(node)+',\n' for node in tree)+'];\n')
+    print('Plans', {key: len(rows) for key, rows in data.items()})
+    coef = fit_scale(data['train'], data['test'])
+    rooms = fit_rooms(data, args.data)
+    target = Path(__file__).resolve().parents[2] / 'services'
+    header = '// Generated by scripts/learning/train.py from ResPlan (CC BY 4.0). See scripts/learning/README.md.\n'
+    (target / 'planWeights.ts').write_text(header + 'export const scaleWeights = ' + json.dumps(coef) + ';\n')
+    (target / 'roomWeights.ts').write_text(header + rooms)

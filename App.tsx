@@ -1,5 +1,4 @@
 import { PlanStart, type PlanIntent } from './components/PlanStart';
-import { AutoLayout } from './components/AutoLayout';
 import { KitchenOptions } from './components/KitchenOptions';
 import { isKitchen, type KitchenShape } from './services/kitchen';
 import { duplicateFurniture, kindOf, type SizePreview } from './services/furnitureSize';
@@ -40,6 +39,7 @@ import {
   type SnapshotChangeKind,
 } from './services/historyCoalesce';
 
+const AutoLayout = lazy(() => import('./components/AutoLayout').then(m => ({ default: m.AutoLayout })));
 const VideoPlanWizard = lazy(() => import('./components/VideoPlanWizard').then(m => ({default:m.VideoPlanWizard})));
 const FloorPlanEmptyViewer = lazy(() =>
   import('./components/FloorPlanEmptyViewer').then(m => ({ default: m.FloorPlanEmptyViewer }))
@@ -2442,20 +2442,22 @@ const App: React.FC = () => {
                             </div>
                           </div>
                           {planFlow === 'design' && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
-                            <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
-                              height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
-                              style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
-                              close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
-                              apply={(furniture, furnitureStyle, updated) => {
-                                setFloorPlanLayout(updated);
-                                setRoomFurniture(furniture);
-                                setScenePrefs(prev=>({...prev,furnitureStyle}));
-                                setSelectedFloorPlanFurnitureKey(null);
-                                setSelectedFloorPlanRoomId(null);
-                                setShowFloorPlanFurnishingPanel(false);
-                                setFloorPlanLayoutError(null);
-                              }}
-                            />
+                            <Suspense fallback={<div role="status" className="fixed inset-0 z-[250] grid place-items-center bg-black/80 text-white">載入空間配置工具…</div>}>
+                              <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
+                                height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
+                                style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
+                                close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
+                                apply={(furniture, furnitureStyle, updated) => {
+                                  setFloorPlanLayout(updated);
+                                  setRoomFurniture(furniture);
+                                  setScenePrefs(prev=>({...prev,furnitureStyle}));
+                                  setSelectedFloorPlanFurnitureKey(null);
+                                  setSelectedFloorPlanRoomId(null);
+                                  setShowFloorPlanFurnishingPanel(false);
+                                  setFloorPlanLayoutError(null);
+                                }}
+                              />
+                            </Suspense>
                           )}
                           {planFlow === 'restore' && config.floorPlan && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
                             <PlanRecognition

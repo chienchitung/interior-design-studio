@@ -159,7 +159,7 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
           <summary className="cursor-pointer font-semibold text-white">
             核對 {layout.rooms.length} 間房的用途
           </summary>
-          <p className="my-2 text-neutral-400">未指定用途由本機推估。可改選「保留空間」跳過該區。</p>
+          <p className="my-2 text-neutral-400">系統會依格局和家具推估用途。無法判斷的區域會先保留，你可以手動改選。</p>
           {multipleKitchens && <p className="mb-2 text-amber-200">有多間廚房，請對照原圖確認衛浴與廚房。</p>}
           {layout.rooms.map((r, i) => (
             <label key={r.id} className="mt-1 flex items-center gap-2">
@@ -190,7 +190,13 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
       )}
       {layout.scale.confidence !== 'calibrated' && (
         <p className="text-amber-200">
-          {layout.diagnostics.scaleFromDoors ? '比例由門洞推估。' : '比例尚未校正。'}
+          {layout.dimensionHint
+            ? '比例由圖面標註推估。'
+            : layout.diagnostics.scaleFromDoors
+              ? '比例由門洞推估。'
+              : layout.diagnostics.assumedLongSideCm
+                ? `無法判斷比例，暫用長邊 ${layout.diagnostics.assumedLongSideCm / 100} 公尺。`
+                : '比例尚未校正。'}
           請先核對實際長度，避免家具比例失真。
         </p>
       )}

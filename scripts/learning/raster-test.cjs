@@ -61,18 +61,26 @@ const { chromium } = require('playwright');
       const ar = a.sort((x, y) => x - y);
       return (ar[Math.floor(a.length / 2)] + ar[Math.floor((a.length - 1) / 2)]) / 2;
     };
-    for (const rows of [ok, used])
+    if (ok.length !== results.length || !ok.length) process.exitCode = 1;
+    for (const rows of [ok, used]) {
+      if (!rows.length) continue;
+      const errors = rows.map((r) => (100 * Math.abs(r.size - r.cm)) / r.cm);
       console.log(
         rows.length,
         'rooms',
         rows.filter((r) => r.n).length,
         'inferred',
         rows.filter((r) => r.inferred).length,
-        'before',
+        'fixed7mMedianPct',
         median(rows.map((r) => (100 * Math.abs(700 - r.cm)) / r.cm)),
-        'after',
-        median(rows.map((r) => (100 * Math.abs(r.size - r.cm)) / r.cm)),
+        'medianPct',
+        median(errors),
+        'within10Pct',
+        errors.filter((e) => e <= 10).length,
+        'worstPct',
+        Math.max(...errors),
       );
+    }
   } finally {
     await b.close();
   }
