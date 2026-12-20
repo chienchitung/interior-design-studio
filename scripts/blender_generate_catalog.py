@@ -720,14 +720,14 @@ def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
         )
         seats.append(seat)
 
-    # 3 tailored angled backrest cushions with perimeter piping & organic lean crease
+    # 3 tailored angled backrest cushions leaning naturally BACK toward -Y back shell (+X rot moves +Z toward -Y)
     for idx, cx in enumerate((-0.652, 0.0, 0.652)):
         add_tailored_cushion(
             f"BackCushion_{idx}",
             (0.620, 0.19, 0.44),
-            (cx, -0.245, 0.625),
+            (cx, -0.255, 0.625),
             mats["fabric"],
-            rot=(-0.16, 0.0, 0.0),
+            rot=(0.15, 0.0, 0.0),
             puff=0.16,
             seam_pinch=0.07,
             wrinkle_amp=0.008,
@@ -737,24 +737,14 @@ def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
             piping_axis="y",
         )
 
-    # 3 realistic pinched knife-edge throw pillows with corner ears, piped edges & soft karate-chop top
+    # Interior-stylist asymmetric 2+1 throw pillow composition:
+    # +X rot reclines top (+Z) cleanly BACK against the -Y backrest; bottom sits firmly on seat cushion top (~0.47m)
     add_pinched_pillow(
         "ThrowPillow_L",
-        (0.42, 0.15, 0.40),
-        (-0.73, -0.055, 0.635),
+        (0.44, 0.145, 0.41),
+        (-0.76, -0.095, 0.625),
         mats["accent"],
-        rot=(-0.24, 0.09, 0.36),
-        karate_chop=0.14,
-        wrinkle_amp=0.011,
-        piping=True,
-        flat_axis="y",
-    )
-    add_pinched_pillow(
-        "ThrowPillow_R",
-        (0.42, 0.15, 0.40),
-        (0.70, -0.055, 0.635),
-        mats["accent"],
-        rot=(-0.22, -0.09, -0.34),
+        rot=(0.28, 0.05, -0.42),
         karate_chop=0.13,
         wrinkle_amp=0.011,
         piping=True,
@@ -762,27 +752,38 @@ def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
     )
     add_pinched_pillow(
         "ThrowPillow_Mid",
-        (0.40, 0.14, 0.30),
-        (-0.42, 0.045, 0.595),
+        (0.42, 0.125, 0.28),
+        (-0.48, 0.025, 0.565),
         mats["linen_warm"],
-        rot=(-0.28, 0.06, 0.16),
-        karate_chop=0.09,
+        rot=(0.34, 0.04, -0.18),
+        karate_chop=0.08,
         wrinkle_amp=0.009,
         piping=True,
         flat_axis="y",
     )
+    add_pinched_pillow(
+        "ThrowPillow_R",
+        (0.42, 0.14, 0.40),
+        (0.64, -0.10, 0.62),
+        mats["accent"],
+        rot=(0.27, -0.05, 0.36),
+        karate_chop=0.12,
+        wrinkle_amp=0.011,
+        piping=True,
+        flat_axis="y",
+    )
 
-    # Real Blender Cloth-simulated throw blanket draped over the right armrest (+X)
+    # Real Blender Cloth-simulated throw blanket casually draped over the front half of right armrest (+X)
     simulate_cloth_drape(
         name="ThrowBlanket",
         colliders=[arms[1], seats[2], deck],
         mat=mats["accent"],
         grid_nx=22,
         grid_ny=16,
-        size_x=0.78,
-        size_y=0.52,
-        start_loc=(1.08, 0.04, 0.72),
-        start_rot=(0.0, 0.12, 0.08),
+        size_x=0.76,
+        size_y=0.48,
+        start_loc=(1.07, 0.11, 0.71),
+        start_rot=(0.0, 0.12, 0.10),
         frames=22,
         thickness=0.011,
         bending=1.2,
@@ -794,7 +795,7 @@ def build_bedroom_bed(mats: Dict[str, bpy.types.Material]) -> None:
     """
     Scandinavian solid-oak & upholstered queen bed (1.66m x 2.12m x 1.05m) with
     real Blender Cloth-simulated duvet, crisp folded-over white sheet cuff, naturally
-    draped bed runner cascading down both sides, and pinched knife-edge pillows.
+    draped bed runner cascading down both sides, and boutique 2+2+1 layered pillows.
     Headboard at Blender +Y (= glTF -Z), foot of bed at Blender -Y (= glTF +Z).
     """
     # Solid-oak bed frame with beveled perimeter rails
@@ -887,30 +888,45 @@ def build_bedroom_bed(mats: Dict[str, bpy.types.Material]) -> None:
         asymmetry=0.009,
     )
 
-    # 2 plump pinched sleeping pillows + 2 styled pinched accent cushions propped against headboard (+Y)
+    # Boutique Scandinavian 2 + 2 + 1 layered pillow composition:
+    # Headboard is at +Y, so NEGATIVE X rotation tilts top (+Z) cleanly BACK against the headboard!
     for side in (-1, 1):
+        # Back layer: 2 crisp white Euro/king pillows propped upright against the upholstered headboard
         add_pinched_pillow(
-            f"SleepPillow_{side}",
-            (0.64, 0.44, 0.17),
-            (side * 0.37, 0.70, 0.585),
+            f"BackEuroPillow_{side}",
+            (0.62, 0.16, 0.46),
+            (side * 0.37, 0.76, 0.69),
             mats["linen"],
-            rot=(0.24, 0.0, side * -0.05),
-            karate_chop=0.05,
-            wrinkle_amp=0.010,
-            piping=True,
-            flat_axis="z",
-        )
-        add_pinched_pillow(
-            f"AccentPillow_{side}",
-            (0.42, 0.15, 0.38),
-            (side * 0.32, 0.49, 0.695),
-            mats["accent"],
-            rot=(0.30, 0.0, side * -0.15),
-            karate_chop=0.14,
-            wrinkle_amp=0.011,
+            rot=(-0.22, 0.0, side * 0.03),
+            karate_chop=0.06,
+            wrinkle_amp=0.009,
             piping=True,
             flat_axis="y",
         )
+        # Mid layer: 2 warm oat-linen sleeping pillows reclining softly in front
+        add_pinched_pillow(
+            f"SleepPillow_{side}",
+            (0.58, 0.15, 0.38),
+            (side * 0.36, 0.60, 0.645),
+            mats["linen_warm"],
+            rot=(-0.34, 0.0, side * 0.06),
+            karate_chop=0.08,
+            wrinkle_amp=0.010,
+            piping=True,
+            flat_axis="y",
+        )
+    # Front hero accent: 1 centered sage lumbar bolster resting solidly against the mid pillows & sheet cuff
+    add_pinched_pillow(
+        "LumbarPillow_Center",
+        (0.64, 0.14, 0.27),
+        (0.015, 0.44, 0.60),
+        mats["accent"],
+        rot=(-0.40, 0.0, -0.04),
+        karate_chop=0.09,
+        wrinkle_amp=0.010,
+        piping=True,
+        flat_axis="y",
+    )
 
 
 def build_wishbone_chair(
@@ -1017,20 +1033,30 @@ def build_dining_set(mats: Dict[str, bpy.types.Material]) -> None:
     )):
         add_tapered_cylinder(f"TableLeg_{i}", 0.020, 0.032, 0.73, (lx, ly, 0.365), mats["wood"], rot=(rx, ry, 0.0), verts=18)
 
-    # Subtle ceramic fruit bowl centerpiece on table
+    # Slender warm-linen table runner + ceramic fruit bowl & fluted bud vase centerpiece
+    add_beveled_box("TableRunner", (1.28, 0.28, 0.005), (0.0, 0.0, 0.768), mats["linen_warm"], bevel=0.002)
     add_lathe_object(
         "TableBowl",
         [(0.05, 0.0), (0.11, 0.02), (0.135, 0.06), (0.125, 0.068), (0.10, 0.026), (0.04, 0.012)],
-        (0.0, 0.0, 0.766),
+        (-0.08, 0.01, 0.770),
         mats["ceramic"],
         segments=28,
     )
+    add_lathe_object(
+        "TableVase",
+        [(0.032, 0.0), (0.054, 0.05), (0.048, 0.11), (0.026, 0.155), (0.030, 0.168), (0.022, 0.164)],
+        (0.14, -0.02, 0.770),
+        mats["ceramic"],
+        segments=24,
+        flutes=10,
+        flute_depth=0.045,
+    )
 
-    # 4 Scandinavian wishbone chairs tucked neatly along the two long sides (±Y)
-    build_wishbone_chair("Chair_N1", (-0.34, 0.54, 0.0), math.pi, mats)
-    build_wishbone_chair("Chair_N2", (0.34, 0.54, 0.0), math.pi, mats)
-    build_wishbone_chair("Chair_S1", (-0.34, -0.54, 0.0), 0.0, mats)
-    build_wishbone_chair("Chair_S2", (0.34, -0.54, 0.0), 0.0, mats)
+    # 4 Scandinavian wishbone chairs tucked along ±Y with subtle lived-in micro-angles (±3°–5°)
+    build_wishbone_chair("Chair_N1", (-0.34, 0.54, 0.0), math.pi + 0.06, mats)
+    build_wishbone_chair("Chair_N2", (0.34, 0.54, 0.0), math.pi - 0.05, mats)
+    build_wishbone_chair("Chair_S1", (-0.34, -0.54, 0.0), -0.05, mats)
+    build_wishbone_chair("Chair_S2", (0.34, -0.54, 0.0), 0.08, mats)
 
 
 def build_plant(mats: Dict[str, bpy.types.Material]) -> None:
@@ -1184,6 +1210,20 @@ def build_bath_tub(mats: Dict[str, bpy.types.Material]) -> None:
         bevel_res=4,
     )
 
+    # Scandinavian solid-oak spa bath caddy resting across rim with rolled towel & candle
+    add_beveled_box("TubCaddy", (0.20, 0.76, 0.022), (0.26, 0.0, 0.604), mats["wood"], bevel=0.006)
+    add_tapered_cylinder(
+        "TubTowelRoll", 0.044, 0.044, 0.16,
+        (0.25, -0.14, 0.655), mats["linen"], rot=(0.0, math.pi * 0.5, 0.12), verts=20,
+    )
+    add_lathe_object(
+        "TubCandle",
+        [(0.032, 0.0), (0.036, 0.045), (0.035, 0.072), (0.030, 0.072), (0.028, 0.012)],
+        (0.27, 0.14, 0.615),
+        mats["accent"],
+        segments=20,
+    )
+
 
 def build_bath_toilet(mats: Dict[str, bpy.types.Material]) -> None:
     """
@@ -1298,14 +1338,30 @@ def build_office_desk(mats: Dict[str, bpy.types.Material]) -> None:
     add_beveled_box("MonitorNeck", (0.042, 0.026, 0.18), (0.0, 0.37, 0.86), mats["metal"], bevel=0.006, rot=(-0.12, 0.0, 0.0))
     add_beveled_box("MonitorBody", (0.62, 0.022, 0.35), (0.0, 0.34, 1.05), mats["dark"], bevel=0.008)
     add_beveled_box("MonitorScreen", (0.59, 0.008, 0.32), (0.0, 0.326, 1.05), mats["screen"], bevel=0.002)
-    # Compact keyboard
+    # Compact keyboard + minimalist mouse + notebook + ceramic mug & brass pen cup
     add_beveled_box("Keyboard", (0.31, 0.11, 0.012), (-0.04, 0.08, 0.774), mats["ceramic"], bevel=0.004)
+    add_beveled_box("DeskMouse", (0.056, 0.095, 0.022), (0.20, 0.07, 0.779), mats["ceramic"], bevel=0.010)
+    add_beveled_box("DeskNotebook", (0.16, 0.22, 0.014), (-0.46, 0.11, 0.770), mats["linen_warm"], bevel=0.003, rot=(0.0, 0.0, -0.10))
+    add_lathe_object(
+        "DeskMug",
+        [(0.032, 0.0), (0.038, 0.042), (0.037, 0.082), (0.032, 0.082), (0.028, 0.010)],
+        (0.45, 0.08, 0.763),
+        mats["ceramic"],
+        segments=20,
+    )
+    add_lathe_object(
+        "DeskPenCup",
+        [(0.030, 0.0), (0.034, 0.095), (0.030, 0.098), (0.026, 0.010)],
+        (0.50, 0.25, 0.763),
+        mats["metal"],
+        segments=20,
+    )
 
-    # Sculptural Scandinavian molded-shell desk chair on 5-star swivel base at -Y (facing +Y)
+    # Sculptural Scandinavian molded-shell desk chair on 5-star swivel base at -Y (facing +Y, slight casual swivel)
     cy = -0.44
     add_tapered_cylinder("ChairColumn", 0.024, 0.022, 0.35, (0.0, cy, 0.24), mats["metal"], verts=16)
     for k in range(5):
-        a = (k / 5.0) * math.tau
+        a = (k / 5.0) * math.tau + 0.18
         add_curve_tube(
             f"ChairStarLeg_{k}",
             [(0.0, cy, 0.09), (math.cos(a) * 0.26, cy + math.sin(a) * 0.26, 0.045)],
@@ -1317,33 +1373,44 @@ def build_office_desk(mats: Dict[str, bpy.types.Material]) -> None:
         add_tapered_cylinder(f"ChairCaster_{k}", 0.022, 0.022, 0.038, (math.cos(a) * 0.26, cy + math.sin(a) * 0.26, 0.022), mats["dark"], verts=12)
 
     # Upholstered contoured seat + curved wraparound shell backrest
-    add_plush_cushion("DeskChairSeat", (0.48, 0.45, 0.075), (0.0, cy, 0.445), mats["fabric"], puff=0.18, wrinkle_amp=0.004, subdiv_cuts=3)
-    add_curve_tube(
-        "DeskChairBackShell",
-        [
-            (-0.24, cy + 0.12, 0.62),
-            (-0.25, cy - 0.08, 0.72),
-            (-0.16, cy - 0.22, 0.84),
-            (0.0, cy - 0.25, 0.87),
-            (0.16, cy - 0.22, 0.84),
-            (0.25, cy - 0.08, 0.72),
-            (0.24, cy + 0.12, 0.62),
-        ],
-        radius=0.036,
-        mat=mats["fabric"],
-        resolution=12,
-        bevel_res=6,
+    chair_parts: List[bpy.types.Object] = []
+    chair_parts.append(
+        add_plush_cushion("DeskChairSeat", (0.48, 0.45, 0.075), (0.0, cy, 0.445), mats["fabric"], puff=0.18, wrinkle_amp=0.004, subdiv_cuts=3)
     )
-    add_plush_cushion(
-        "DeskChairLumbar", (0.38, 0.07, 0.34), (0.0, cy - 0.21, 0.68),
-        mats["fabric"], rot=(0.14, 0.0, 0.0), puff=0.18, wrinkle_amp=0.004, subdiv_cuts=3,
+    chair_parts.append(
+        add_curve_tube(
+            "DeskChairBackShell",
+            [
+                (-0.24, cy + 0.12, 0.62),
+                (-0.25, cy - 0.08, 0.72),
+                (-0.16, cy - 0.22, 0.84),
+                (0.0, cy - 0.25, 0.87),
+                (0.16, cy - 0.22, 0.84),
+                (0.25, cy - 0.08, 0.72),
+                (0.24, cy + 0.12, 0.62),
+            ],
+            radius=0.036,
+            mat=mats["fabric"],
+            resolution=12,
+            bevel_res=6,
+        )
     )
+    chair_parts.append(
+        add_plush_cushion(
+            "DeskChairLumbar", (0.38, 0.07, 0.34), (0.0, cy - 0.21, 0.68),
+            mats["fabric"], rot=(0.14, 0.0, 0.0), puff=0.18, wrinkle_amp=0.004, subdiv_cuts=3,
+        )
+    )
+    # Casual 11-degree lived-in chair swivel around its column center (0, cy, 0)
+    swivel_m = Matrix.Translation((0.0, cy, 0.0)) @ Euler((0.0, 0.0, 0.19), "XYZ").to_matrix().to_4x4() @ Matrix.Translation((0.0, -cy, 0.0))
+    for part in chair_parts:
+        part.matrix_world = swivel_m @ part.matrix_world
 
 
 def build_living_coffee_table(mats: Dict[str, bpy.types.Material]) -> None:
     """
     Nordic circular double-tier bevelled oak coffee table (0.94m x 0.94m x 0.40m)
-    with splayed tapered legs and sculpted ceramic tray + sculptural bowl.
+    with splayed tapered legs and styled tray, stacked art books, ceramic bud vase, and lower shelf magazines.
     """
     # Chamfered round upper tabletop (lathed for clean architectural bevel)
     add_lathe_object(
@@ -1376,22 +1443,35 @@ def build_living_coffee_table(mats: Dict[str, bpy.types.Material]) -> None:
         )
         add_tapered_cylinder(f"CoffeeFoot_{i}", 0.013, 0.015, 0.048, (ca * 0.352, sa * 0.352, 0.024), mats["metal"], verts=14)
 
-    # Ceramic tray + minimalist coffee-table book + small vessel
+    # Styled ceramic tray + scented candle vessel + sculptural bud vase
     add_lathe_object(
         "CoffeeTray",
-        [(0.14, 0.0), (0.165, 0.008), (0.168, 0.022), (0.158, 0.024), (0.145, 0.010), (0.0, 0.008)],
-        (-0.11, 0.06, 0.386),
+        [(0.14, 0.0), (0.172, 0.008), (0.176, 0.022), (0.166, 0.024), (0.150, 0.010), (0.0, 0.008)],
+        (-0.12, 0.07, 0.386),
         mats["ceramic"],
         segments=32,
     )
     add_lathe_object(
-        "CoffeeMug",
-        [(0.036, 0.0), (0.042, 0.055), (0.040, 0.088), (0.034, 0.088), (0.032, 0.012)],
-        (-0.14, 0.09, 0.394),
+        "CoffeeCandle",
+        [(0.034, 0.0), (0.039, 0.045), (0.038, 0.076), (0.033, 0.076), (0.031, 0.012)],
+        (-0.18, 0.09, 0.394),
         mats["accent"],
         segments=22,
     )
-    add_beveled_box("CoffeeBook", (0.24, 0.18, 0.024), (0.15, -0.09, 0.398), mats["linen_warm"], bevel=0.004, rot=(0.0, 0.0, 0.28))
+    add_lathe_object(
+        "CoffeeBudVase",
+        [(0.028, 0.0), (0.052, 0.045), (0.048, 0.095), (0.022, 0.132), (0.025, 0.144), (0.018, 0.140)],
+        (-0.06, 0.05, 0.394),
+        mats["ceramic"],
+        segments=24,
+        flutes=10,
+        flute_depth=0.04,
+    )
+    # Offset coffee-table art book stack on top + 2 magazines on lower shelf
+    add_beveled_box("CoffeeBook_Bottom", (0.26, 0.20, 0.024), (0.15, -0.09, 0.398), mats["linen_warm"], bevel=0.004, rot=(0.0, 0.0, 0.26))
+    add_beveled_box("CoffeeBook_Top", (0.22, 0.17, 0.020), (0.16, -0.08, 0.420), mats["accent"], bevel=0.004, rot=(0.0, 0.0, 0.15))
+    add_beveled_box("CoffeeMag_Lower1", (0.26, 0.20, 0.014), (-0.04, -0.03, 0.182), mats["linen"], bevel=0.003, rot=(0.0, 0.0, -0.22))
+    add_beveled_box("CoffeeMag_Lower2", (0.24, 0.18, 0.014), (-0.02, -0.01, 0.196), mats["linen_warm"], bevel=0.003, rot=(0.0, 0.0, -0.08))
 
 
 def build_floor_lamp(mats: Dict[str, bpy.types.Material]) -> None:

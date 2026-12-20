@@ -8,7 +8,7 @@
       "lodHighUrl": "living_sofa.high.glb",
       "lodMobileUrl": "living_sofa.mobile.glb",
       "dimensionsCm": {
-        "width": 237.5,
+        "width": 237.9,
         "depth": 83.7,
         "height": 85.7
       },
@@ -30,8 +30,8 @@
         "height": 104.0
       },
       "triangles": {
-        "high": 32110,
-        "mobile": 7016
+        "high": 32136,
+        "mobile": 6996
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
@@ -43,12 +43,12 @@
       "lodMobileUrl": "dining_set.mobile.glb",
       "dimensionsCm": {
         "width": 136.0,
-        "depth": 160.7,
-        "height": 83.9
+        "depth": 160.8,
+        "height": 94.3
       },
       "triangles": {
-        "high": 16586,
-        "mobile": 7138
+        "high": 17036,
+        "mobile": 7140
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
@@ -81,8 +81,8 @@
         "height": 92.4
       },
       "triangles": {
-        "high": 3710,
-        "mobile": 3710
+        "high": 4152,
+        "mobile": 4152
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
@@ -128,12 +128,12 @@
       "lodMobileUrl": "office_desk.mobile.glb",
       "dimensionsCm": {
         "width": 136.0,
-        "depth": 119.6,
+        "depth": 120.3,
         "height": 122.5
       },
       "triangles": {
-        "high": 7192,
-        "mobile": 5594
+        "high": 7884,
+        "mobile": 5630
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
@@ -146,11 +146,11 @@
       "dimensionsCm": {
         "width": 94.0,
         "depth": 94.0,
-        "height": 48.2
+        "height": 53.8
       },
       "triangles": {
-        "high": 2386,
-        "mobile": 2386
+        "high": 3212,
+        "mobile": 3212
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
