@@ -31,7 +31,7 @@ type Props = {
   apply: (furniture: RoomFurniture, style: DesignStyle, updated: EmptySpaceLayout) => void;
 };
 const money = (n: number) => 'NT$ ' + n.toLocaleString('zh-TW');
-const field = 'block w-full rounded-lg border border-white/20 bg-neutral-900 px-2 py-2 text-sm text-white';
+const field = 'block w-full rounded-xl border border-white/[0.1] bg-[#0e0e10] px-3 py-2 text-sm text-[#f4f1ea] outline-none focus:border-[#96a585]';
 export function AutoLayout({ layout: original, file, furniture, height, style, custom, apply, close, back }: Props) {
   const { reviews, reviewed: layout, panels, choose } = useSlidingAccess(original);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,7 +66,10 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
   }, [file, original]);
   const multipleKitchens = Object.values(uses).filter((role) => role === 'kitchen').length > 1;
   const occupied = layout.rooms.filter((r) => furniture[r.id]?.items.length);
-  const [replace, setReplace] = useState(false);
+  // Allow immediate preview of redesign options even when rooms already have furniture;
+  // protect existing layout at Apply time with an explicit confirmation step.
+  const [replace, setReplace] = useState(() => occupied.length > 0 && occupied.length === layout.rooms.length);
+  const [confirmApply, setConfirmApply] = useState(false);
   const doors = useMemo(
     () =>
       layout.openings
@@ -96,6 +99,7 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
   function reset() {
     setFailed(false);
     setHints([]);
+    setConfirmApply(false);
   }
   async function ask() {
     setBusy(true);
@@ -114,7 +118,7 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
       <fieldset disabled={busy || reading} className="space-y-3" onChange={reset}>
         <div className="grid grid-cols-[1fr_1.45fr] gap-3">
           <label className="space-y-1">
-            <span>居住人數</span>
+            <span className="text-neutral-400">居住人數</span>
             <select className={field} value={people} onChange={(e) => setPeople(Number(e.target.value))}>
               {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                 <option key={n} value={n}>
@@ -124,20 +128,20 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
             </select>
           </label>
           <label className="space-y-1">
-            <span>新增家具預算（元）</span>
+            <span className="text-neutral-400">新增家具預算（元）</span>
             <input
               type="number"
               min="1"
               step="1"
-              className={field}
+              className={field + ' no-spinner tabular-nums'}
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
             />
           </label>
         </div>
-        {!valid && <p className="text-amber-200">請填入正整數預算。</p>}
+        {!valid && <p className="text-[#e5ad60]">請填入正整數預算。</p>}
         <label className="block space-y-1">
-          <span>3D 家具風格</span>
+          <span className="text-neutral-400">3D 家具風格</span>
           <select className={field} value={finish} onChange={(e) => setFinish(e.target.value as DesignStyle)}>
             {Object.entries(DESIGN_STYLE_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
@@ -147,13 +151,21 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
           </select>
         </label>
         {!!occupied.length && (
-          <label className="flex items-center gap-2 rounded-lg border border-amber-200/30 bg-amber-100/5 p-3 leading-relaxed text-amber-100">
-            <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            允許重新配置已有家具的房間（{occupied.length} 間）
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#e5ad60]/25 bg-[#e5ad60]/10 p-3 leading-relaxed text-[#f0cfa0]">
+            <input
+              type="checkbox"
+              className="accent-[#96a585]"
+              checked={replace}
+              onChange={(e) => {
+                setReplace(e.target.checked);
+                setConfirmApply(false);
+              }}
+            />
+            包含重新配置已有家具的房間（{occupied.length} 間）
           </label>
         )}
         <details
-          className="rounded-lg border border-neutral-700 p-3"
+          className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3"
           open={layout.rooms.some((r) => !r.type || r.type === 'unknown')}
         >
           <summary className="cursor-pointer font-semibold text-white">
@@ -201,28 +213,28 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
         </p>
       )}
       {hasAI() && !hints.length && (
-        <div className="space-y-2 border-t border-neutral-700 pt-3">
+        <div className="space-y-2 border-t border-white/[0.08] pt-3">
           <p className="leading-relaxed text-neutral-400">
             本機已試排。也可傳送格局座標、用途、人數、風格及預算給 Google 取得擺放建議。使用 {selectedModel()}
             ，可能收費。
           </p>
           <button
             disabled={busy || reading || !valid || nothing}
-            className="flex items-center gap-1 rounded-lg bg-indigo-100 px-3 py-2 font-semibold text-indigo-950 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-full bg-[#96a585]/20 px-3.5 py-2 font-semibold text-[#d5e0c8] transition-colors hover:bg-[#96a585]/30 disabled:opacity-45"
             onClick={ask}
           >
             <Sparkles size={14} />
             {busy ? '分析中…' : '請 Gemini 建議配置'}
           </button>
           {failed && (
-            <p role="alert" className="text-amber-200">
+            <p role="alert" className="text-[#e5ad60]">
               未取得可用建議，保留本機試排。
             </p>
           )}
         </div>
       )}
       {!!hints.length && (
-        <p className="text-teal-200">已收到 Gemini 優先順序與靠牆方向建議，依空間限制試排。</p>
+        <p className="text-[#b8c9a5]">已收到 Gemini 優先順序與靠牆方向建議，依空間限制試排。</p>
       )}
     </>
   );
@@ -232,30 +244,30 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
       onCancel={close}
       onKeyDown={(event) => event.stopPropagation()}
       aria-label="AI 幫我設計"
-      className="m-auto flex h-[92dvh] max-h-[96dvh] w-[96vw] max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-neutral-950 p-0 text-xs text-neutral-200 shadow-2xl backdrop:bg-black/80"
+      className="m-auto flex h-[92dvh] max-h-[96dvh] w-[96vw] max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/[0.1] bg-[#151517] p-0 text-xs text-neutral-200 shadow-2xl backdrop:bg-black/80 backdrop:backdrop-blur-sm"
     >
-      <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+      <header className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
         <button
           type="button"
           onClick={back}
           aria-label="重新選擇設計方式"
           title="重新選擇設計方式"
-          className="mr-3 flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-2 text-xs text-neutral-200 hover:bg-white/20 sm:px-3"
+          className="mr-3 flex shrink-0 items-center gap-1 rounded-full bg-white/[0.06] p-2 text-xs text-neutral-200 transition-colors hover:bg-white/[0.12] sm:px-3"
         >
           <ArrowLeft size={16} />
           <span className="hidden sm:inline">重選</span>
         </button>
         <div className="flex-1">
-          <h2 className="text-base font-semibold text-white">AI 幫我設計</h2>
-          <p className="mt-1 text-neutral-400">
-            比較三套方案，套用後可復原。{hints.length ? '含 Gemini 建議' : '本機試排不消耗 AI 額度'}
+          <h2 className="text-base font-semibold text-[#f4f1ea]">AI 空間配置提案</h2>
+          <p className="mt-0.5 text-neutral-400">
+            即時比較三套配置方案，套用後可隨時 Ctrl+Z 復原。{hints.length ? '含 Gemini 建議' : '本機試排不消耗 AI 額度'}
           </p>
         </div>
-        <button aria-label="關閉配置" className="p-2" onClick={close}>
+        <button aria-label="關閉配置" className="rounded-full p-2 text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-white" onClick={close}>
           <X size={18} />
         </button>
       </header>
-      <div className="grid min-h-0 flex-1 grid-rows-[42%_1fr] md:grid-cols-[1fr_350px] md:grid-rows-1">
+      <div className="grid min-h-0 flex-1 grid-rows-[42%_1fr] md:grid-cols-[1fr_360px] md:grid-rows-1">
         <div className="relative min-h-0 bg-[#f6f4ee]">
           <svg
             aria-label="新家具與門口平面預覽"
@@ -317,8 +329,8 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                     width={w}
                     height={h}
                     rx={5}
-                    fill="#d0e6df"
-                    stroke="#276557"
+                    fill="#dce5d2"
+                    stroke="#5a6b4c"
                     strokeWidth={2}
                   />
                   <text
@@ -328,7 +340,7 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                     textAnchor="middle"
                     dominantBaseline="central"
                     fontSize={Math.min(unit * 1.1, Math.max(w, h) / 3.3, Math.min(w, h) * 0.65)}
-                    fill="#16483c"
+                    fill="#2b3623"
                   >
                     {catalog[p.key][4]}
                   </text>
@@ -345,8 +357,8 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                 </g>
               ))}
           </svg>
-          <div className="absolute bottom-1 left-2 rounded bg-white/90 px-2 py-1 text-[11px] font-medium text-stone-700">
-            僅顯示新增家具 · <span className="text-amber-800">橙色為門</span> ·{' '}
+          <div className="absolute bottom-1 left-2 rounded-lg bg-white/90 px-2.5 py-1 text-[11px] font-medium text-stone-700">
+            僅顯示提案配置 · <span className="text-amber-800">橙色為門</span> ·{' '}
             <span className="text-sky-800">藍色為窗</span>
           </div>
         </div>
@@ -356,21 +368,30 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
               <button
                 key={m}
                 aria-pressed={active === i}
-                className={`rounded-lg border px-1 py-3 ${active === i ? 'border-teal-200 bg-teal-100 text-teal-950' : 'border-white/15 hover:bg-white/10'}`}
-                onClick={() => setActive(i)}
+                className={`rounded-xl px-1.5 py-3 transition-all ${
+                  active === i
+                    ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
+                    : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                }`}
+                onClick={() => {
+                  setActive(i);
+                  setConfirmApply(false);
+                }}
               >
                 <span className="block font-bold">{strategies[m][0]}</span>
-                <span className="mt-1 block tabular-nums">{plans[i].spent.toLocaleString('zh-TW')} 元</span>
+                <span className={`mt-1 block tabular-nums ${active === i ? 'text-[#40403b]' : 'text-neutral-400'}`}>
+                  {plans[i].spent.toLocaleString('zh-TW')} 元
+                </span>
               </button>
             ))}
           </div>
-          <p className="font-semibold text-teal-100">{strategies[plan.mode][1]}</p>
+          <p className="font-semibold text-[#c8d4ba]">{strategies[plan.mode][1]}</p>
           {!!doors.length && (
             <details
-              className="rounded-lg border border-neutral-700 p-3"
+              className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3"
               onToggle={(e) => setShowDoors(e.currentTarget.open)}
             >
-              <summary className="cursor-pointer font-semibold text-white">
+              <summary className="cursor-pointer font-semibold text-[#f4f1ea]">
                 核對 {doors.length} 處門洞與淨寬
               </summary>
               <table className="mt-2 w-full text-left tabular-nums">
@@ -393,87 +414,108 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                             : '平開門'}
                       </td>
                       <td>{+o.widthCm.toFixed(1)}</td>
-                      <td className={o.clear === null || o.clear < 75 ? 'text-amber-200' : 'text-teal-100'}>
+                      <td className={o.clear === null || o.clear < 75 ? 'text-[#e5ad60]' : 'text-[#b8c9a5]'}>
                         {o.clear === null ? '檢查牆端' : +o.clear.toFixed(1)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 leading-relaxed text-neutral-300">
-                淨寬已扣除模型門框。請至「調整格局與尺寸」核對實測尺寸。橙色提示小於 75 cm 或開口有重疊。
+              <p className="mt-2 leading-relaxed text-neutral-400">
+                淨寬已扣除模型門框。請至「調整格局與尺寸」核對實測尺寸。琥珀色提示小於 75 cm 或開口有重疊。
               </p>
             </details>
           )}
           {contents}
           {changing.length > 0 && (
-            <p className="text-amber-100">
-              套用將替換以下房間的原有家具　{changing.map((r) => r.name).join('、')}
+            <p className="rounded-xl bg-[#e5ad60]/10 px-3 py-2 text-[#f0cfa0]">
+              套用將替換現有家具：{changing.map((r) => r.name).join('、')}（套用後可隨時 Ctrl+Z 復原）
             </p>
           )}
           {plan.improved && (
-            <p className="text-teal-200">
+            <p className="text-[#b8c9a5]">
               試排已調整{plan.improved.item}位置，往{plan.improved.room}的最窄處從約 {plan.improved.before} cm
-              增至 {plan.improved.after} cm。套用後可用「檢查空間與動線」查看路線。
+              增至 {plan.improved.after} cm。套用後可用底部「空間檢查」查看路線。
             </p>
           )}
           {(plan.kept || custom) && (
-            <p className="text-neutral-300">保留的家具或自訂模型未納入試排碰撞檢查，請在 3D 核對。</p>
+            <p className="text-neutral-400">保留的家具或自訂模型未納入試排碰撞檢查，請在 3D 核對。</p>
           )}
           {plan.unreachable === undefined ? (
-            <p className="text-amber-200">無法驗證從入口出發的動線，請在漫遊中確認。</p>
+            <p className="text-[#e5ad60]">無法驗證從入口出發的動線，請在漫遊中確認。</p>
           ) : (
             plan.unreachable.length > 0 && (
-              <p className="text-amber-200">請檢查未連通的入口　{plan.unreachable.join('、')}</p>
+              <p className="text-[#e5ad60]">請檢查未連通的入口　{plan.unreachable.join('、')}</p>
             )
           )}
           {plan.skipped.length > 0 && (
             <details>
-              <summary className="cursor-pointer text-amber-100">
+              <summary className="cursor-pointer text-[#e5ad60]">
                 {plan.skipped.length} 件未放入，查看原因
               </summary>
-              <p className="mt-2 leading-relaxed">{plan.skipped.join('、')}</p>
+              <p className="mt-2 leading-relaxed text-neutral-400">{plan.skipped.join('、')}</p>
             </details>
           )}
           {!!plan.placed.length && (
             <details>
-              <summary className="cursor-pointer">家具尺寸與預算明細</summary>
+              <summary className="cursor-pointer text-neutral-300">家具尺寸與預算明細</summary>
               {plan.placed.map((p) => (
-                <div key={p.room + p.key} className="mt-2 flex justify-between">
+                <div key={p.room + p.key} className="mt-2 flex justify-between text-neutral-300">
                   <span>
                     {layout.rooms.find((r) => r.id === p.room)?.name} · {catalog[p.key][4]} {p.width}×
                     {p.depth}
                   </span>
-                  <span>{money(p.cost)}</span>
+                  <span className="tabular-nums">{money(p.cost)}</span>
                 </div>
               ))}
             </details>
           )}
-          <p className="leading-relaxed text-neutral-400">
+          <p className="leading-relaxed text-neutral-500">
             金額為內建家具預算假設，未含施工、配送及安裝。廚衛請核對管線。風格會套用至全屋家具。
           </p>
         </div>
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-white/10 p-4">
-        <span role="status">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#191a1e] px-5 py-3.5">
+        <span role="status" className="text-neutral-300">
           {reading
             ? '正在比對平面圖符號…'
             : nothing
-              ? '已有家具，勾選重新配置即可試排'
+              ? '目前僅保留既有家具，勾選上方「包含重新配置」即可預覽新配置'
               : !plan.placed.length
                 ? '無可用配置，請調整用途或預算'
-                : `${plan.placed.length} 件 · ${money(plan.spent)}`}
+                : confirmApply
+                  ? `即將覆蓋 ${changing.length} 間既有家具（可隨時 Ctrl+Z 復原）`
+                  : `${plan.placed.length} 件 · ${money(plan.spent)}`}
         </span>
-        <button
-          disabled={!plan.placed.length || busy || reading || !valid}
-          onClick={() => {
-            apply(plan.furniture, finish, labelDesignedRooms(layout, options, plan.placed));
-            close();
-          }}
-          className="shrink-0 rounded-full bg-teal-100 px-5 py-2.5 font-semibold text-teal-950 hover:bg-white disabled:opacity-40"
-        >
-          套用至 3D
-        </button>
+        <div className="flex items-center gap-2">
+          {confirmApply && (
+            <button
+              type="button"
+              onClick={() => setConfirmApply(false)}
+              className="rounded-full bg-white/[0.07] px-4 py-2 font-medium text-neutral-300 transition-colors hover:bg-white/[0.12] hover:text-white"
+            >
+              取消
+            </button>
+          )}
+          <button
+            disabled={!plan.placed.length || busy || reading || !valid}
+            onClick={() => {
+              if (changing.length > 0 && !confirmApply) {
+                setConfirmApply(true);
+                return;
+              }
+              apply(plan.furniture, finish, labelDesignedRooms(layout, options, plan.placed));
+              close();
+            }}
+            className={`shrink-0 rounded-full px-5 py-2.5 font-semibold transition-colors disabled:opacity-40 ${
+              confirmApply
+                ? 'bg-[#e5ad60] text-[#141413] hover:bg-[#efc07a]'
+                : 'bg-[#f4f1ea] text-[#141413] hover:bg-white'
+            }`}
+          >
+            {confirmApply ? '確認覆蓋並套用' : '套用至 3D'}
+          </button>
+        </div>
       </footer>
     </dialog>
   );

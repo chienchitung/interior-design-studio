@@ -43,6 +43,7 @@ interface FloorPlanFurnishingPanelProps {
   onToggle: (key: EmptyRoomFurnishingKey) => void;
   onTransformChange: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform) => void;
   onClear: () => void;
+  onClose?: () => void;
 }
 
 const CATEGORY_TABS: { id: FurnishingCategory; label: string }[] = [
@@ -246,6 +247,7 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
   onToggle,
   onTransformChange,
   onClear,
+  onClose,
 }) => {
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const suppressAutoFocusRef = React.useRef(false);
@@ -332,27 +334,40 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
             {DESIGN_STYLE_LABELS[style]} · {wallCount} 段牆 · {openingCount} 個開口
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (!confirmClear) {
-              setConfirmClear(true);
-              return;
-            }
-            setConfirmClear(false);
-            onClear();
-          }}
-          disabled={selected.length === 0}
-          className={`flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
-            confirmClear
-              ? 'bg-red-500/20 font-semibold text-red-200 hover:bg-red-500/30'
-              : 'text-neutral-400 hover:bg-white/[0.07] hover:text-white'
-          }`}
-          title={confirmClear ? '再點一次確認清空目前房間家具（可用復原恢復）' : '清除目前範圍的家具'}
-        >
-          <RotateCcw size={12} />
-          {confirmClear ? '確認清空？' : '清除本室'}
-        </button>
+        <div className="flex flex-shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (!confirmClear) {
+                setConfirmClear(true);
+                return;
+              }
+              setConfirmClear(false);
+              onClear();
+            }}
+            disabled={selected.length === 0}
+            className={`flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
+              confirmClear
+                ? 'bg-red-500/20 font-semibold text-red-200 hover:bg-red-500/30'
+                : 'text-neutral-400 hover:bg-white/[0.07] hover:text-white'
+            }`}
+            title={confirmClear ? '再點一次確認清空目前房間家具（可用復原恢復）' : '清除目前範圍的家具'}
+          >
+            <RotateCcw size={12} />
+            {confirmClear ? '確認清空？' : '清除本室'}
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="關閉家具面板"
+              title="關閉家具面板"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-[#f4f1ea]"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
       </header>
 
       <nav className="flex flex-shrink-0 flex-wrap gap-1 border-b border-white/[0.06] px-3 py-2" aria-label="軟裝分類">

@@ -203,7 +203,7 @@ export function createSampleApartmentData(): {
         living_coffee_table: { originCm: { x: -255, y: -135 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         living_tv_console: { originCm: { x: -388, y: -135 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
         // Dining & Open Nordic Straight-Line Kitchen along South-West wall (faces East toward dining table, 136cm aisle)
-        dining_set: { originCm: { x: -115, y: 175 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
+        dining_set: { originCm: { x: -135, y: 155 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         kitchen_fridge: { originCm: { x: -376, y: 65 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
         kitchen_sink: { originCm: { x: -380, y: 143 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
         kitchen_base: { originCm: { x: -380, y: 216 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1, dimensions: { width: 65 } },
@@ -221,7 +221,14 @@ export function createSampleApartmentData(): {
       transforms: {
         // Headboard on East wall (rot 270 => faces West) leaving generous walkway in front of wardrobe
         bedroom_bed: { originCm: { x: 308, y: -205 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
-        bedroom_stands: { originCm: { x: 386, y: -205 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
+        bedroom_stands: {
+          originCm: { x: 386, y: -205 },
+          offsetXcm: 0,
+          offsetZcm: 0,
+          rotationDeg: 270,
+          scale: 1,
+          dimensions: { width: 252, depth: 40, height: 52 },
+        },
         wardrobe: {
           originCm: { x: 96, y: -252 },
           offsetXcm: 0,
@@ -230,7 +237,7 @@ export function createSampleApartmentData(): {
           scale: 1,
           dimensions: { width: 170, depth: 55, height: 220 },
         },
-        plant: { originCm: { x: 382, y: -312 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.85 },
+        plant: { originCm: { x: 265, y: -85 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.8 },
       },
     },
     'sample-bath': {
@@ -240,7 +247,7 @@ export function createSampleApartmentData(): {
         bath_vanity: { originCm: { x: 155, y: -16 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         bath_toilet: { originCm: { x: 256, y: -8 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         bath_tub: { originCm: { x: 354, y: 30 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 0.88 },
-        plant: { originCm: { x: 96, y: 84 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.62 },
+        plant: { originCm: { x: 256, y: 84 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 0.62 },
       },
     },
     'sample-study': {
@@ -248,7 +255,7 @@ export function createSampleApartmentData(): {
       transforms: {
         // Desk faces East window (rot 270); Bookcase against North partition wall (rot 0 => faces South)
         office_desk: { originCm: { x: 335, y: 230 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
-        bookcase: { originCm: { x: 205, y: 136 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
+        bookcase: { originCm: { x: 175, y: 136 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         floor_lamp: { originCm: { x: 365, y: 305 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
       },
     },

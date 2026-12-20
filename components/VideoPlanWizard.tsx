@@ -28,11 +28,11 @@ import { createSampleApartmentFloorPlanFile } from '../services/sampleFloorPlan'
 import type { EmptySpaceLayout, Point2D } from '../types';
 
 const button =
-  'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-neutral-600 bg-neutral-800 px-3 py-2 font-semibold text-neutral-100 hover:bg-neutral-700 disabled:opacity-45';
+  'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 font-semibold text-[#f4f1ea] hover:bg-white/[0.12] disabled:opacity-45';
 const primary =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white hover:bg-indigo-500 disabled:opacity-45';
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#f4f1ea] px-4 py-2 font-bold text-[#141413] hover:bg-[#e5e0d5] disabled:opacity-45';
 const field =
-  'mt-1 block w-full min-w-0 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-base md:text-sm text-white focus:border-indigo-400';
+  'mt-1 block w-full min-w-0 rounded-lg border border-white/10 bg-[#121215] px-2 py-2 text-base md:text-sm text-[#f4f1ea] focus:border-[#96a585] focus:outline-none';
 const sideOptions = Object.entries(sides).map(([id, text]) => (
   <option value={id} key={id}>
     {text}
@@ -56,7 +56,7 @@ function Diagram({
   const pad = Math.max(w, h) * 0.07;
   return (
     <svg
-      className="h-52 w-full rounded-xl bg-neutral-950 md:h-64"
+      className="h-52 w-full rounded-xl bg-[#0e0e10] md:h-64"
       viewBox={[b.minX - pad, b.minY - pad, w + 2 * pad, h + 2 * pad].join(' ')}
       aria-label="影片平面圖預覽"
     >
@@ -71,9 +71,9 @@ function Diagram({
           <g key={r.id} onClick={() => select(i)} className="cursor-pointer">
             <polygon
               points={r.polygon.map((p) => p.x + ',' + p.y).join(' ')}
-              fill={i === index ? '#3730a3' : '#262633'}
+              fill={i === index ? '#46563b' : '#232427'}
             />
-            <text x={center.x} y={center.y - font * 0.12} textAnchor="middle" fontSize={font} fill="#fff">
+            <text x={center.x} y={center.y - font * 0.12} textAnchor="middle" fontSize={font} fill="#f4f1ea">
               {i + 1} {r.name}
             </text>
             <text
@@ -81,7 +81,7 @@ function Diagram({
               y={center.y + font * 1.12}
               textAnchor="middle"
               fontSize={font * 0.75}
-              fill="#c7d2fe"
+              fill="#d5e0c8"
             >
               {Math.round(Math.abs(p.x - q.x))} × {Math.round(Math.abs(p.y - q.y))}
             </text>
@@ -106,7 +106,7 @@ function Diagram({
           transform={'translate(' + o.x + ' ' + o.y + ') rotate(' + (o.rotation * 180) / Math.PI + ')'}
           x1={-o.widthCm / 2}
           x2={o.widthCm / 2}
-          stroke={o.type === 'door' ? '#34d399' : '#38bdf8'}
+          stroke={o.type === 'door' ? '#96a585' : '#7ea8c4'}
           strokeWidth={pad * 0.35}
         />
       ))}
@@ -156,8 +156,8 @@ function FrameMeasure({
   const ratio = floorDepthRatio(points, frame.width, frame.height);
   const estimate = ratio ? Math.round(ratio * room.width) : 0;
   return (
-    <details className="rounded-xl border border-neutral-700 p-3">
-      <summary className="cursor-pointer font-medium text-indigo-200">從畫面估算房間深度</summary>
+    <details className="rounded-xl border border-white/10 p-3">
+      <summary className="cursor-pointer font-medium text-[#d5e0c8]">從畫面估算房間深度</summary>
       <p className="my-2 leading-relaxed">
         限完整矩形地板。先在房間寬度填入已知邊長，沿著該邊點選兩端，再依序點其餘兩角。請用斜拍畫面，避開超廣角。
       </p>
@@ -178,14 +178,14 @@ function FrameMeasure({
           points={(points.length === 4 ? [...points, points[0]] : points)
             .map((p) => p.x + ',' + p.y)
             .join(' ')}
-          stroke="#5eead4"
+          stroke="#96a585"
           strokeWidth="4"
           fill="none"
         />
         {points.map((p, i) => (
           <g key={i}>
-            <circle cx={p.x} cy={p.y} r="14" fill="#4338ca" stroke="white" strokeWidth="2" />
-            <text x={p.x} y={p.y + 6} fontSize="18" fill="white" textAnchor="middle">
+            <circle cx={p.x} cy={p.y} r="14" fill="#46563b" stroke="#f4f1ea" strokeWidth="2" />
+            <text x={p.x} y={p.y + 6} fontSize="18" fill="#f4f1ea" textAnchor="middle">
               {i + 1}
             </text>
           </g>
@@ -331,8 +331,11 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
     else next.add(i);
     setExcluded(next);
   }
-  const fileInput = (capture: boolean) => (
-    <label className={capture ? primary : button}>
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768);
+  const fileInput = (capture: boolean, isPrimary: boolean) => (
+    <label className={`cursor-pointer ${isPrimary ? primary : button}`}>
       {capture ? <Camera size={17} /> : <Upload size={17} />}
       {capture ? '拍攝影片' : '選擇影片'}
       <input
@@ -356,12 +359,12 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
       aria-label="影片建立格局"
       className="fixed inset-0 z-[250] flex items-center justify-center bg-black/85 sm:p-4"
     >
-      <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden border border-neutral-700 bg-neutral-950 text-sm text-neutral-200 shadow-2xl sm:rounded-2xl">
-        <header className="flex items-center justify-between border-b border-neutral-800 p-4">
+      <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden border border-white/10 bg-[#151517] text-sm text-neutral-200 shadow-2xl sm:rounded-2xl">
+        <header className="flex items-center justify-between border-b border-white/10 p-4">
           <div className="flex items-center gap-2">
             {frames.length > 0 && (
               <button
-                className="rounded-lg p-2 hover:bg-neutral-800"
+                className="rounded-lg p-2 hover:bg-white/10"
                 aria-label="上一步"
                 disabled={!!busy}
                 onClick={() => {
@@ -376,13 +379,13 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                 <ArrowLeft size={17} />
               </button>
             )}
-            <Film size={18} className="text-teal-300" />
-            <strong className="text-white">影片建立格局</strong>
+            <Film size={18} className="text-[#96a585]" />
+            <strong className="text-[#f4f1ea]">影片建立格局</strong>
             <span className="text-xs text-neutral-400">
               {review ? '3 / 3 核對平面圖' : frames.length ? '2 / 3 挑選畫面' : '1 / 3 拍攝'}
             </span>
           </div>
-          <button aria-label="關閉影片建模" onClick={close} className="rounded-lg p-2 hover:bg-neutral-800">
+          <button aria-label="關閉影片建模" onClick={close} className="rounded-lg p-2 hover:bg-white/10">
             <X size={19} />
           </button>
         </header>
@@ -407,10 +410,10 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
         <div ref={scroll} className="min-h-0 overflow-y-auto p-4 md:p-6">
           {!frames.length ? (
             <div className="mx-auto max-w-xl space-y-5 py-4">
-              <h2 className="text-xl font-bold text-white">從入口開始，慢慢走過每個房間</h2>
+              <h2 className="text-xl font-bold text-[#f4f1ea]">從入口開始，慢慢走過每個房間</h2>
               <svg
                 viewBox="0 0 450 142"
-                className="w-full rounded-xl bg-neutral-900"
+                className="w-full rounded-xl bg-[#1c1c1f]"
                 aria-label="拍攝路線示意"
               >
                 <path
@@ -419,11 +422,11 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                   stroke="#a3a3a3"
                   strokeWidth="4"
                 />
-                <path d="M243 43V82" stroke="#171717" strokeWidth="6" />
+                <path d="M243 43V82" stroke="#1c1c1f" strokeWidth="6" />
                 <path
                   d="M108 133V70Q108 51 128 51H171Q188 51 188 65H332"
                   fill="none"
-                  stroke="#5eead4"
+                  stroke="#96a585"
                   strokeWidth="3"
                   strokeDasharray="6 5"
                 />
@@ -433,8 +436,8 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                   [330, 65],
                 ].map(([x, y], i) => (
                   <g key={i}>
-                    <circle cx={x} cy={y} r="12" fill="#0f766e" />
-                    <text x={x} y={y + 4} fill="white" textAnchor="middle" fontSize="13">
+                    <circle cx={x} cy={y} r="12" fill="#46563b" />
+                    <text x={x} y={y + 4} fill="#f4f1ea" textAnchor="middle" fontSize="13">
                       {i + 1}
                     </text>
                   </g>
@@ -446,8 +449,17 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                 <li>穿過房門時保持錄影。記下一段牆的實際長度，方便校正。</li>
               </ol>
               <div className="flex flex-wrap gap-3">
-                {fileInput(true)}
-                {fileInput(false)}
+                {isTouchDevice ? (
+                  <>
+                    {fileInput(true, true)}
+                    {fileInput(false, false)}
+                  </>
+                ) : (
+                  <>
+                    {fileInput(false, true)}
+                    {fileInput(true, false)}
+                  </>
+                )}
               </div>
               <p className="text-xs leading-relaxed text-neutral-400">
                 最長 3 分鐘、512
@@ -462,7 +474,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                 </b>
                 <button
                   disabled={!!busy}
-                  className="text-indigo-200"
+                  className="text-[#d5e0c8] hover:text-[#f4f1ea]"
                   onClick={() => setExcluded(new Set(excluded.size ? [] : frames.map((_, i) => i)))}
                 >
                   {excluded.size ? '全選' : '全部取消'}
@@ -481,7 +493,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                       onClick={() => toggleFrame(i)}
                       className={
                         'relative block w-full overflow-hidden rounded-xl border-2 ' +
-                        (excluded.has(i) ? 'border-neutral-700 opacity-45' : 'border-teal-400')
+                        (excluded.has(i) ? 'border-white/10 opacity-45' : 'border-[#96a585]')
                       }
                     >
                       <img
@@ -499,7 +511,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                       {!excluded.has(i) && (
                         <Check
                           size={20}
-                          className="absolute right-1 top-1 rounded-full bg-teal-600 p-0.5 text-white"
+                          className="absolute right-1 top-1 rounded-full bg-[#687a59] p-0.5 text-[#f4f1ea]"
                         />
                       )}
                     </button>
@@ -514,7 +526,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                   </div>
                 ))}
               </div>
-              <div className="rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-xs leading-relaxed">
+              <div className="rounded-xl border border-white/10 bg-[#1c1c1f] p-3 text-xs leading-relaxed">
                 <p>
                   AI 會把所選 {chosen.length} 張畫面傳給 Google Gemini（{selectedModel()}
                   ），可能產生費用。請勿傳送私密畫面。
@@ -531,7 +543,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                   <>
                     <Diagram layout={layout} index={index} select={setIndex} />
                     <div className="flex flex-wrap gap-3 text-xs">
-                      <span className="text-teal-300">━ 門</span>
+                      <span className="text-[#b8c9a5]">━ 門</span>
                       <span className="text-sky-300">━ 窗</span>
                       <span>{reference ? '比例已校正' : '估算尺寸'} · 公分</span>
                       <span>約 {layout.rooms.reduce((n, r) => n + (r.areaSqM ?? 0), 0).toFixed(1)} m²</span>
@@ -539,17 +551,17 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                     {layout.issues
                       .filter((issue) => issue.targetType === 'opening')
                       .map((issue) => (
-                        <p key={issue.id} className="text-xs text-amber-200">
+                        <p key={issue.id} className="text-xs text-[#e5ad60]">
                           {issue.detail}
                         </p>
                       ))}
                   </>
                 ) : (
-                  <p className="rounded-xl bg-amber-950 p-3 text-amber-100" role="alert">
+                  <p className="rounded-xl bg-[#e5ad60]/15 p-3 text-[#f0cb8b]" role="alert">
                     {result.issue}
                   </p>
                 )}
-                <div className="space-y-2 rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-xs">
+                <div className="space-y-2 rounded-xl border border-white/10 bg-[#1c1c1f] p-3 text-xs">
                   <b>用一段實測長度校正全圖</b>
                   <div className="grid grid-cols-2 gap-2">
                     <select
@@ -585,7 +597,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                 </div>
                 <NumberField label="牆高（公分）" min={200} max={450} value={height} change={setHeight} />
                 {!(height >= 200 && height <= 450) && (
-                  <p className="text-xs text-amber-200">牆高須為 200 至 450 公分。</p>
+                  <p className="text-xs text-[#e5ad60]">牆高須為 200 至 450 公分。</p>
                 )}
               </div>
               <div className="space-y-3 text-xs">
@@ -596,7 +608,9 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                       aria-pressed={index === i}
                       className={
                         'rounded-lg border px-2 py-2 ' +
-                        (index === i ? 'border-indigo-400 bg-indigo-900' : 'border-neutral-700')
+                        (index === i
+                          ? 'border-[#96a585] bg-[#96a585]/20 text-[#f4f1ea]'
+                          : 'border-white/10 text-neutral-300 hover:bg-white/[0.06]')
                       }
                       onClick={() => setIndex(i)}
                     >
@@ -605,7 +619,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                   ))}
                   {rooms.length < roomLimit && (
                     <button
-                      className="inline-flex items-center gap-1 text-indigo-200"
+                      className="inline-flex items-center gap-1 text-[#d5e0c8] hover:text-[#f4f1ea]"
                       onClick={() => {
                         setRooms([...rooms, { ...blankRoom(rooms.length), frame: room.frame }]);
                         setIndex(rooms.length);
@@ -764,7 +778,7 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
                 })}
                 <div className="flex justify-between">
                   <button
-                    className="py-1 text-indigo-200"
+                    className="py-1 text-[#d5e0c8] hover:text-[#f4f1ea]"
                     disabled={room.windows.length >= 6}
                     onClick={() =>
                       update({ windows: [...room.windows, { side: 'top', width: 120, at: 50 }] })
@@ -792,14 +806,14 @@ export function VideoPlanWizard({ close, settings, existing, apply }: Props) {
             </div>
           )}
         </div>
-        <footer className="space-y-2 border-t border-neutral-800 p-4">
+        <footer className="space-y-2 border-t border-white/10 p-4">
           {error && (
-            <p role="alert" className="text-xs text-amber-200">
+            <p role="alert" className="text-xs text-[#e5ad60]">
               {error}
             </p>
           )}
           {busy ? (
-            <p role="status" className="flex items-center gap-2 text-teal-200">
+            <p role="status" className="flex items-center gap-2 text-[#d5e0c8]">
               <LoaderCircle size={16} className="animate-spin" />
               {busy}
             </p>

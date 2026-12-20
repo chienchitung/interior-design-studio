@@ -28,7 +28,7 @@ const points = (ps: Point2D[]) => ps.map((p) => p.x + ',' + p.y).join(' ');
 const metric = (w: number) => (w ? (w >= 160 ? '≥ ' : '約 ') + w + ' cm' : '未連通');
 const same = (a: Furnishing, b?: Furnishing) =>
   b && a.roomId === b.roomId && a.key === b.key && a.custom === b.custom;
-const active = 'bg-teal-950 ring-1 ring-teal-400 text-teal-100';
+const active = 'bg-[#96a585]/20 ring-1 ring-[#96a585]/60 text-[#f4f1ea]';
 const idle = 'bg-white/[0.055] text-neutral-200 hover:bg-white/10';
 
 export function CirculationPlanner({
@@ -126,12 +126,12 @@ export function CirculationPlanner({
       onCancel={onClose}
       onKeyDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className="m-auto w-[1100px] max-w-[96vw] overflow-hidden rounded-2xl border border-white/15 bg-neutral-950 p-0 text-left text-sm text-white shadow-2xl backdrop:bg-black/70"
+      className="m-auto w-[1100px] max-w-[96vw] overflow-hidden rounded-2xl border border-white/10 bg-[#151517] p-0 text-left text-sm text-[#f4f1ea] shadow-2xl backdrop:bg-black/70"
     >
       <div className="flex h-[min(790px,92dvh)] flex-col">
         <header className="flex items-center gap-2 border-b border-white/10 px-4 py-2.5">
-          <Route size={19} className="text-teal-300" />
-          <h2 className="text-base font-bold">檢查空間與動線</h2>
+          <Route size={19} className="text-[#96a585]" />
+          <h2 className="text-base font-bold text-[#f4f1ea]">檢查空間與動線</h2>
           <span className="text-xs text-neutral-400">{calibrated ? '依模型比例估算' : '比例待校正'}</span>
           <button
             type="button"
@@ -379,7 +379,7 @@ export function CirculationPlanner({
               )}
               {operations ? (
                 <div className="space-y-2">
-                  {!checks.length && <p className="text-teal-200">目前檢查範圍內未發現阻擋。</p>}
+                  {!checks.length && <p className="text-[#b8c9a5]">目前檢查範圍內未發現阻擋。</p>}
                   {checks.map((c, i) => (
                     <button
                       type="button"
@@ -391,14 +391,14 @@ export function CirculationPlanner({
                         setPicked(undefined);
                       }}
                     >
-                      <strong className="text-amber-200">{c.title}</strong>
+                      <strong className="text-[#e5ad60]">{c.title}</strong>
                       <span className="mt-1 block text-xs leading-5">{c.detail}</span>
                     </button>
                   ))}
                 </div>
               ) : (
                 <>
-                  {error && <p className="text-amber-100">{error}</p>}
+                  {error && <p className="text-[#f0cb8b]">{error}</p>}
                   {route && (
                     <div role="status" className="text-sm leading-6">
                       <strong>{route.name}</strong> ·{' '}
@@ -430,7 +430,7 @@ export function CirculationPlanner({
                         <span
                           className={
                             'shrink-0 font-medium tabular-nums ' +
-                            (r.width < width ? 'text-amber-200' : 'text-teal-200')
+                            (r.width < width ? 'text-[#e5ad60]' : 'text-[#b8c9a5]')
                           }
                         >
                           {removed && original.routes[i]?.width !== r.width && (
@@ -447,10 +447,10 @@ export function CirculationPlanner({
               )}
               <div className="space-y-1 text-xs leading-5 text-neutral-400">
                 {warnings.length > 0 && (
-                  <p className="text-amber-200">{warnings.length} 處開口需校正，結果可能不完整。</p>
+                  <p className="text-[#e5ad60]">{warnings.length} 處開口需校正，結果可能不完整。</p>
                 )}
                 {operations && unknown > 0 && (
-                  <p className="text-amber-200">{unknown} 扇門的方向待確認，已試算可能開向。</p>
+                  <p className="text-[#e5ad60]">{unknown} 扇門的方向待確認，已試算可能開向。</p>
                 )}
                 <p>
                   {operations
@@ -467,7 +467,7 @@ export function CirculationPlanner({
                   <div role="status" className="leading-5">
                     {move ? (
                       <>
-                        <strong className="text-teal-200">
+                        <strong className="text-[#d5e0c8]">
                           {move.item.label} 往
                           {move.dx ? (move.dx > 0 ? '右' : '左') : move.dy > 0 ? '下' : '上'}移{' '}
                           {Math.abs(move.dx || move.dy)} cm
@@ -491,7 +491,7 @@ export function CirculationPlanner({
                     {move && (
                       <button
                         type="button"
-                        className="rounded-lg bg-teal-200 p-2.5 font-semibold text-teal-950"
+                        className="rounded-lg bg-[#f4f1ea] p-2.5 font-semibold text-[#141413] hover:bg-[#e5e0d5]"
                         onClick={() => onMove(move)}
                       >
                         套用移動
@@ -506,7 +506,7 @@ export function CirculationPlanner({
                     <button
                       type="button"
                       onClick={recommend}
-                      className="shrink-0 rounded-lg border border-teal-500/60 bg-teal-950 p-2 text-teal-100"
+                      className="shrink-0 rounded-lg border border-[#96a585]/45 bg-[#96a585]/15 p-2 text-[#d5e0c8] hover:bg-[#96a585]/25"
                     >
                       建議調整
                     </button>
@@ -522,7 +522,7 @@ export function CirculationPlanner({
                   )}
                   <button
                     type="button"
-                    className="flex shrink-0 items-center gap-1 rounded-lg bg-teal-200 p-2.5 font-semibold text-teal-950"
+                    className="flex shrink-0 items-center gap-1 rounded-lg bg-[#f4f1ea] p-2.5 font-semibold text-[#141413] hover:bg-[#e5e0d5]"
                     onClick={() => onLocate(selected)}
                   >
                     定位家具

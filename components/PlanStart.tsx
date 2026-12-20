@@ -9,8 +9,8 @@ const choices = [
     name: '還原原始設計',
     action: '快速建模 · 本機免費',
     detail: '圖上已有家具？核對尺寸、門窗和家具位置，再放進模型。',
-    color: 'text-teal-200',
-    panel: 'bg-[#d3ebe3] text-[#24594f]',
+    color: 'text-[#b8c9a5]',
+    panel: 'bg-[#e3eadc] text-[#2e432c]',
   },
   {
     id: 'design',
@@ -144,7 +144,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
                   onClick={() => choose(c.id)}
                   aria-labelledby={'intent-' + c.id}
                   aria-describedby={'detail-' + c.id}
-                  className="group flex flex-1 items-center gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-[#2a2c31] focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-200 md:flex-col md:items-stretch md:gap-4"
+                  className="group flex flex-1 items-center gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-[#2a2c31] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f4f1ea] md:flex-col md:items-stretch md:gap-4"
                 >
                   <span
                     className={
@@ -180,7 +180,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
                       type="button"
                       aria-describedby="ai-transfer"
                       onClick={() => (hasAI() ? choose('restore', true) : settings())}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-100/10 px-2 py-2.5 text-sm font-semibold text-teal-100 hover:bg-teal-100/20"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#96a585]/15 px-2 py-2.5 text-sm font-semibold text-[#d5e0c8] hover:bg-[#96a585]/25"
                     >
                       <Sparkles size={14} aria-hidden />
                       {hasAI() ? 'AI 精準建模' : 'AI 精準建模 · 設定金鑰'}
