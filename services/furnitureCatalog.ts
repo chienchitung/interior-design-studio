@@ -25,6 +25,10 @@ export interface StyleSlotPalette {
   metalHex: number;
   ceramicHex?: number;
   foliageHex?: number;
+  fabricSurface?: 'fabric' | 'leather';
+  fabricRoughness?: number;
+  woodSurface?: 'wood' | 'matte';
+  woodRoughness?: number;
 }
 
 export interface FurnitureCatalogAssetEntry {
@@ -205,10 +209,11 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
       }
       updatedCount += 1;
       if (slot === 'mat_fabric') {
+        const isLeather = palette.fabricSurface === 'leather';
         mat.color.setHex(palette.fabricHex);
-        mat.roughness = Math.max(0.82, mat.roughness);
-        mat.metalness = 0.0;
-        mat.envMapIntensity = 0.45;
+        mat.roughness = palette.fabricRoughness ?? (isLeather ? 0.38 : Math.max(0.82, mat.roughness));
+        mat.metalness = isLeather ? 0.04 : 0.0;
+        mat.envMapIntensity = isLeather ? 0.88 : 0.45;
       } else if (slot === 'mat_accent') {
         mat.color.setHex(palette.accentHex);
         mat.roughness = Math.max(0.78, mat.roughness);
@@ -216,11 +221,11 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
         mat.envMapIntensity = 0.45;
       } else if (slot === 'mat_cabinet') {
         mat.color.setHex(palette.cabinetHex ?? palette.woodHex);
-        mat.roughness = Math.min(0.65, Math.max(0.38, mat.roughness));
+        mat.roughness = palette.woodRoughness ?? Math.min(0.65, Math.max(0.38, mat.roughness));
         mat.envMapIntensity = 0.65;
       } else if (slot === 'mat_wood') {
         mat.color.setHex(palette.woodHex);
-        mat.roughness = Math.min(0.75, Math.max(0.45, mat.roughness));
+        mat.roughness = palette.woodRoughness ?? Math.min(0.75, Math.max(0.45, mat.roughness));
         mat.metalness = 0.02;
         mat.envMapIntensity = 0.68;
       } else if (slot === 'mat_metal') {
@@ -239,11 +244,21 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
         mat.metalness = 0.0;
       }
       if (!mat.map && obj.geometry.hasAttribute('uv') &&
-          (slot === 'mat_wood' || slot === 'mat_fabric' || slot === 'mat_accent')) {
-        mat.map = furnitureSurface(slot === 'mat_wood' ? 'wood' : 'fabric');
-        if (!mat.normalMap && !mat.bumpMap) {
-          mat.bumpMap = mat.map;
-          mat.bumpScale = slot === 'mat_wood' ? 0.002 : 0.001;
+          (slot === 'mat_wood' || slot === 'mat_cabinet' || slot === 'mat_fabric' || slot === 'mat_accent')) {
+        const isWoodSlot = slot === 'mat_wood' || slot === 'mat_cabinet';
+        if (isWoodSlot && palette.woodSurface === 'matte') {
+          // Matte lacquer finish intentionally stays smooth without wood grain
+        } else {
+          const surfaceKind = isWoodSlot
+            ? 'wood'
+            : slot === 'mat_fabric' && palette.fabricSurface === 'leather'
+              ? 'leather'
+              : 'fabric';
+          mat.map = furnitureSurface(surfaceKind);
+          if (!mat.normalMap && !mat.bumpMap) {
+            mat.bumpMap = mat.map;
+            mat.bumpScale = surfaceKind === 'wood' ? 0.002 : surfaceKind === 'leather' ? 0.0018 : 0.0012;
+          }
         }
       }
       mat.needsUpdate = true;

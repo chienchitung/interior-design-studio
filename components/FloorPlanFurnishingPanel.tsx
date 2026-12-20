@@ -9,6 +9,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { AlertTriangle, Armchair, Bath, BedDouble, BookOpen, CheckCircle2, ChevronDown, Circle, Coffee, Droplets, Flower2, ImageIcon, LampDesk, LampFloor, Leaf, Monitor, Move, PackagePlus, PanelsTopLeft, Plus, RectangleHorizontal, RotateCcw, Shirt, Sofa, Tv, Utensils, Wind, X } from 'lucide-react';
 import { DesignStyle, DESIGN_STYLE_LABELS, EmptyRoomFurnishingKey, EmptySpaceRoom, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
+import { FURNITURE_FINISH_PRESETS, getFurnitureFinishOptionsForKind } from '../services/pbrMaterials';
 
 type FurnishingCategory = 'kitchen' | 'all' | 'core_furniture' | 'storage' | 'textiles' | 'lighting' | 'accents';
 
@@ -470,6 +471,59 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
                     id={editingKey} base={measurements[editingKey]!} transform={editingTransform}
                     update={updateTransform} preview={onPreview} duplicate={()=>onDuplicate(editingKey)}
                     remove={()=>onToggle(editingKey)}/>}
+                  {editingKey && (() => {
+                    const finishOptions = getFurnitureFinishOptionsForKind(editingKey);
+                    if (!finishOptions.length) return null;
+                    const activeFinish = editingTransform.finishPreset
+                      ? FURNITURE_FINISH_PRESETS[editingTransform.finishPreset]
+                      : null;
+                    return (
+                      <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-neutral-400">材質與色調</span>
+                          <span className="truncate font-medium text-[#f4f1ea]">
+                            {activeFinish ? `${activeFinish.label} · ${activeFinish.materialTag}` : '跟隨空間風格'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="單件家具材質切換">
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={!editingTransform.finishPreset}
+                            title="跟隨空間風格"
+                            onClick={() => updateTransform({ finishPreset: undefined })}
+                            className={`flex h-7 items-center justify-center rounded-full px-2 text-[11px] font-medium transition-all ${
+                              !editingTransform.finishPreset
+                                ? 'bg-[#f4f1ea] text-[#141413] font-semibold'
+                                : 'bg-white/[0.06] text-neutral-300 hover:bg-white/[0.12]'
+                            }`}
+                          >
+                            跟隨風格
+                          </button>
+                          {finishOptions.map((opt) => {
+                            const active = editingTransform.finishPreset === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                aria-label={`${opt.label}（${opt.materialTag}）`}
+                                title={`${opt.label} · ${opt.materialTag}`}
+                                onClick={() => updateTransform({ finishPreset: opt.id })}
+                                className={`h-7 w-7 rounded-full border transition-transform hover:scale-105 ${
+                                  active
+                                    ? 'border-[#f4f1ea] ring-2 ring-[#96a585] ring-offset-2 ring-offset-[#151517] scale-105'
+                                    : 'border-white/25'
+                                }`}
+                                style={{ backgroundColor: opt.swatchHex }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="mt-3 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="text-neutral-400">自由旋轉（亦可拖曳 3D 地板圓環）</span>

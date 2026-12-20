@@ -31,6 +31,8 @@ import {
   detectDefaultRenderQuality,
   disposeMaterialSafely,
   FLOOR_FINISH_PRESETS,
+  FURNITURE_FINISH_PRESETS,
+  getFurnitureFinishOptionsForKind,
   LIGHTING_PRESETS,
   resolveRoomFloorFinish,
   WALL_FINISH_PRESETS,
@@ -41,13 +43,14 @@ import {
   type SceneMaterialPrefs,
   type WallFinishPreset,
 } from '../services/pbrMaterials';
+import { createDimensionCalloutGroup, disposeDimensionCalloutGroup } from '../services/dimensionGuides';
 import {
   disposeCustomGlbGroup,
   loadCustomGlbFile,
   type CustomGlbAsset,
   type PersistedCustomGlb,
 } from '../services/customGlbLoader';
-import { loadCatalogFurnitureClone } from '../services/furnitureCatalog';
+import { loadCatalogFurnitureClone, type StyleSlotPalette } from '../services/furnitureCatalog';
 import {
   computeWallSnapAndClearances,
   type ClearanceSegment,
@@ -60,7 +63,7 @@ import {
 } from '../services/rotationGizmo';
 import { buildSpaceSummaryReport, type ModelSizesByRoom } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
-import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, SlidersHorizontal, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Ruler, SlidersHorizontal, Trash2, Upload, Wallet, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { measureFurniture, separateInstallationParts } from '../services/furnitureGeometry';
@@ -167,9 +170,26 @@ const addFurnitureToScene = (
   scene.add(group);
 
   const palette = getFurnishingPalette(style);
-  const fabricMat = createFabricFurnitureMaterial(palette.fabric, 0.88);
-  const woodMat = createWoodFurnitureMaterial(palette.wood, 0.54);
-  const cabinetMat = createCabinetFrontMaterial(cabinetFinish, woodMat);
+  const finishOverride = transform?.finishPreset ? FURNITURE_FINISH_PRESETS[transform.finishPreset] : undefined;
+  const fabricHex = finishOverride?.category === 'upholstery' ? finishOverride.colorHex : palette.fabric;
+  const fabricSurfaceKind = finishOverride?.surface === 'leather' ? 'leather' : 'fabric';
+  const fabricRoughness = finishOverride?.category === 'upholstery' ? finishOverride.roughness : 0.88;
+  const fabricMat = createFabricFurnitureMaterial(fabricHex, fabricRoughness, fabricSurfaceKind);
+  const woodMat =
+    finishOverride?.category === 'casework'
+      ? finishOverride.surface === 'matte'
+        ? new THREE.MeshStandardMaterial({
+            color: finishOverride.colorHex,
+            roughness: finishOverride.roughness,
+            metalness: 0.04,
+            envMapIntensity: 0.62,
+          })
+        : createWoodFurnitureMaterial(finishOverride.colorHex, finishOverride.roughness)
+      : createWoodFurnitureMaterial(palette.wood, 0.54);
+  const cabinetMat =
+    finishOverride?.category === 'casework'
+      ? woodMat
+      : createCabinetFrontMaterial(cabinetFinish, woodMat);
   const accentMat = createFabricFurnitureMaterial(palette.accent, 0.84);
   const metalMat = new THREE.MeshStandardMaterial({ color: palette.metal, roughness: 0.24, metalness: 0.86, envMapIntensity: 1.2 });
   const applianceSteelMat = new THREE.MeshStandardMaterial({ color: 0xd5dce2, roughness: 0.28, metalness: 0.78, envMapIntensity: 1.15 });
@@ -180,7 +200,7 @@ const addFurnitureToScene = (
   const plantLightMat = new THREE.MeshStandardMaterial({ color: 0x4f8c52, roughness: 0.58, metalness: 0.02 });
   const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xd9cfc2, roughness: 0.36, metalness: 0.05 });
   const soilMat = new THREE.MeshStandardMaterial({ color: 0x3c2c20, roughness: 0.96 });
-  const rugMat = createRugMaterial(palette.fabric, palette.accent);
+  const rugMat = createRugMaterial(fabricHex, palette.accent);
   const linenMat = createFabricFurnitureMaterial(0xf5f1e9, 0.86);
   const lampShadeMat = new THREE.MeshStandardMaterial({
     color: 0xf8f3e8,
@@ -807,6 +827,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     roomId?: string | null;
     customGlbId?: string;
   } | null>(null);
+  const [showDimensions, setShowDimensions] = useState(true);
+  const dimensionCalloutRef = useRef<THREE.Group | null>(null);
   const [showPlanDetails, setShowPlanDetails] = useState(false);
   const [showSpecModal, setShowSpecModal] = useState(false);
   type Inspection = { items: Furnishing[]; hint?: CirculationHint };
@@ -1315,6 +1337,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const rad = THREE.MathUtils.degToRad(res.rotationDeg);
         rotateState.gizmo.targetGroup.rotation.y = rad;
         rotateState.gizmo.root.rotation.y = rad;
+        if (dimensionCalloutRef.current) {
+          dimensionCalloutRef.current.rotation.y = rad;
+        }
         if (selectionHelperRef.current && rotateState.gizmo.targetGroup.parent) {
           selectionHelperRef.current.setFromObject(rotateState.gizmo.targetGroup);
         }
@@ -1370,6 +1395,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       dragState.group.position.set(snapRes.xCm / 100, dragState.startPosition.y, snapRes.zCm / 100);
       if (rotationGizmoRef.current && rotationGizmoRef.current.targetGroup === dragState.group) {
         rotationGizmoRef.current.root.position.set(snapRes.xCm / 100, 0.025, snapRes.zCm / 100);
+        if (dimensionCalloutRef.current) {
+          dimensionCalloutRef.current.position.x = snapRes.xCm / 100;
+          dimensionCalloutRef.current.position.z = snapRes.zCm / 100;
+        }
       }
       if (selectionHelperRef.current && dragState.group.parent) {
         selectionHelperRef.current.setFromObject(dragState.group);
@@ -1420,6 +1449,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           const restoreRad = THREE.MathUtils.degToRad(activeRotate.startRotationDeg);
           activeRotate.gizmo.targetGroup.rotation.y = restoreRad;
           activeRotate.gizmo.root.rotation.y = restoreRad;
+          if (dimensionCalloutRef.current) {
+            dimensionCalloutRef.current.rotation.y = restoreRad;
+          }
         }
         if (selectionHelperRef.current && activeRotate.gizmo.targetGroup.parent) {
           selectionHelperRef.current.setFromObject(activeRotate.gizmo.targetGroup);
@@ -1973,7 +2005,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key],heightCm,cabinetFinish);
         if (!group) return [];
         sizes[key] = group.userData.size;
-        Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId});
+        Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId,finishPreset:furniture.transforms[key]?.finishPreset});
         group.name = roomId ? roomId+'-'+key : key;
         return [group];
       });
@@ -1998,7 +2030,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const styleColors = getFurnishingPalette(style);
     const cabinetHex =
       cabinetFinish === 'style' ? styleColors.wood : CABINET_FINISH_PRESETS[cabinetFinish].colorHex;
-    const slotPalette = {
+    const slotPalette: StyleSlotPalette = {
       fabricHex: styleColors.fabric,
       accentHex: styleColors.accent,
       woodHex: styleColors.wood,
@@ -2013,7 +2045,25 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const profile = group.userData.planProfile as FloorPlanFurnitureTransform['planProfile'];
         if ((kind === 'living_coffee_table' && profile?.kind === 'coffee') ||
             (kind === 'living_tv_console' && profile?.kind === 'media')) return;
-        const glbClone = await loadCatalogFurnitureClone(kind, renderQuality, slotPalette, baseSize);
+        const presetId = group.userData.finishPreset as keyof typeof FURNITURE_FINISH_PRESETS | undefined;
+        const finishOpt = presetId ? FURNITURE_FINISH_PRESETS[presetId] : undefined;
+        const itemPalette: StyleSlotPalette = finishOpt
+          ? finishOpt.category === 'upholstery'
+            ? {
+                ...slotPalette,
+                fabricHex: finishOpt.colorHex,
+                fabricSurface: finishOpt.surface === 'leather' ? 'leather' : 'fabric',
+                fabricRoughness: finishOpt.roughness,
+              }
+            : {
+                ...slotPalette,
+                woodHex: finishOpt.colorHex,
+                cabinetHex: finishOpt.colorHex,
+                woodSurface: finishOpt.surface === 'matte' ? 'matte' : 'wood',
+                woodRoughness: finishOpt.roughness,
+              }
+          : slotPalette;
+        const glbClone = await loadCatalogFurnitureClone(kind, renderQuality, itemPalette, baseSize);
         if (cancelled || !glbClone || !group.parent) return;
         if (kind === 'dining_set' && profile?.kind === 'dining') fitDiningTop(glbClone, profile.topDepthRatio);
         if (kind === 'office_desk' && profile?.kind === 'desk') fitDesk(glbClone, profile);
@@ -2136,6 +2186,11 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       disposeGizmo(rotationGizmoRef.current);
       rotationGizmoRef.current = null;
     }
+    if (dimensionCalloutRef.current) {
+      scene.remove(dimensionCalloutRef.current);
+      disposeDimensionCalloutGroup(dimensionCalloutRef.current);
+      dimensionCalloutRef.current = null;
+    }
     if (walking) return;
     const customTarget = selectedCustomGlbId
       ? customGlbsRef.current.find((a) => a.id === selectedCustomGlbId)?.group
@@ -2163,6 +2218,25 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     });
     const size = box.isEmpty() ? new THREE.Vector3(0.8, 0.8, 0.8) : box.getSize(new THREE.Vector3());
     const radius = Math.max(0.42, Math.hypot(size.x, size.z) / 2 + 0.16);
+
+    let dimCallout: THREE.Group | null = null;
+    if (showDimensions && cameraView !== 'front') {
+      const storedSize = !customTarget ? (group.userData.size as FurnitureSize | undefined) : undefined;
+      const widthCm = storedSize?.width ?? Math.round(size.x * 100);
+      const depthCm = storedSize?.depth ?? Math.round(size.z * 100);
+      const itemHeightCm = storedSize?.height ?? Math.round(size.y * 100);
+      dimCallout = createDimensionCalloutGroup({
+        widthCm,
+        depthCm,
+        heightCm: itemHeightCm,
+        centerX: group.position.x,
+        centerZ: group.position.z,
+        baseY: box.isEmpty() ? 0 : Math.max(0, box.min.y),
+        rotationY: group.rotation.y,
+      });
+      scene.add(dimCallout);
+      dimensionCalloutRef.current = dimCallout;
+    }
 
     const gizmoRoot = new THREE.Group();
     gizmoRoot.name = 'RotationGizmo';
@@ -2269,9 +2343,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       if (selectionHelperRef.current === helper) selectionHelperRef.current = null;
       disposeGizmo(gizmoRecord);
       if (rotationGizmoRef.current === gizmoRecord) rotationGizmoRef.current = null;
+      if (dimCallout) {
+        scene.remove(dimCallout);
+        disposeDimensionCalloutGroup(dimCallout);
+        if (dimensionCalloutRef.current === dimCallout) dimensionCalloutRef.current = null;
+      }
       invalidate.current();
     };
-  }, [walking, furnitureTransforms, roomFurniture, selectedFurnishing, selectedCustomGlbId, customGlbs, layout, style, targetRoomId, heightCm, cameraView]);
+  }, [walking, furnitureTransforms, roomFurniture, selectedFurnishing, selectedCustomGlbId, customGlbs, layout, style, targetRoomId, heightCm, cameraView, showDimensions]);
 
   // Trim solid wall boxes for the working view. Export always restores full geometry.
   const showWalls = (structure: THREE.Object3D, limit: number) => {
@@ -2536,7 +2615,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const root = new THREE.Group();
       root.name = layout.scale.confidence === 'calibrated' ? 'Calibrated' : 'Estimated';
       for (const item of scene.children) {
-        if (item.name === 'RotationGizmo' || item.name === 'SnapGuides') continue;
+        if (
+          item.name === 'RotationGizmo' ||
+          item.name === 'SnapGuides' ||
+          item.name === 'FurnitureDimensionCallouts' ||
+          item.userData?.isHelperOverlay
+        ) continue;
         if (item.visible && (item instanceof THREE.Group || item instanceof THREE.Mesh)) root.add(item.clone());
       }
       separateInstallationParts(root);
@@ -2612,6 +2696,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     ? (FLOOR_PLAN_FURNISHING_ITEMS.find((item) => item.key === kindOf(selectedFurnishing))?.name ?? selectedFurnishing) +
       (selectedFurnishing.includes('#') ? ` ${selectedFurnishing.split('#')[1]}` : '')
     : '';
+  const selectedFurnishingFinishOptions = selectedFurnishing
+    ? getFurnitureFinishOptionsForKind(kindOf(selectedFurnishing))
+    : [];
 
   return (
     <div
@@ -3260,20 +3347,73 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         </div>
       )}
 
-      {/* Contextual Selected Furniture Quick Control Pill — Compact Single-Row 360° Rotation Slider */}
+      {/* Contextual Selected Furniture Quick Control Pill — Swatches, 360° Rotation & Dimension Toggle */}
       {!selectedCustomGlb && !selectedWall && selectedFurnishing && (
         <div
-          className="absolute bottom-3 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-[#161619]/95 px-4 py-2 text-xs text-[#f4f1ea] shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.12] backdrop-blur-2xl"
+          className="absolute bottom-3 left-1/2 z-20 flex max-w-[96%] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-[#161619]/95 px-3.5 py-2 text-xs text-[#f4f1ea] shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.12] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <span className="max-w-36 truncate font-semibold text-[#f4f1ea]">
+          <span className="max-w-36 shrink-0 truncate font-semibold text-[#f4f1ea]">
             {selectedFurnishingLabel}
           </span>
+          {onFurnitureTransformChange && selectedFurnishingFinishOptions.length > 0 && (
+            <>
+              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+              <div
+                className="flex shrink-0 items-center gap-1.5"
+                role="radiogroup"
+                aria-label="家具材質與色調快速切換"
+              >
+                {selectedFurnishingTransform?.finishPreset && (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={false}
+                    onClick={() => {
+                      const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+                      onFurnitureTransformChange(selectedFurnishing, { ...prev, finishPreset: undefined });
+                    }}
+                    title="恢復跟隨整體風格"
+                    aria-label="跟隨風格"
+                    className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[9px] font-semibold text-neutral-300 ring-1 ring-white/25 transition-transform hover:scale-110 hover:text-white"
+                  >
+                    ↺
+                  </button>
+                )}
+                {selectedFurnishingFinishOptions.map((opt) => {
+                  const active = selectedFurnishingTransform?.finishPreset === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={`${opt.label}（${opt.materialTag}）`}
+                      title={`${opt.label} · ${opt.materialTag}`}
+                      onClick={() => {
+                        const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
+                        onFurnitureTransformChange(selectedFurnishing, {
+                          ...prev,
+                          finishPreset: active ? undefined : opt.id,
+                        });
+                      }}
+                      className={`h-[18px] w-[18px] shrink-0 rounded-full transition-transform hover:scale-110 ${
+                        active
+                          ? 'scale-110 ring-2 ring-[#f4f1ea] ring-offset-2 ring-offset-[#161619]'
+                          : 'ring-1 ring-white/25 hover:ring-white/60'
+                      }`}
+                      style={{ backgroundColor: opt.swatchHex }}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
           {onFurnitureTransformChange && (
             <>
-              <div className="h-3.5 w-px bg-white/[0.12]" />
-              <label className="flex items-center gap-2 text-neutral-300" title="拖曳 3D 地板圓環或滑桿自由旋轉 0°–360°">
-                <RotateCw size={12} className="text-[#96a585]" />
+              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+              <label className="flex shrink-0 items-center gap-1.5 text-neutral-300" title="拖曳 3D 地板圓環或滑桿自由旋轉 0°–360°">
+                <RotateCw size={12} className="shrink-0 text-[#96a585]" />
                 <input
                   type="range"
                   min="0"
@@ -3286,9 +3426,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
                     onFurnitureTransformChange(selectedFurnishing, { ...prev, rotationDeg: nextDeg });
                   }}
-                  className="studio-slider w-24 sm:w-28"
+                  className="studio-slider w-20"
                 />
-                <span className="w-8 text-right font-semibold tabular-nums text-[#f4f1ea]">
+                <span className="w-8 shrink-0 text-right font-semibold tabular-nums text-[#f4f1ea]">
                   {selectedFurnishingAngle}°
                 </span>
               </label>
@@ -3299,7 +3439,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
                     onFurnitureTransformChange(selectedFurnishing, { ...prev, rotationDeg: 0 });
                   }}
-                  className="rounded-full px-2 py-0.5 text-[11px] font-medium text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+                  className="shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-white"
                   title="角度歸零"
                 >
                   歸零
@@ -3307,33 +3447,48 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               )}
             </>
           )}
+          <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+          <button
+            type="button"
+            aria-pressed={showDimensions}
+            onClick={() => setShowDimensions((prev) => !prev)}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              showDimensions
+                ? 'bg-[#96a585]/20 text-[#d5e0c8] ring-1 ring-[#96a585]/45'
+                : 'bg-white/[0.05] text-neutral-400 hover:bg-white/[0.1] hover:text-white'
+            }`}
+            title="切換 3D 浮動尺寸標示線（寬、深、高）"
+          >
+            <Ruler size={11} className="shrink-0" />
+            尺寸線
+          </button>
           {!controls.furnitureOpen && (
             <>
-              <div className="h-3.5 w-px bg-white/[0.12]" />
+              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
               <button
                 type="button"
                 onClick={() => {
                   setOpenMenu(null);
                   controls.openFurniture();
                 }}
-                className="flex items-center gap-1 rounded-full bg-white/[0.07] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ea] transition-colors hover:bg-white/[0.14]"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/[0.07] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ea] transition-colors hover:bg-white/[0.14]"
                 title="開啟右側面板調整寬、深、高、離地高度與複製"
               >
-                <SlidersHorizontal size={11} className="text-[#96a585]" />
+                <SlidersHorizontal size={11} className="shrink-0 text-[#96a585]" />
                 詳細尺寸
               </button>
             </>
           )}
           {onDeleteFurnishing && (
             <>
-              <div className="h-3.5 w-px bg-white/[0.12]" />
+              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
               <button
                 type="button"
                 onClick={() => onDeleteFurnishing(selectedFurnishing)}
-                className="flex items-center gap-1 rounded-full px-2 py-1 font-medium text-neutral-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 font-medium text-neutral-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
                 title="移除此項目 (快捷鍵 Delete)"
               >
-                <Trash2 size={12} />移除
+                <Trash2 size={12} className="shrink-0" />移除
               </button>
             </>
           )}
@@ -3342,7 +3497,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             onClick={() => onSelectFurnishing?.(null, null)}
             aria-label="取消選取家具"
             title="取消選取（亦可點擊空白處或按 Esc）"
-            className="rounded-full p-1 text-neutral-500 transition-colors hover:bg-white/[0.08] hover:text-white"
+            className="shrink-0 rounded-full p-1 text-neutral-500 transition-colors hover:bg-white/[0.08] hover:text-white"
           >
             <X size={13} />
           </button>

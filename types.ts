@@ -257,12 +257,28 @@ export type PlanFurnitureProfile =
   | { kind: 'media'; screenWidthRatio: number; screenWidthCm: number }
   | { kind: 'coffee'; radiusFraction: number };
 
+export type FurnitureFinishPreset =
+  | 'oat_linen'
+  | 'sage_boucle'
+  | 'warm_taupe'
+  | 'terracotta_weave'
+  | 'charcoal_weave'
+  | 'cognac_leather'
+  | 'espresso_leather'
+  | 'nordic_oak'
+  | 'warm_ash'
+  | 'smoked_walnut'
+  | 'matte_cream'
+  | 'matte_sage'
+  | 'matte_graphite';
+
 export interface FloorPlanFurnitureTransform {
   planProfile?: PlanFurnitureProfile;
   originCm?: Point2D;
   dimensions?: Partial<FurnitureSize>;
   sizeLocked?: boolean;
   elevationCm?: number;
+  finishPreset?: FurnitureFinishPreset;
   planCenterPx?: Point2D;
   /** Fitted position in the same image as the original symbol, for later scale corrections. */
   planAnchorPx?: Point2D;

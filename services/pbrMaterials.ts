@@ -396,16 +396,16 @@ export function buildNeuralCameraPose(pose: {
 }
 
 /**
- * Enables ACES filmic tone mapping, soft PCF shadows, and an architectural Scandinavian
+ * Enables Khronos PBR Neutral tone mapping, soft PCF shadows, and an architectural Scandinavian
  * studio-interior PMREM IBL (skylight + window softboxes + warm oak bounce) so metals,
- * glass, wood, and fabrics reflect natural indoor light instead of flat gray.
+ * glass, wood, and fabrics render with true-to-life material colors instead of gray washout.
  */
 export function applyPhotorealisticRenderer(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   exposure = 1.06,
 ): () => void {
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -416,18 +416,18 @@ export function applyPhotorealisticRenderer(
   const roomEnv = new RoomEnvironment();
 
   // Augment RoomEnvironment with warm Scandinavian studio softboxes & wood floor bounce
-  const softboxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.32, 2.18) });
+  const softboxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.34, 2.22) });
   const skyPanel = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 7.5), softboxMat);
   skyPanel.position.set(0, 4.8, 0);
   skyPanel.rotation.x = Math.PI / 2;
   roomEnv.add(skyPanel);
 
-  const windowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.55, 2.45) });
+  const windowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.65, 2.6, 2.5) });
   const northWindow = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 3.2), windowMat);
   northWindow.position.set(0, 2.2, -5.8);
   roomEnv.add(northWindow);
 
-  const bounceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.45, 0.34) });
+  const bounceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.58, 0.48, 0.36) });
   const warmFloor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), bounceMat);
   warmFloor.position.set(0, -0.2, 0);
   warmFloor.rotation.x = -Math.PI / 2;
@@ -436,7 +436,7 @@ export function applyPhotorealisticRenderer(
   const envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
   scene.environment = envRenderTarget.texture;
   if ('environmentIntensity' in scene) {
-    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.78;
+    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.84;
   }
 
   skyPanel.geometry.dispose();
@@ -804,9 +804,9 @@ export function createPlasterWallMaterial(colorHex = 0xede9e1): THREE.MeshStanda
   });
 }
 
-// Shared neutral maps keep the same grain and weave when the palette changes.
-// Both patterns repeat at the edges and are deterministic across sessions.
-export function furnitureSurface(kind: 'wood' | 'fabric') {
+// Shared neutral maps keep the same grain, weave, and leather pebble when the palette changes.
+// All patterns repeat seamlessly at the edges and are deterministic across sessions.
+export function furnitureSurface(kind: 'wood' | 'fabric' | 'leather') {
   return getOrCreateCanvasTexture(`surface:${kind}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
     const image = ctx.createImageData(size, size);
     for (let y = 0; y < size; y++) {
@@ -818,17 +818,197 @@ export function furnitureSurface(kind: 'wood' | 'fabric') {
           const warp = v + 0.045 * Math.sin(u + 3*v) + 0.013 * Math.sin(3*u - 4*v);
           const latewood = Math.pow(0.5 + 0.5 * Math.sin(32 * warp + 2 * Math.sin(5 * warp)), 4);
           shade = 245 + 6 * Math.sin(warp * 6) - 24 * latewood + 8 * noise;
+        } else if (kind === 'leather') {
+          const pebble = Math.sin(24 * u + Math.sin(18 * v)) * Math.cos(24 * v + Math.cos(16 * u));
+          const fine = Math.sin(48 * u + 32 * v) * 0.5;
+          shade = 236 + 9 * pebble + 5 * fine + 12 * noise;
         } else {
           const thread = Math.sin(64*u) * Math.sin(64*v);
           shade = 239 + 13 * thread + 26 * noise + 4 * Math.sin(8*u + Math.sin(6*v));
         }
         const i = (y * size + x) * 4;
-        image.data[i] = image.data[i+1] = image.data[i+2] = shade;
+        const clamped = Math.max(160, Math.min(255, Math.round(shade)));
+        image.data[i] = image.data[i+1] = image.data[i+2] = clamped;
         image.data[i+3] = 255;
       }
     }
     ctx.putImageData(image,0,0);
   });
+}
+
+export interface FurnitureFinishOption {
+  id: import('../types').FurnitureFinishPreset;
+  category: 'upholstery' | 'casework';
+  label: string;
+  materialTag: string;
+  colorHex: number;
+  swatchHex: string;
+  surface: 'fabric' | 'leather' | 'wood' | 'matte';
+  roughness: number;
+}
+
+export const FURNITURE_FINISH_PRESETS: Record<import('../types').FurnitureFinishPreset, FurnitureFinishOption> = {
+  oat_linen: {
+    id: 'oat_linen',
+    category: 'upholstery',
+    label: '燕麥亞麻',
+    materialTag: '織布',
+    colorHex: 0xdfd8cc,
+    swatchHex: '#dfd8cc',
+    surface: 'fabric',
+    roughness: 0.9,
+  },
+  sage_boucle: {
+    id: 'sage_boucle',
+    category: 'upholstery',
+    label: '鼠尾草圈絨',
+    materialTag: '圈絨',
+    colorHex: 0x8e9c82,
+    swatchHex: '#8e9c82',
+    surface: 'fabric',
+    roughness: 0.92,
+  },
+  warm_taupe: {
+    id: 'warm_taupe',
+    category: 'upholstery',
+    label: '暖灰亞麻',
+    materialTag: '織布',
+    colorHex: 0xa89f93,
+    swatchHex: '#a89f93',
+    surface: 'fabric',
+    roughness: 0.88,
+  },
+  terracotta_weave: {
+    id: 'terracotta_weave',
+    category: 'upholstery',
+    label: '赤陶粗織',
+    materialTag: '織布',
+    colorHex: 0xb8765c,
+    swatchHex: '#b8765c',
+    surface: 'fabric',
+    roughness: 0.88,
+  },
+  charcoal_weave: {
+    id: 'charcoal_weave',
+    category: 'upholstery',
+    label: '深岩織布',
+    materialTag: '織布',
+    colorHex: 0x4a4e54,
+    swatchHex: '#4a4e54',
+    surface: 'fabric',
+    roughness: 0.86,
+  },
+  cognac_leather: {
+    id: 'cognac_leather',
+    category: 'upholstery',
+    label: '焦糖真皮',
+    materialTag: '皮革',
+    colorHex: 0x965a38,
+    swatchHex: '#965a38',
+    surface: 'leather',
+    roughness: 0.38,
+  },
+  espresso_leather: {
+    id: 'espresso_leather',
+    category: 'upholstery',
+    label: '深咖皮革',
+    materialTag: '皮革',
+    colorHex: 0x3c2d25,
+    swatchHex: '#3c2d25',
+    surface: 'leather',
+    roughness: 0.36,
+  },
+  nordic_oak: {
+    id: 'nordic_oak',
+    category: 'casework',
+    label: '北歐淺橡',
+    materialTag: '實木',
+    colorHex: 0xcfa97e,
+    swatchHex: '#cfa97e',
+    surface: 'wood',
+    roughness: 0.56,
+  },
+  warm_ash: {
+    id: 'warm_ash',
+    category: 'casework',
+    label: '溫潤白蠟',
+    materialTag: '實木',
+    colorHex: 0xdfd0b8,
+    swatchHex: '#dfd0b8',
+    surface: 'wood',
+    roughness: 0.52,
+  },
+  smoked_walnut: {
+    id: 'smoked_walnut',
+    category: 'casework',
+    label: '胡桃深木',
+    materialTag: '實木',
+    colorHex: 0x5c4332,
+    swatchHex: '#5c4332',
+    surface: 'wood',
+    roughness: 0.48,
+  },
+  matte_cream: {
+    id: 'matte_cream',
+    category: 'casework',
+    label: '霧面奶油白',
+    materialTag: '烤漆',
+    colorHex: 0xefeae0,
+    swatchHex: '#efeae0',
+    surface: 'matte',
+    roughness: 0.4,
+  },
+  matte_sage: {
+    id: 'matte_sage',
+    category: 'casework',
+    label: '霧面鼠尾草',
+    materialTag: '烤漆',
+    colorHex: 0x85947a,
+    swatchHex: '#85947a',
+    surface: 'matte',
+    roughness: 0.44,
+  },
+  matte_graphite: {
+    id: 'matte_graphite',
+    category: 'casework',
+    label: '霧面炭岩灰',
+    materialTag: '烤漆',
+    colorHex: 0x3d4147,
+    swatchHex: '#3d4147',
+    surface: 'matte',
+    roughness: 0.42,
+  },
+};
+
+const UPHOLSTERY_KINDS = new Set(['living_sofa', 'bedroom_bed', 'area_rug', 'curtains']);
+const CASEWORK_KINDS = new Set([
+  'living_coffee_table',
+  'living_tv_console',
+  'dining_set',
+  'office_desk',
+  'wardrobe',
+  'bookcase',
+  'bedroom_stands',
+  'bath_vanity',
+  'kitchen_base',
+  'kitchen_upper',
+  'kitchen_sink',
+  'kitchen_hob',
+  'kitchen_island',
+  'kitchen_tall',
+  'kitchen_dishwasher',
+  'kitchen_fridge',
+]);
+
+export function getFurnitureFinishOptionsForKind(kind: string): FurnitureFinishOption[] {
+  const baseKind = kind.split('#')[0];
+  if (UPHOLSTERY_KINDS.has(baseKind)) {
+    return Object.values(FURNITURE_FINISH_PRESETS).filter((p) => p.category === 'upholstery');
+  }
+  if (CASEWORK_KINDS.has(baseKind)) {
+    return Object.values(FURNITURE_FINISH_PRESETS).filter((p) => p.category === 'casework');
+  }
+  return [];
 }
 
 export function createWoodFurnitureMaterial(colorHex: number, roughness = 0.56): THREE.MeshStandardMaterial {
@@ -838,10 +1018,21 @@ export function createWoodFurnitureMaterial(colorHex: number, roughness = 0.56):
   });
 }
 
-export function createFabricFurnitureMaterial(colorHex: number, roughness = 0.88): THREE.MeshStandardMaterial {
-  const map = furnitureSurface('fabric');
+export function createFabricFurnitureMaterial(
+  colorHex: number,
+  roughness = 0.88,
+  surface: 'fabric' | 'leather' = 'fabric',
+): THREE.MeshStandardMaterial {
+  const map = furnitureSurface(surface);
+  const isLeather = surface === 'leather';
   return new THREE.MeshStandardMaterial({
-    color: colorHex, map, bumpMap: map, bumpScale: 0.001, roughness, metalness: 0, envMapIntensity: 0.4,
+    color: colorHex,
+    map,
+    bumpMap: map,
+    bumpScale: isLeather ? 0.0018 : 0.0012,
+    roughness,
+    metalness: isLeather ? 0.04 : 0,
+    envMapIntensity: isLeather ? 0.85 : 0.42,
   });
 }
 
