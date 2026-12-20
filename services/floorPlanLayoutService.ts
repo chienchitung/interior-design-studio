@@ -1064,7 +1064,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
   const cadMask = new Uint8Array(width*height);
   for (let i=0; i<cadMask.length; i++) cadMask[i] = Number(imageData.data[i*4]<150);
   const runs = collectRuns(cadMask,width,height,Math.max(24,Math.round(Math.max(drawingW,drawingH)*0.054)));
-  const dimensionHint = findDimensionHint(runs,cadMask,width,minY,maxY);
+  const dimensionHint = findDimensionHint(runs,cadMask,width,minY,maxY,minX,maxX);
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
   const scan = (cpp:number) => detectOpeningsInBands(

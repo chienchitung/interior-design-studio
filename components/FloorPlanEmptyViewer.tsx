@@ -3018,7 +3018,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               <span className="flex items-center gap-1.5">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-[#96a585]' : 'bg-[#e5ad60]'}`}
-                  title={spaceReport.calibrated ? '比例已校正' : '待校正比例'}
+                  title={spaceReport.calibrated ? '已依實測尺寸校正全屋比例' : '目前為 AI 推估比例'}
                 />
                 <span className="font-semibold tabular-nums text-[#f4f1ea]">
                   {spaceReport.totalAreaPing.toFixed(1)} 坪
@@ -3027,6 +3027,23 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   <span className="hidden text-[#c8d4ba] md:inline">
                     · {activeRoomReport.name} {activeRoomReport.areaPing.toFixed(1)} 坪
                   </span>
+                )}
+                {spaceReport.calibrated ? (
+                  <span
+                    className="hidden rounded-full bg-[#96a585]/15 px-2 py-0.5 text-[10px] font-medium text-[#b8c9a5] sm:inline"
+                    title="已依實測尺寸校正全屋與家具比例"
+                  >
+                    實測比例
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => controls.edit()}
+                    title="目前面積與家具尺寸為 AI 推估；點此選一段已知牆長完成全屋校正"
+                    className="rounded-full bg-[#e5ad60]/15 px-2 py-0.5 text-[10px] font-semibold text-[#f0cfa0] ring-1 ring-[#e5ad60]/30 transition-colors hover:bg-[#e5ad60]/25"
+                  >
+                    AI 推估 · 去校正
+                  </button>
                 )}
               </span>
               <span className="h-3.5 w-px bg-white/[0.08]" aria-hidden />

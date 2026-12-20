@@ -28,17 +28,27 @@ function span(ref: Reference) {
   return Math.hypot(ref.from.x - ref.to.x, ref.from.y - ref.to.y);
 }
 
+export interface ScaleAnalysis {
+  recommendedIndex: number;
+  consensusCmPerPixel: number;
+  maxDiscrepancyPct: number;
+  conflicting: boolean;
+  inlierCount: number;
+}
+
 export function scaleReferences(layout: EmptySpaceLayout, rows: unknown[]): Reference[] {
   if (layout.locked || layout.scale.confidence === 'calibrated') return [];
   const refs: Reference[] = [];
   const hint = layout.dimensionHint;
   if (hint && hint.ticks.length > 1) {
+    const vertical = hint.axis === 'vertical' && hint.x !== undefined;
+    const unitNote = hint.unit === 'mm' ? ' (mm→cm)' : '';
     refs.push({
-      from: { x: hint.ticks[0], y: hint.y },
-      to: { x: hint.ticks.at(-1)!, y: hint.y },
-      cm: hint.lengths.reduce((a, b) => a + b, 0),
+      from: vertical ? { x: hint.x!, y: hint.ticks[0] } : { x: hint.ticks[0], y: hint.y },
+      to: vertical ? { x: hint.x!, y: hint.ticks.at(-1)! } : { x: hint.ticks.at(-1)!, y: hint.y },
+      cm: Math.round(hint.lengths.reduce((a, b) => a + b, 0) * 10) / 10,
       source: '本機',
-      label: hint.lengths.join(' + '),
+      label: hint.lengths.join(' + ') + unitNote,
     });
   }
   for (const row of rows.slice(0, 150)) {
@@ -46,8 +56,18 @@ export function scaleReferences(layout: EmptySpaceLayout, rows: unknown[]): Refe
     for (const d of row.dimensions.slice(0, 12)) {
       const from = imageCoordinate(layout, d?.from),
         to = imageCoordinate(layout, d?.to);
-      if (!from || !to || !Number.isFinite(d.cm) || d.cm < 30 || d.cm > 5000) continue;
-      const ref: Reference = { from, to, cm: d.cm, source: 'AI', label: String(d.cm) };
+      if (!from || !to || typeof d?.cm !== 'number' || !Number.isFinite(d.cm)) continue;
+      let cmVal = d.cm;
+      let unitTag = '';
+      if (d?.unit === 'mm' && Number.isFinite(cmVal) && cmVal >= 300 && cmVal <= 50000) {
+        cmVal = Math.round((cmVal / 10) * 10) / 10;
+        unitTag = ' (mm→cm)';
+      } else if (d?.unit === 'm' && Number.isFinite(cmVal) && cmVal >= 0.3 && cmVal <= 50) {
+        cmVal = Math.round(cmVal * 100 * 10) / 10;
+        unitTag = ' (m→cm)';
+      }
+      if (!Number.isFinite(cmVal) || cmVal < 30 || cmVal > 5000) continue;
+      const ref: Reference = { from, to, cm: cmVal, source: 'AI', label: String(cmVal) + unitTag };
       const length = span(ref);
       if (
         length < Math.max(layout.sourceImage.widthPx, layout.sourceImage.heightPx) * 0.05 ||
@@ -75,6 +95,31 @@ export function calibrateReference(layout: EmptySpaceLayout, ref: Reference, cm:
   const factor = cm / span(ref) / layout.scale.cmPerPixel;
   if (!Number.isFinite(factor) || factor < 0.25 || factor > 4) return;
   return rescaleEmptySpaceLayout(layout, factor);
+}
+
+export function analyzeScaleReferences(refs: Reference[]): ScaleAnalysis | null {
+  if (!refs.length) return null;
+  const scales = refs.map((r) => r.cm / Math.max(1, span(r)));
+  const sorted = [...scales].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const consensusCmPerPixel =
+    sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const minS = sorted[0];
+  const maxS = sorted[sorted.length - 1];
+  const maxDiscrepancyPct = minS > 0 ? Math.round(((maxS - minS) / minS) * 1000) / 10 : 0;
+  const inliers = refs
+    .map((r, idx) => ({ idx, spanPx: span(r), diff: Math.abs(scales[idx] - consensusCmPerPixel) / consensusCmPerPixel }))
+    .filter((entry) => entry.diff <= 0.05);
+  const pool = inliers.length ? inliers : refs.map((r, idx) => ({ idx, spanPx: span(r), diff: Math.abs(scales[idx] - consensusCmPerPixel) / consensusCmPerPixel }));
+  // Pick longest-span reference among inliers (breaks close ties by accuracy to median)
+  pool.sort((a, b) => (Math.abs(b.spanPx - a.spanPx) > 12 ? b.spanPx - a.spanPx : a.diff - b.diff));
+  return {
+    recommendedIndex: pool[0].idx,
+    consensusCmPerPixel,
+    maxDiscrepancyPct,
+    conflicting: scales.length > 1 && maxS > minS * 1.05,
+    inlierCount: inliers.length,
+  };
 }
 
 export function conflictingReferences(refs: Reference[]) {

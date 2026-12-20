@@ -29,8 +29,8 @@ export function SlidingAccess({
 }) {
   const { room, neighbor, vertical, balcony, passage } = review;
   return (
-    <section className="mb-3 rounded-xl border border-amber-300/30 bg-amber-200/5 p-3 text-xs leading-relaxed text-neutral-200">
-      <h3 className="font-semibold text-amber-200">
+    <section className="mb-3 rounded-xl border border-[#e5ad60]/30 bg-[#e5ad60]/[0.07] p-3 text-xs leading-relaxed text-neutral-200">
+      <h3 className="font-semibold text-[#f0cfa0]">
         {room.name} · {balcony ? '疑似陽台推拉門' : '疑似玻璃推拉門'}
       </h3>
       <p className="mt-1">
@@ -45,10 +45,10 @@ export function SlidingAccess({
             aria-pressed={side === value}
             onClick={() => onChange(value)}
             className={
-              'flex-1 whitespace-nowrap rounded-lg px-2 py-2 font-medium ' +
+              'flex-1 whitespace-nowrap rounded-lg px-2 py-2 font-medium transition-colors ' +
               (side === value
-                ? 'bg-teal-200 text-teal-950'
-                : 'bg-neutral-800 text-neutral-100 hover:bg-neutral-700')
+                ? 'bg-[#f4f1ea] font-semibold text-[#141413]'
+                : 'bg-white/[0.06] text-neutral-200 hover:bg-white/[0.12]')
             }
           >
             {i === 0

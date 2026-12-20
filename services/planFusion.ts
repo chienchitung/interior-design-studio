@@ -1,5 +1,6 @@
 import type { EmptySpaceLayout, EmptySpaceRoom, Point2D } from '../types';
 import {
+  imagePoint,
   measureSymbolBox,
   modelPoint,
   symbols,
@@ -182,6 +183,126 @@ function readArea(layout: EmptySpaceLayout, raw: unknown, existing: EmptySpaceRo
   return { polygon, areaSqM };
 }
 
+function pointToSegmentDist(p: Point2D, a: Point2D, b: Point2D) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= 1e-9) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function pointToPolygonDist(p: Point2D, polygon: Point2D[]) {
+  if (!polygon.length) return Infinity;
+  if (insidePolygon(polygon, p.x, p.y)) return 0;
+  let best = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const d = pointToSegmentDist(p, polygon[i], polygon[(i + 1) % polygon.length]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+export interface NearestRoomSuggestion {
+  roomId: string;
+  roomName: string;
+  distanceCm: number;
+}
+
+export function suggestNearestRoom(
+  layout: EmptySpaceLayout,
+  box: Box,
+  rooms: EmptySpaceRoom[],
+): NearestRoomSuggestion | null {
+  if (!rooms.length) return null;
+  const { widthPx, heightPx } = layout.sourceImage;
+  const p = modelPoint(layout, {
+    x: ((box[1] + box[3]) * widthPx) / 2000,
+    y: ((box[0] + box[2]) * heightPx) / 2000,
+  });
+  let best: NearestRoomSuggestion | null = null;
+  for (const room of rooms) {
+    const dist = pointToPolygonDist(p, room.polygon);
+    if (!best || dist < best.distanceCm) {
+      best = { roomId: room.id, roomName: room.name, distanceCm: Math.round(dist) };
+    }
+  }
+  return best;
+}
+
+function nearestPointOnSegment(p: Point2D, a: Point2D, b: Point2D): Point2D {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= 1e-9) return { x: a.x, y: a.y };
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+
+function snapBoxIntoRoom(layout: EmptySpaceLayout, item: Candidate, room: EmptySpaceRoom): Candidate {
+  const { widthPx, heightPx } = layout.sourceImage;
+  const [t, l, b, r] = item.box;
+  const p = modelPoint(layout, {
+    x: ((l + r) * widthPx) / 2000,
+    y: ((t + b) * heightPx) / 2000,
+  });
+  let target: Point2D = p;
+  if (!insidePolygon(room.polygon, p.x, p.y) && room.polygon.length >= 3) {
+    const centroid = {
+      x: room.polygon.reduce((s, pt) => s + pt.x, 0) / room.polygon.length,
+      y: room.polygon.reduce((s, pt) => s + pt.y, 0) / room.polygon.length,
+    };
+    let bestPt = centroid;
+    let bestDist = Infinity;
+    for (let i = 0; i < room.polygon.length; i++) {
+      const q = nearestPointOnSegment(p, room.polygon[i], room.polygon[(i + 1) % room.polygon.length]);
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = q;
+      }
+    }
+    const vx = centroid.x - bestPt.x;
+    const vy = centroid.y - bestPt.y;
+    const vLen = Math.hypot(vx, vy) || 1;
+    const step = Math.min(25, vLen * 0.45);
+    const nudged = { x: bestPt.x + (vx / vLen) * step, y: bestPt.y + (vy / vLen) * step };
+    target = insidePolygon(room.polygon, nudged.x, nudged.y)
+      ? nudged
+      : insidePolygon(room.polygon, centroid.x, centroid.y)
+        ? centroid
+        : bestPt;
+  }
+  const imgPt = imagePoint(layout, target);
+  const cyNorm = Math.max(5, Math.min(995, (imgPt.y * 1000) / heightPx));
+  const cxNorm = Math.max(5, Math.min(995, (imgPt.x * 1000) / widthPx));
+  let halfH = (b - t) / 2;
+  let halfW = (r - l) / 2;
+  const candidateBox: Box = [
+    Math.max(0, Math.min(1000, cyNorm - halfH)),
+    Math.max(0, Math.min(1000, cxNorm - halfW)),
+    Math.max(0, Math.min(1000, cyNorm + halfH)),
+    Math.max(0, Math.min(1000, cxNorm + halfW)),
+  ];
+  if (validSymbolBox(candidateBox) && measureSymbolBox(layout, item.key, candidateBox, item.rotation, true)) {
+    return { ...item, box: candidateBox };
+  }
+  // Fallback to catalog nominal dimensions centered inside the target room
+  const [, sw, sh] = symbols[item.key];
+  const rot = [0, 90, 180, 270].includes(item.rotation) ? item.rotation : 0;
+  const wCm = rot % 180 ? sh : sw;
+  const hCm = rot % 180 ? sw : sh;
+  halfW = Math.max(6, Math.min(480, ((wCm / layout.scale.cmPerPixel) * 500) / widthPx));
+  halfH = Math.max(6, Math.min(480, ((hCm / layout.scale.cmPerPixel) * 500) / heightPx));
+  const fallbackBox: Box = [
+    Math.max(0, cyNorm - halfH),
+    Math.max(0, cxNorm - halfW),
+    Math.min(1000, cyNorm + halfH),
+    Math.min(1000, cxNorm + halfW),
+  ];
+  return { ...item, box: fallbackBox };
+}
+
 export function preparePlanFusion(layout: EmptySpaceLayout, raw: unknown[], pixels?: Pixels) {
   const { widthPx, heightPx } = layout.sourceImage;
   const center = ([t, l, b, r]: Box) =>
@@ -249,20 +370,52 @@ export function preparePlanFusion(layout: EmptySpaceLayout, raw: unknown[], pixe
   // Keep wall, opening and dimension evidence on its original row. Never use a
   // misplaced object's room label as a label for the room it was moved to.
   const proposals = rooms.slice(layout.rooms.length);
-  function forRooms(active: EmptySpaceRoom[]) {
+  function forRooms(active: EmptySpaceRoom[], manualAssignments?: Record<number, string>) {
     const numbers = rooms.map((r) => active.findIndex((a) => a.id === r.id) + 1);
+    const manualByActiveIndex = new Map<number, Candidate[]>();
+    if (manualAssignments) {
+      for (const [rawIdx, roomId] of Object.entries(manualAssignments)) {
+        const idx = Number(rawIdx);
+        const item = unassigned[idx];
+        if (!item || !roomId) continue;
+        const activeIndex = active.findIndex((a) => a.id === roomId);
+        if (activeIndex < 0) continue;
+        const snapped = snapBoxIntoRoom(layout, item, active[activeIndex]);
+        const list = manualByActiveIndex.get(activeIndex) ?? [];
+        list.push(snapped);
+        manualByActiveIndex.set(activeIndex, list);
+      }
+    }
     const filled = new Set<number>();
+    const consumedManual = new Set<number>();
     const mapped = rows.map((row) => {
       const i = row.room - 1;
       const room = numbers[i] ?? 0;
-      const items = room && !filled.has(i) ? assigned[i] : [];
+      const baseItems = room && !filled.has(i) ? assigned[i] : [];
+      const extraItems =
+        room && !consumedManual.has(room - 1) ? (manualByActiveIndex.get(room - 1) ?? []) : [];
       filled.add(i);
-      return { ...row, room, items };
+      if (room) consumedManual.add(room - 1);
+      return { ...row, room, items: [...baseItems, ...extraItems] };
     });
     assigned.forEach((items, i) => {
-      if (items.length && numbers[i] && !filled.has(i))
-        mapped.push({ room: numbers[i], items, use: undefined });
+      const room = numbers[i];
+      if (!room) return;
+      const extraItems = !consumedManual.has(room - 1) ? (manualByActiveIndex.get(room - 1) ?? []) : [];
+      if ((items.length && !filled.has(i)) || extraItems.length) {
+        consumedManual.add(room - 1);
+        mapped.push({
+          room,
+          items: [...(filled.has(i) ? [] : items), ...extraItems],
+          use: undefined,
+        });
+      }
     });
+    for (const [activeIndex, extraItems] of manualByActiveIndex.entries()) {
+      if (!consumedManual.has(activeIndex) && extraItems.length) {
+        mapped.push({ room: activeIndex + 1, items: extraItems, use: undefined });
+      }
+    }
     return mapped;
   }
   return { proposals, refined, unassigned, sizeWarnings, forRooms };

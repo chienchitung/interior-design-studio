@@ -173,6 +173,9 @@ export interface DimensionHint {
   lengths: number[];
   ticks: number[];
   y: number;
+  axis?: 'horizontal' | 'vertical';
+  x?: number;
+  unit?: 'cm' | 'mm';
 }
 
 export interface EmptySpaceLayout {

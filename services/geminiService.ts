@@ -1248,9 +1248,9 @@ Measure its visible centerline end to end, including openings. Do not copy coord
 For a clearly visible missing interior partition use wall 0. If a listed line is clearly a furnishing
 or dimension line instead of a wall, return {"wall":integer,"absent":true}. Omit uncertain walls.
 Never report furniture, leaders or glazing as new partitions. If no walls are supplied return [].
-- dimensions: up to 3 clearly printed horizontal or vertical dimension lines. Each entry is
-{"from":[y,x],"to":[y,x],"cm":number}. Locate the exact two tick marks for ONE printed number.
-Prefer long lines. Convert explicit units to centimetres. Never infer length from furniture,
+- dimensions: up to 5 clearly printed horizontal or vertical dimension lines (prefer both horizontal and vertical if available for cross-checking). Each entry is
+{"from":[y,x],"to":[y,x],"cm":number,"unit":"cm"|"mm"|"m"}. Locate the exact two tick marks for ONE printed number.
+Prefer long lines. Convert explicit units to centimetres in "cm" (or keep raw number with matching "unit"). Never infer length from furniture,
 area, assumed room size, or a sum of numbers. Skip ambiguous units and illegible dimensions.
 - openings: each entry is {"wall":integer,"type":"door" or "window","from":[y,x],"to":[y,x]}.
 Include all visible openings, not just missing ones. Use only listed wall IDs with a visible door swing, sliding track or window frame.

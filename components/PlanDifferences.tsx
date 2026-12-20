@@ -25,10 +25,10 @@ export function PlanDifferences({
   return (
     <section
       aria-label="交叉辨識差異"
-      className="mb-4 rounded-xl border border-neutral-700 bg-neutral-900 p-3"
+      className="mb-4 rounded-xl border border-white/10 bg-[#1c1c1f] p-3"
     >
       <div className="flex items-center justify-between gap-1">
-        <h3 className="font-semibold text-white">
+        <h3 className="font-semibold text-[#f4f1ea]">
           差異核對 · {i + 1} / {n}
         </h3>
         <div className="flex gap-1">
@@ -52,7 +52,7 @@ export function PlanDifferences({
           </button>
         </div>
       </div>
-      <p aria-live="polite" className="my-2 text-sm font-semibold">
+      <p aria-live="polite" className="my-2 text-sm font-semibold text-[#f4f1ea]">
         {current.title}
       </p>
       {(['local', 'ai'] as const).map((k) => (
@@ -62,17 +62,17 @@ export function PlanDifferences({
           aria-pressed={action === k}
           onClick={() => decide(k)}
           className={
-            'mb-1.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2.5 text-left ' +
+            'mb-1.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2.5 text-left transition-colors ' +
             (action === k
-              ? 'border-teal-400 bg-teal-950'
-              : 'border-neutral-700 bg-neutral-950 hover:bg-neutral-800')
+              ? 'border-[#96a585]/70 bg-[#96a585]/20 text-[#f4f1ea]'
+              : 'border-white/10 bg-[#121215] text-neutral-200 hover:bg-white/[0.06]')
           }
         >
-          <span className={'shrink-0 font-semibold ' + (k === 'ai' ? 'text-violet-300' : 'text-amber-200')}>
+          <span className={'shrink-0 font-semibold ' + (k === 'ai' ? 'text-[#b8c9a5]' : 'text-[#e5ad60]')}>
             {k === 'ai' ? 'AI' : '本機'}
           </span>
           <span className="flex-1 leading-relaxed">{current[k]}</span>
-          <span className="shrink-0 text-teal-100">
+          <span className="shrink-0 text-[#d5e0c8]">
             {k === 'ai'
               ? wall
                 ? action === k
@@ -87,19 +87,19 @@ export function PlanDifferences({
           </span>
         </button>
       ))}
-      <p className="mt-2 leading-relaxed text-neutral-300">
+      <p className="mt-2 leading-relaxed text-neutral-400">
         {wall
           ? '標記後請到「調整格局與尺寸」→「牆線」核對，牆面不會自動移動或刪除。'
           : '橘色為本機，紫色為 AI。未選擇時保留本機結果。'}
       </p>
       <div className="mt-2 flex items-center justify-between gap-1">
-        <span className="text-neutral-300">
+        <span className="text-neutral-400">
           {pending.length ? '尚有 ' + pending.length + ' 處未核對' : '已核對全部差異'}
         </span>
         {next && (
           <button
             type="button"
-            className="rounded-lg px-2 py-2 font-semibold text-teal-200 hover:bg-teal-950"
+            className="rounded-lg px-2 py-2 font-semibold text-[#d5e0c8] hover:bg-[#96a585]/15"
             onClick={() => select(next.id)}
           >
             下一處待核對 →
