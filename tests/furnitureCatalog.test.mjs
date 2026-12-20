@@ -94,7 +94,7 @@ test('computeAssetFitScale fits Blender asset envelope to target parametric dime
   assert.ok(Math.abs(fit.sz - 1.0) < 1e-6);
 });
 
-test('published P0+P1 Blender furniture manifest has all 12 valid dual-LOD GLB assets on disk', () => {
+test('published P0+P1 Blender furniture manifest has all 17 valid dual-LOD GLB assets with baked vertex AO', () => {
   const modelsDir = path.resolve(process.cwd(), 'public/models/furniture');
   const raw = JSON.parse(fs.readFileSync(path.join(modelsDir, 'manifest.json'), 'utf8'));
   const manifest = parseFurnitureManifest(raw);
@@ -107,10 +107,15 @@ test('published P0+P1 Blender furniture manifest has all 12 valid dual-LOD GLB a
     'plant',
     'bath_tub',
     'bath_toilet',
-    // P1 curtains, office, coffee table & lighting
+    // P1 curtains, office, coffee table, architectural casework & lighting
     'curtains',
     'office_desk',
     'living_coffee_table',
+    'living_tv_console',
+    'wardrobe',
+    'bookcase',
+    'bedroom_stands',
+    'bath_vanity',
     'floor_lamp',
     'table_lamp',
     'pendant_light',
@@ -128,6 +133,13 @@ test('published P0+P1 Blender furniture manifest has all 12 valid dual-LOD GLB a
       assert.ok(buf.length > 1024, `GLB file unexpectedly tiny: ${filePath} (${buf.length} bytes)`);
       // Binary glTF 2.0 header magic is ASCII "glTF" (0x46546c67 LE)
       assert.equal(buf.subarray(0, 4).toString('ascii'), 'glTF', `Invalid GLB magic header: ${filePath}`);
+      // Verify baked vertex AO COLOR_0 attribute is present in the glTF JSON chunk
+      const jsonLen = buf.readUInt32LE(12);
+      const gltfJson = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+      const hasVertexAo = (gltfJson.meshes ?? []).some((m) =>
+        (m.primitives ?? []).some((p) => p.attributes && 'COLOR_0' in p.attributes),
+      );
+      assert.ok(hasVertexAo, `Expected baked COLOR_0 vertex AO attribute in ${relUrl}`);
     }
   }
 });

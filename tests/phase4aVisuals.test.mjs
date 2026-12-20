@@ -32,19 +32,23 @@ test('getFurnitureFinishOptionsForKind separates upholstery, casework, and decor
   assert.deepEqual(plantOpts, []);
 });
 
-test('createFabricFurnitureMaterial applies leather specular tuning vs matte fabric', () => {
+test('createFabricFurnitureMaterial applies leather specular/clearcoat vs physical fabric sheen', () => {
   const fabric = createFabricFurnitureMaterial(0xe6dfd3, 0.88, 'fabric');
   const leather = createFabricFurnitureMaterial(0x965a38, 0.38, 'leather');
+  assert.ok(fabric instanceof THREE.MeshPhysicalMaterial);
   assert.equal(fabric.metalness, 0);
   assert.ok(fabric.roughness >= 0.8);
+  assert.ok(fabric.sheen > 0.4);
   assert.ok(leather.roughness <= 0.42);
   assert.ok(leather.metalness > 0);
+  assert.ok(leather.clearcoat > 0.1);
+  assert.equal(leather.sheen, 0);
   assert.ok(leather.envMapIntensity > fabric.envMapIntensity);
   fabric.dispose();
   leather.dispose();
 });
 
-test('applyStyleToGlbSlots applies leather and matte lacquer overrides without mutating source material', () => {
+test('applyStyleToGlbSlots applies physical fabric sheen, leather clearcoat, studio_linen upgrade, and preserves vertexColors AO', () => {
   const sofaRoot = new THREE.Group();
   const origFabricMat = new THREE.MeshStandardMaterial({
     name: 'mat_fabric',
@@ -58,9 +62,19 @@ test('applyStyleToGlbSlots applies leather and matte lacquer overrides without m
     roughness: 0.6,
     metalness: 0.02,
   });
-  const sofaMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), origFabricMat);
+  const origLinenMat = new THREE.MeshStandardMaterial({
+    name: 'studio_linen_warm',
+    color: 0xe6ddd0,
+    roughness: 0.88,
+    metalness: 0,
+  });
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const posCount = boxGeo.getAttribute('position').count;
+  boxGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(posCount * 3).fill(0.8), 3));
+  const sofaMesh = new THREE.Mesh(boxGeo, origFabricMat);
   const legMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), origWoodMat);
-  sofaRoot.add(sofaMesh, legMesh);
+  const duvetMesh = new THREE.Mesh(boxGeo.clone(), origLinenMat);
+  sofaRoot.add(sofaMesh, legMesh, duvetMesh);
 
   const cognac = FURNITURE_FINISH_PRESETS.cognac_leather;
   const matteSage = FURNITURE_FINISH_PRESETS.matte_sage;
@@ -76,22 +90,31 @@ test('applyStyleToGlbSlots applies leather and matte lacquer overrides without m
     woodRoughness: matteSage.roughness,
   });
 
-  // Must clone materials so cached GLB templates are never mutated
+  // Must clone/upgrade materials so cached GLB templates are never mutated
   assert.notEqual(sofaMesh.material, origFabricMat);
   assert.notEqual(legMesh.material, origWoodMat);
+  assert.notEqual(duvetMesh.material, origLinenMat);
 
   const clonedFabric = sofaMesh.material;
   const clonedWood = legMesh.material;
+  const upgradedLinen = duvetMesh.material;
+  assert.ok(clonedFabric instanceof THREE.MeshPhysicalMaterial);
   assert.equal(clonedFabric.color.getHex(), cognac.colorHex);
   assert.ok(Math.abs(clonedFabric.roughness - cognac.roughness) < 1e-6);
-  assert.ok(clonedFabric.metalness > 0);
+  assert.ok(clonedFabric.clearcoat > 0.1);
+  assert.equal(clonedFabric.vertexColors, true);
   assert.equal(clonedWood.color.getHex(), matteSage.colorHex);
   assert.ok(Math.abs(clonedWood.roughness - matteSage.roughness) < 1e-6);
+  assert.ok(upgradedLinen instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(upgradedLinen.sheen > 0.4);
+  assert.equal(upgradedLinen.vertexColors, true);
 
   origFabricMat.dispose();
   origWoodMat.dispose();
+  origLinenMat.dispose();
   clonedFabric.dispose();
   clonedWood.dispose();
+  upgradedLinen.dispose();
 });
 
 test('computeDimensionCalloutGeometry positions width, depth, and height rails accurately', () => {

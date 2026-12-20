@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { computeGlbNormalizationScale, createConfiguredGltfLoader } from './customGlbLoader.ts';
-import { furnitureSurface, type RenderQualityPreset } from './pbrMaterials.ts';
+import { furnitureNormalMap, furnitureSurface, type RenderQualityPreset } from './pbrMaterials.ts';
 
 /**
  * Semantic Blender material slot convention:
@@ -160,39 +160,83 @@ export function computeAssetFitScale(
   return { sx, sy, sz };
 }
 
+function isStudioLinenMaterial(name: string | undefined | null): boolean {
+  return Boolean(name && /^studio_linen/i.test(name.trim()));
+}
+
 export function prepareCatalogUVs(mesh: THREE.Mesh) {
   const geometry = mesh.geometry;
   if (geometry.hasAttribute('uv') || Array.isArray(mesh.material)) return;
   const slot = matchBlenderMaterialSlot(mesh.material.name);
-  if (slot !== 'mat_fabric' && slot !== 'mat_accent' && slot !== 'mat_wood') return;
-  // Some Blender cushions have no UVs. Project along their thinnest axis
-  // once on the cached template, keeping authored texture coordinates intact.
+  const isLinen = isStudioLinenMaterial(mesh.material.name);
+  if (
+    slot !== 'mat_fabric' &&
+    slot !== 'mat_accent' &&
+    slot !== 'mat_wood' &&
+    slot !== 'mat_cabinet' &&
+    !isLinen
+  ) {
+    return;
+  }
+  // Procedural Blender cushions, cloth drapes, and casework often lack authored UVs.
+  // Project cleanly once on the cached template so woven linen & wood normal maps tile naturally.
   const position = geometry.getAttribute('position');
   if (!position) return;
   geometry.computeBoundingBox();
   const size = geometry.boundingBox.getSize(new THREE.Vector3()).toArray();
-  const [a,b,c] = [0,1,2].sort((i,j) => size[j] - size[i]);
-  const uv = new Float32Array(position.count*2);
-  const repeat = slot === 'mat_wood' ? 1 : 3;
-  for (let i=0; i<position.count; i++) {
+  const [a, b, c] = [0, 1, 2].sort((i, j) => size[j] - size[i]);
+  const uv = new Float32Array(position.count * 2);
+  const repeat = slot === 'mat_wood' || slot === 'mat_cabinet' ? 1.2 : 3.4;
+  for (let i = 0; i < position.count; i++) {
     // Tilt the projection to avoid collapsing side faces to a line.
-    const side = position.getComponent(i,c);
-    uv[2*i] = (position.getComponent(i,a) + 0.45 * side)*repeat;
-    uv[2*i+1] = (position.getComponent(i,b) + 0.78 * side)*repeat;
+    const side = position.getComponent(i, c);
+    uv[2 * i] = (position.getComponent(i, a) + 0.45 * side) * repeat;
+    uv[2 * i + 1] = (position.getComponent(i, b) + 0.78 * side) * repeat;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+function upgradeToPhysicalFabric(
+  orig: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+  colorHex: number,
+  roughness: number,
+  isLeather: boolean,
+  hasVertexColors: boolean,
+): THREE.MeshPhysicalMaterial {
+  const baseColor = new THREE.Color(colorHex);
+  const sheenColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.36);
+  const mat = new THREE.MeshPhysicalMaterial({
+    name: orig.name,
+    color: baseColor,
+    roughness,
+    metalness: isLeather ? 0.04 : 0.0,
+    envMapIntensity: isLeather ? 0.88 : 0.46,
+    sheen: isLeather ? 0.0 : 0.58,
+    sheenRoughness: isLeather ? 1.0 : 0.74,
+    sheenColor,
+    clearcoat: isLeather ? 0.22 : 0.0,
+    clearcoatRoughness: 0.42,
+    vertexColors: hasVertexColors || orig.vertexColors,
+    side: orig.side,
+    map: orig.map,
+    normalMap: orig.normalMap,
+    roughnessMap: orig.roughnessMap,
+    aoMap: orig.aoMap,
+  });
+  return mat;
+}
+
 /**
  * Applies active room DesignStyle colors & PBR tuning to any Blender `.glb` meshes
- * whose materials follow the semantic `mat_fabric / mat_accent / mat_wood / mat_metal / ...`
- * naming convention. Materials with textures keep their maps (modulated softly) and
- * custom-named materials remain untouched.
+ * whose materials follow the semantic `mat_fabric / mat_accent / mat_wood / mat_cabinet / mat_metal / ...`
+ * naming convention, while also upgrading studio bedding (`studio_linen_*`) with woven linen
+ * normal maps + physical sheen and preserving baked Vertex AO (`COLOR_0`) across all slots.
  */
 export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPalette): number {
   let updatedCount = 0;
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
+    const hasVertexColors = Boolean(obj.geometry.getAttribute('color'));
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     const cloned = mats.map((orig) => {
       if (!(orig instanceof THREE.MeshStandardMaterial || orig instanceof THREE.MeshPhysicalMaterial)) {
@@ -200,26 +244,56 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
       }
       const slot = matchBlenderMaterialSlot(orig.name);
       if (!slot) {
+        if (isStudioLinenMaterial(orig.name)) {
+          const linenMat = upgradeToPhysicalFabric(
+            orig,
+            orig.color.getHex(),
+            Math.max(0.86, orig.roughness),
+            false,
+            hasVertexColors,
+          );
+          if (!linenMat.map && obj.geometry.hasAttribute('uv')) {
+            linenMat.map = furnitureSurface('fabric');
+            linenMat.normalMap = furnitureNormalMap('fabric');
+            linenMat.normalScale = new THREE.Vector2(0.48, 0.48);
+          }
+          linenMat.needsUpdate = true;
+          return linenMat;
+        }
         orig.envMapIntensity = Math.max(0.85, orig.envMapIntensity ?? 1);
+        if (hasVertexColors) orig.vertexColors = true;
         return orig;
       }
-      const mat = orig.clone();
+
+      let mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+      if (slot === 'mat_fabric') {
+        const isLeather = palette.fabricSurface === 'leather';
+        mat = upgradeToPhysicalFabric(
+          orig,
+          palette.fabricHex,
+          palette.fabricRoughness ?? (isLeather ? 0.38 : Math.max(0.84, orig.roughness)),
+          isLeather,
+          hasVertexColors,
+        );
+      } else if (slot === 'mat_accent') {
+        mat = upgradeToPhysicalFabric(
+          orig,
+          palette.accentHex,
+          Math.max(0.80, orig.roughness),
+          false,
+          hasVertexColors,
+        );
+      } else {
+        mat = orig.clone();
+        if (hasVertexColors) mat.vertexColors = true;
+      }
+
       if (mat.userData && 'sharedCatalogAsset' in mat.userData) {
         delete mat.userData.sharedCatalogAsset;
       }
       updatedCount += 1;
-      if (slot === 'mat_fabric') {
-        const isLeather = palette.fabricSurface === 'leather';
-        mat.color.setHex(palette.fabricHex);
-        mat.roughness = palette.fabricRoughness ?? (isLeather ? 0.38 : Math.max(0.82, mat.roughness));
-        mat.metalness = isLeather ? 0.04 : 0.0;
-        mat.envMapIntensity = isLeather ? 0.88 : 0.45;
-      } else if (slot === 'mat_accent') {
-        mat.color.setHex(palette.accentHex);
-        mat.roughness = Math.max(0.78, mat.roughness);
-        mat.metalness = 0.0;
-        mat.envMapIntensity = 0.45;
-      } else if (slot === 'mat_cabinet') {
+
+      if (slot === 'mat_cabinet') {
         mat.color.setHex(palette.cabinetHex ?? palette.woodHex);
         mat.roughness = palette.woodRoughness ?? Math.min(0.65, Math.max(0.38, mat.roughness));
         mat.envMapIntensity = 0.65;
@@ -243,6 +317,7 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
         mat.roughness = Math.max(0.68, mat.roughness);
         mat.metalness = 0.0;
       }
+
       if (!mat.map && obj.geometry.hasAttribute('uv') &&
           (slot === 'mat_wood' || slot === 'mat_cabinet' || slot === 'mat_fabric' || slot === 'mat_accent')) {
         const isWoodSlot = slot === 'mat_wood' || slot === 'mat_cabinet';
@@ -256,8 +331,9 @@ export function applyStyleToGlbSlots(root: THREE.Object3D, palette: StyleSlotPal
               : 'fabric';
           mat.map = furnitureSurface(surfaceKind);
           if (!mat.normalMap && !mat.bumpMap) {
-            mat.bumpMap = mat.map;
-            mat.bumpScale = surfaceKind === 'wood' ? 0.002 : surfaceKind === 'leather' ? 0.0018 : 0.0012;
+            mat.normalMap = furnitureNormalMap(surfaceKind);
+            const scale = surfaceKind === 'wood' ? 0.32 : surfaceKind === 'leather' ? 0.42 : 0.55;
+            mat.normalScale = new THREE.Vector2(scale, scale);
           }
         }
       }

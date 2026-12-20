@@ -31,6 +31,7 @@ from typing import Callable, Dict, List, Tuple
 import bpy
 import bmesh
 from mathutils import Euler, Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 
 # ---------------------------------------------------------------------------
@@ -75,12 +76,13 @@ def palette_materials() -> Dict[str, bpy.types.Material]:
         "fabric": make_material("mat_fabric", (0.86, 0.82, 0.76, 1.0), roughness=0.88, metallic=0.0),
         "accent": make_material("mat_accent", (0.43, 0.51, 0.45, 1.0), roughness=0.84, metallic=0.0),
         "wood": make_material("mat_wood", (0.78, 0.63, 0.45, 1.0), roughness=0.56, metallic=0.02),
+        "cabinet": make_material("mat_cabinet", (0.80, 0.66, 0.49, 1.0), roughness=0.52, metallic=0.02),
         "metal": make_material("mat_metal", (0.81, 0.70, 0.49, 1.0), roughness=0.28, metallic=0.84),
         "ceramic": make_material("mat_ceramic", (0.96, 0.95, 0.93, 1.0), roughness=0.14, metallic=0.02, coat=0.75),
         "foliage": make_material("mat_foliage", (0.28, 0.43, 0.26, 1.0), roughness=0.68, metallic=0.0),
         # Non-semantic preserved materials (stay realistic across all styles)
         "linen": make_material("studio_linen_white", (0.95, 0.93, 0.89, 1.0), roughness=0.90, metallic=0.0),
-        "linen_warm": make_material("studio_linen_warm", (0.91, 0.88, 0.82, 1.0), roughness=0.88, metallic=0.0),
+        "linen_warm": make_material("studio_linen_warm", (0.90, 0.86, 0.79, 1.0), roughness=0.88, metallic=0.0),
         "dark": make_material("studio_charcoal", (0.14, 0.15, 0.17, 1.0), roughness=0.45, metallic=0.12),
         "screen": make_material("studio_screen", (0.06, 0.08, 0.11, 1.0), roughness=0.08, metallic=0.15, coat=0.8),
         "soil": make_material("studio_soil", (0.22, 0.17, 0.13, 1.0), roughness=0.95, metallic=0.0),
@@ -89,6 +91,8 @@ def palette_materials() -> Dict[str, bpy.types.Material]:
         "chrome": make_material("studio_chrome", (0.86, 0.88, 0.90, 1.0), roughness=0.16, metallic=0.92),
         "tub_inner": make_material("studio_tub_inner", (0.91, 0.93, 0.95, 1.0), roughness=0.18, metallic=0.02, coat=0.7),
         "wood_dark": make_material("studio_trunk_wood", (0.36, 0.27, 0.19, 1.0), roughness=0.82, metallic=0.0),
+        "mirror": make_material("studio_mirror_glass", (0.86, 0.90, 0.93, 1.0), roughness=0.04, metallic=0.95),
+        "mirror_glow": make_material("studio_mirror_glow", (1.0, 0.94, 0.84, 1.0), roughness=0.35, emission=(1.0, 0.89, 0.70), emission_strength=1.2),
     }
 
 
@@ -157,20 +161,17 @@ def add_plush_cushion(
     wrinkle_amp: float = 0.008,
     subdiv_cuts: int = 4,
 ) -> bpy.types.Object:
-    """Creates a genuinely plush, subdivided, organically contoured pillow/cushion."""
+    """Creates a plush, subdivided, organically contoured cushion."""
     sx, sy, sz = size
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=subdiv_cuts, use_grid_fill=True)
 
     for v in bm.verts:
-        nx, ny, nz = v.co.x * 2.0, v.co.y * 2.0, v.co.z * 2.0  # -1..1
-        # Soft pillowed crown bulge strongest in center, pinched neatly along seams
+        nx, ny, nz = v.co.x * 2.0, v.co.y * 2.0, v.co.z * 2.0
         r2 = min(1.0, (nx * nx + ny * ny) * 0.5)
         bulge = 1.0 + puff * (1.0 - r2)
-        # Subtle corner rounding
         corner = 1.0 - 0.12 * (nx * nx * ny * ny)
-        # Multi-frequency organic fabric wrinkle
         wrinkle = (
             math.sin(nx * 5.2 + ny * 3.1) * 0.55
             + math.cos(ny * 6.8 - nx * 2.4) * 0.45
@@ -194,6 +195,355 @@ def add_plush_cushion(
     shade_smooth(obj)
     assign_mat(obj, mat)
     return obj
+
+
+def _rounded_rect_loop(
+    hx: float,
+    hy: float,
+    corner_r: float,
+    z_val: float,
+    axis: str = "z",
+    samples_per_corner: int = 4,
+) -> List[Tuple[float, float, float]]:
+    """Generates a closed rounded-rectangle loop for stitched upholstery piping welts."""
+    r = min(corner_r, hx * 0.45, hy * 0.45)
+    pts_2d: List[Tuple[float, float]] = []
+    corners = [
+        (hx - r, hy - r, 0.0, math.pi * 0.5),
+        (-hx + r, hy - r, math.pi * 0.5, math.pi),
+        (-hx + r, -hy + r, math.pi, math.pi * 1.5),
+        (hx - r, -hy + r, math.pi * 1.5, math.tau),
+    ]
+    for cx, cy, a0, a1 in corners:
+        for k in range(samples_per_corner):
+            a = a0 + (a1 - a0) * (k / float(samples_per_corner))
+            pts_2d.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
+    if axis == "y":
+        return [(u, z_val, v) for (u, v) in pts_2d]
+    return [(u, v, z_val) for (u, v) in pts_2d]
+
+
+def add_tailored_cushion(
+    name: str,
+    size: Tuple[float, float, float],
+    loc: Tuple[float, float, float],
+    mat: bpy.types.Material,
+    rot: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    puff: float = 0.14,
+    seam_pinch: float = 0.06,
+    wrinkle_amp: float = 0.006,
+    subdiv_cuts: int = 5,
+    piping: bool = True,
+    piping_radius: float = 0.008,
+    piping_axis: str = "z",
+) -> bpy.types.Object:
+    """
+    Creates a studio-tailored Scandinavian upholstery cushion with subtle top crown,
+    stitched perimeter edge pinch, organic corner tension gathers, and optional
+    raised tubular piping welts along the upper and lower seams.
+    """
+    sx, sy, sz = size
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=subdiv_cuts, use_grid_fill=True)
+
+    for v in bm.verts:
+        nx, ny, nz = v.co.x * 2.0, v.co.y * 2.0, v.co.z * 2.0
+        if piping_axis == "y":
+            u, w, thick = nx, nz, ny
+        else:
+            u, w, thick = nx, ny, nz
+
+        r2 = min(1.0, (u * u + w * w) * 0.5)
+        crown = 1.0 + puff * (1.0 - r2) * (1.0 - 0.18 * (u * u * w * w))
+        # Subtle tailored inward pinch right near the top/bottom seam edges + crisp corner round
+        edge_band = math.exp(-((abs(thick) - 0.86) / 0.18) ** 2)
+        perimeter = max(abs(u), abs(w))
+        pinch = 1.0 - seam_pinch * edge_band * (perimeter ** 3)
+        corner_round = 1.0 - 0.075 * (u * u * w * w)
+        # Fine tension folds radiating gently from corners
+        corner_gather = (
+            math.sin((abs(u) + abs(w)) * 9.0) * 0.45
+            + math.cos(u * 6.5 - w * 5.2) * 0.55
+        ) * wrinkle_amp * (0.35 + 0.65 * (1.0 - r2))
+
+        if piping_axis == "y":
+            x = v.co.x * sx * corner_round * pinch
+            z = v.co.z * sz * corner_round * pinch
+            y = v.co.y * sy * crown + corner_gather * (1.0 if thick >= 0 else -0.45)
+        else:
+            x = v.co.x * sx * corner_round * pinch
+            y = v.co.y * sy * corner_round * pinch
+            z = v.co.z * sz * crown + corner_gather * (1.0 if thick >= 0 else -0.45)
+        v.co = Vector((x, y, z))
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = loc
+    obj.rotation_euler = rot
+    s = obj.modifiers.new("Subsurf", "SUBSURF")
+    s.levels = 1
+    s.render_levels = 1
+    apply_modifiers(obj)
+    shade_smooth(obj)
+    assign_mat(obj, mat)
+
+    if piping:
+        rot_m = Euler(rot, "XYZ").to_matrix().to_4x4()
+        trans_m = Matrix.Translation(Vector(loc))
+        xform = trans_m @ rot_m
+        if piping_axis == "y":
+            hx, hy, half_t = sx * 0.478, sz * 0.478, sy * 0.46
+        else:
+            hx, hy, half_t = sx * 0.478, sy * 0.478, sz * 0.46
+        for sign_idx, sign in enumerate((-1.0, 1.0)):
+            pts_local = _rounded_rect_loop(hx, hy, min(hx, hy) * 0.16, sign * half_t, axis=piping_axis, samples_per_corner=3)
+            pts_world = [tuple(xform @ Vector(p)) for p in pts_local]
+            add_curve_tube(
+                f"{name}_Piping_{sign_idx}",
+                pts_world,
+                radius=piping_radius,
+                mat=mat,
+                resolution=4,
+                bevel_res=3,
+                cyclic=True,
+            )
+
+    return obj
+
+
+def add_pinched_pillow(
+    name: str,
+    size: Tuple[float, float, float],
+    loc: Tuple[float, float, float],
+    mat: bpy.types.Material,
+    rot: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    karate_chop: float = 0.12,
+    wrinkle_amp: float = 0.010,
+    piping: bool = True,
+    flat_axis: str = "y",
+) -> bpy.types.Object:
+    """
+    Creates a realistic knife-edge pinched pillow/throw cushion:
+    - Front & back faces converge cleanly into a thin stitched equatorial seam (no boxy sidewalls!)
+    - Subtle pulled-out 'dog-ear' corners with radial corner fabric creases
+    - Optional soft top 'karate-chop' indentation like real styled interior photography
+    - Optional fine stitched perimeter piping welt
+    """
+    sx, sy, sz = size
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=6, use_grid_fill=True)
+
+    for v in bm.verts:
+        nx, ny, nz = v.co.x * 2.0, v.co.y * 2.0, v.co.z * 2.0
+        if flat_axis == "y":
+            u, w, t = nx, nz, ny  # u = width, w = height, t = thickness
+            su, sw, st = sx, sz, sy
+        else:
+            u, w, t = nx, ny, nz
+            su, sw, st = sx, sy, sz
+
+        # Distance toward the rectangular stitched perimeter (0 at center, 1 at seam)
+        edge_dist = max(abs(u), abs(w))
+        r_radial = min(1.0, math.hypot(u, w) / 1.414)
+        # Knife-edge pinched profile: plump in the middle, razor-thin stitched seam along edges
+        seam_profile = max(0.06, (1.0 - (edge_dist ** 2.15)) ** 0.62)
+        # Gentle waist pull inward along the mid-edges so the 4 corners read as crisp pillow ears
+        ear_pull = 1.0 - 0.085 * (1.0 - abs(u)) * (abs(w) ** 2) - 0.085 * (1.0 - abs(w)) * (abs(u) ** 2)
+        # Interior-stylist soft top karate-chop dent on the upper edge (+w)
+        chop = 0.0
+        if karate_chop > 0.0 and w > 0.15:
+            chop = karate_chop * math.exp(-((u / 0.42) ** 2)) * ((w - 0.15) / 0.85) ** 1.6
+
+        # Radial corner tension creases + subtle cloth ripples
+        corner_crease = (
+            math.sin((u * w) * 14.0) * 0.45
+            + math.cos(u * 8.5 + w * 7.2) * 0.35
+            + math.sin((u - w) * 11.0) * 0.20
+        ) * wrinkle_amp * (0.25 + 0.75 * r_radial) * (1.0 - 0.65 * (edge_dist ** 3))
+
+        u_out = (u * 0.5) * su * ear_pull
+        w_out = (w * 0.5) * sw * ear_pull - chop * (sw * 0.28)
+        t_out = (t * 0.5) * st * (seam_profile * 1.18) + corner_crease * (1.0 if t >= 0 else -0.6)
+
+        if flat_axis == "y":
+            v.co = Vector((u_out, t_out, w_out))
+        else:
+            v.co = Vector((u_out, w_out, t_out))
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = loc
+    obj.rotation_euler = rot
+    s = obj.modifiers.new("Subsurf", "SUBSURF")
+    s.levels = 1
+    s.render_levels = 1
+    apply_modifiers(obj)
+    shade_smooth(obj)
+    assign_mat(obj, mat)
+
+    if piping:
+        rot_m = Euler(rot, "XYZ").to_matrix().to_4x4()
+        trans_m = Matrix.Translation(Vector(loc))
+        xform = trans_m @ rot_m
+        su, sw = (sx, sz) if flat_axis == "y" else (sx, sy)
+        # Trace the pinched equatorial perimeter including dog-ear waist curve & karate chop
+        pts_world: List[Tuple[float, float, float]] = []
+        steps = 36
+        for k in range(steps):
+            a = (k / float(steps)) * math.tau
+            ca, sa = math.cos(a), math.sin(a)
+            # Map circle onto rounded square perimeter
+            m = max(abs(ca), abs(sa), 1e-4)
+            u = ca / m
+            w = sa / m
+            ear_pull = 1.0 - 0.085 * (1.0 - abs(u)) * (abs(w) ** 2) - 0.085 * (1.0 - abs(w)) * (abs(u) ** 2)
+            chop = 0.0
+            if karate_chop > 0.0 and w > 0.15:
+                chop = karate_chop * math.exp(-((u / 0.42) ** 2)) * ((w - 0.15) / 0.85) ** 1.6
+            u_out = (u * 0.5) * su * ear_pull * 0.99
+            w_out = (w * 0.5) * sw * ear_pull * 0.99 - chop * (sw * 0.28)
+            p_local = Vector((u_out, 0.0, w_out)) if flat_axis == "y" else Vector((u_out, w_out, 0.0))
+            pts_world.append(tuple(xform @ p_local))
+        add_curve_tube(
+            f"{name}_Seam",
+            pts_world,
+            radius=0.0055,
+            mat=mat,
+            resolution=3,
+            bevel_res=3,
+            cyclic=True,
+        )
+
+    return obj
+
+
+def simulate_cloth_drape(
+    name: str,
+    colliders: List[bpy.types.Object],
+    mat: bpy.types.Material,
+    grid_nx: int,
+    grid_ny: int,
+    size_x: float,
+    size_y: float,
+    start_loc: Tuple[float, float, float],
+    start_rot: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    frames: int = 24,
+    thickness: float = 0.020,
+    bending: float = 1.6,
+    floor_stop_z: float = 0.14,
+    asymmetry: float = 0.010,
+) -> bpy.types.Object:
+    """
+    Runs a genuine headless Blender 4.0 Cloth physics simulation over the given collider
+    meshes, producing authentic gravity folds, corner pleats, and contoured drapes, then
+    bakes the settled frame cleanly into a solidified, smooth mesh.
+    """
+    added_col_mods: List[Tuple[bpy.types.Object, str]] = []
+    for col_obj in colliders:
+        has_col = any(m.type == "COLLISION" for m in col_obj.modifiers)
+        if not has_col:
+            m = col_obj.modifiers.new(name="_TempClothCol", type="COLLISION")
+            col_obj.collision.thickness_outer = 0.014
+            col_obj.collision.cloth_friction = 14.0
+            added_col_mods.append((col_obj, m.name))
+
+    # Temporary invisible floor stopper so hanging cloth settles cleanly above legs/floor
+    bpy.ops.mesh.primitive_plane_add(size=4.5, location=(start_loc[0], start_loc[1], floor_stop_z))
+    floor_stop = bpy.context.active_object
+    floor_stop.name = "_TempClothFloor"
+    floor_stop.modifiers.new(name="_TempFloorCol", type="COLLISION")
+    floor_stop.collision.thickness_outer = 0.012
+    floor_stop.collision.cloth_friction = 20.0
+
+    # Build subdivided cloth sheet with tiny asymmetric ripples so real pleats emerge naturally
+    bm = bmesh.new()
+    verts_grid: List[List[bmesh.types.BMVert]] = []
+    for j in range(grid_ny + 1):
+        v = j / float(grid_ny)
+        row: List[bmesh.types.BMVert] = []
+        for i in range(grid_nx + 1):
+            u = i / float(grid_nx)
+            lx = (u - 0.5) * size_x
+            ly = (v - 0.5) * size_y
+            lz = (
+                math.sin(u * 9.5 + v * 4.2) * 0.55
+                + math.cos(v * 8.1 - u * 5.7) * 0.45
+            ) * asymmetry
+            row.append(bm.verts.new((lx, ly, lz)))
+        verts_grid.append(row)
+    for j in range(grid_ny):
+        for i in range(grid_nx):
+            bm.faces.new((
+                verts_grid[j][i],
+                verts_grid[j][i + 1],
+                verts_grid[j + 1][i + 1],
+                verts_grid[j + 1][i],
+            ))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    sim_mesh = bpy.data.meshes.new(name + "_SimMesh")
+    bm.to_mesh(sim_mesh)
+    bm.free()
+
+    sim_obj = bpy.data.objects.new(name + "_Sim", sim_mesh)
+    bpy.context.collection.objects.link(sim_obj)
+    sim_obj.location = start_loc
+    sim_obj.rotation_euler = start_rot
+
+    cloth_mod = sim_obj.modifiers.new(name="Cloth", type="CLOTH")
+    cloth_mod.settings.quality = 6
+    cloth_mod.settings.mass = 0.45
+    cloth_mod.settings.air_damping = 1.5
+    cloth_mod.settings.tension_stiffness = 14.0
+    cloth_mod.settings.compression_stiffness = 14.0
+    cloth_mod.settings.shear_stiffness = 10.0
+    cloth_mod.settings.bending_stiffness = bending
+    cloth_mod.collision_settings.use_collision = True
+    cloth_mod.collision_settings.distance_min = 0.012
+    cloth_mod.collision_settings.friction = 12.0
+
+    scene = bpy.context.scene
+    scene.frame_start = 1
+    scene.frame_end = frames
+    for frame in range(1, frames + 1):
+        scene.frame_set(frame)
+
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eval_obj = sim_obj.evaluated_get(depsgraph)
+    baked_mesh = bpy.data.meshes.new_from_object(eval_obj)
+    baked_mesh.name = name
+
+    # Transform baked vertices cleanly into world space so object origin sits cleanly at (0,0,0)
+    baked_mesh.transform(sim_obj.matrix_world)
+
+    # Clean up temporary simulation object, floor stopper, and collision modifiers
+    bpy.data.objects.remove(sim_obj, do_unlink=True)
+    bpy.data.objects.remove(floor_stop, do_unlink=True)
+    for col_obj, mod_name in added_col_mods:
+        mod = col_obj.modifiers.get(mod_name)
+        if mod is not None:
+            col_obj.modifiers.remove(mod)
+    scene.frame_set(1)
+
+    final_obj = bpy.data.objects.new(name, baked_mesh)
+    bpy.context.collection.objects.link(final_obj)
+    sol = final_obj.modifiers.new("Solidify", "SOLIDIFY")
+    sol.thickness = thickness
+    sol.offset = 0.4
+    sub = final_obj.modifiers.new("Subsurf", "SUBSURF")
+    sub.levels = 1
+    sub.render_levels = 1
+    apply_modifiers(final_obj)
+    shade_smooth(final_obj)
+    assign_mat(final_obj, mat)
+    return final_obj
 
 
 def add_tapered_cylinder(
@@ -313,7 +663,8 @@ def add_lathe_object(
 
 def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
     """
-    Scandinavian 3-seater fabric sofa (2.34m x 0.90m x 0.84m).
+    Scandinavian 3-seater fabric sofa (2.34m x 0.90m x 0.86m) with tailored piped cushions,
+    pinched knife-edge throw pillows, and a Blender Cloth-simulated draped throw blanket.
     Backrest at Blender -Y (= glTF +Z), seats face Blender +Y (= glTF -Z).
     """
     # Solid-oak recessed plinth frame
@@ -331,203 +682,234 @@ def build_living_sofa(mats: Dict[str, bpy.types.Material]) -> None:
     add_tapered_cylinder("SofaLeg_Center", 0.016, 0.022, 0.135, (0.0, -0.02, 0.068), mats["wood"])
 
     # Upholstered base deck
-    add_beveled_box("SofaDeck", (2.22, 0.82, 0.13), (0.0, -0.02, 0.24), mats["fabric"], bevel=0.032, subsurf=1)
+    deck = add_beveled_box("SofaDeck", (2.22, 0.82, 0.13), (0.0, -0.02, 0.24), mats["fabric"], bevel=0.028, subsurf=1)
 
-    # Soft contoured armrests (left & right)
+    # Tailored contoured armrests with subtle inward upholstery seam
+    arms: List[bpy.types.Object] = []
     for side in (-1, 1):
-        add_plush_cushion(
+        arm = add_tailored_cushion(
             f"SofaArm_{side}",
             (0.19, 0.84, 0.44),
             (side * 1.07, -0.02, 0.44),
             mats["fabric"],
-            puff=0.10,
+            puff=0.08,
+            seam_pinch=0.04,
             wrinkle_amp=0.004,
-            subdiv_cuts=3,
+            subdiv_cuts=4,
+            piping=False,
         )
+        arms.append(arm)
 
     # Upholstered back shell (at -Y)
-    add_beveled_box("SofaBackShell", (2.20, 0.15, 0.56), (0.0, -0.36, 0.52), mats["fabric"], bevel=0.04, subsurf=1)
+    add_beveled_box("SofaBackShell", (2.20, 0.15, 0.56), (0.0, -0.36, 0.52), mats["fabric"], bevel=0.036, subsurf=1)
 
-    # 3 plush seat cushions with gentle seating crown & fabric wrinkles
-    for idx, cx in enumerate((-0.65, 0.0, 0.65)):
-        add_plush_cushion(
+    # 3 tailored seat cushions with stitched perimeter piping & gentle seating crown
+    seats: List[bpy.types.Object] = []
+    for idx, cx in enumerate((-0.652, 0.0, 0.652)):
+        seat = add_tailored_cushion(
             f"SeatCushion_{idx}",
-            (0.635, 0.72, 0.16),
-            (cx, 0.04, 0.385),
+            (0.630, 0.72, 0.162),
+            (cx, 0.04, 0.388),
             mats["fabric"],
-            puff=0.16,
-            wrinkle_amp=0.007,
-            subdiv_cuts=4,
+            puff=0.14,
+            seam_pinch=0.06,
+            wrinkle_amp=0.006,
+            subdiv_cuts=5,
+            piping=True,
+            piping_radius=0.0085,
         )
+        seats.append(seat)
 
-    # 3 plush angled backrest cushions
-    for idx, cx in enumerate((-0.65, 0.0, 0.65)):
-        add_plush_cushion(
+    # 3 tailored angled backrest cushions with perimeter piping & organic lean crease
+    for idx, cx in enumerate((-0.652, 0.0, 0.652)):
+        add_tailored_cushion(
             f"BackCushion_{idx}",
-            (0.625, 0.19, 0.44),
-            (cx, -0.25, 0.62),
+            (0.620, 0.19, 0.44),
+            (cx, -0.245, 0.625),
             mats["fabric"],
             rot=(-0.16, 0.0, 0.0),
-            puff=0.18,
-            wrinkle_amp=0.009,
-            subdiv_cuts=4,
+            puff=0.16,
+            seam_pinch=0.07,
+            wrinkle_amp=0.008,
+            subdiv_cuts=5,
+            piping=True,
+            piping_radius=0.008,
+            piping_axis="y",
         )
 
-    # 2 decorative accent throw pillows + 1 cream linen bolster pillow
-    add_plush_cushion(
-        "ThrowPillow_L", (0.39, 0.14, 0.37), (-0.732, -0.052, 0.63),
-        mats["accent"], rot=(-0.24, 0.08, 0.32), puff=0.26, wrinkle_amp=0.011, subdiv_cuts=4,
+    # 3 realistic pinched knife-edge throw pillows with corner ears, piped edges & soft karate-chop top
+    add_pinched_pillow(
+        "ThrowPillow_L",
+        (0.42, 0.15, 0.40),
+        (-0.73, -0.055, 0.635),
+        mats["accent"],
+        rot=(-0.24, 0.09, 0.36),
+        karate_chop=0.14,
+        wrinkle_amp=0.011,
+        piping=True,
+        flat_axis="y",
     )
-    add_plush_cushion(
-        "ThrowPillow_R", (0.39, 0.14, 0.37), (0.705, -0.052, 0.63),
-        mats["accent"], rot=(-0.22, -0.08, -0.30), puff=0.26, wrinkle_amp=0.011, subdiv_cuts=4,
+    add_pinched_pillow(
+        "ThrowPillow_R",
+        (0.42, 0.15, 0.40),
+        (0.70, -0.055, 0.635),
+        mats["accent"],
+        rot=(-0.22, -0.09, -0.34),
+        karate_chop=0.13,
+        wrinkle_amp=0.011,
+        piping=True,
+        flat_axis="y",
     )
-    add_plush_cushion(
-        "ThrowPillow_Mid", (0.35, 0.13, 0.33), (-0.40, 0.036, 0.615),
-        mats["linen_warm"], rot=(-0.26, 0.05, 0.14), puff=0.24, wrinkle_amp=0.009, subdiv_cuts=3,
+    add_pinched_pillow(
+        "ThrowPillow_Mid",
+        (0.40, 0.14, 0.30),
+        (-0.42, 0.045, 0.595),
+        mats["linen_warm"],
+        rot=(-0.28, 0.06, 0.16),
+        karate_chop=0.09,
+        wrinkle_amp=0.009,
+        piping=True,
+        flat_axis="y",
     )
 
-    # Casually draped throw blanket over the right armrest (sculpted cloth sheet)
-    bm = bmesh.new()
-    def smooth(t):
-        t = max(0.0, min(1.0, t))
-        return t * t * (3.0 - 2.0 * t)
-
-    nx_seg, ny_seg = 16, 22
-    verts_grid: List[List[bmesh.types.BMVert]] = []
-    for j in range(ny_seg + 1):
-        t = j / ny_seg  # drapes from seat side over arm to outside floor-side
-        row = []
-        for i in range(nx_seg + 1):
-            u = i / nx_seg  # front-to-back along arm
-            y = -0.18 + u * 0.46 + math.sin(t * math.pi * 2.0) * 0.018
-            # Parametric arch over right armrest (x ~ 0.88 .. 1.18)
-            if t < 0.32:
-                s = t / 0.32
-                x = 0.86 + s * 0.15
-                z = 0.47 + math.sin(s * math.pi * 0.5) * 0.21
-            elif t < 0.58:
-                s = (t - 0.32) / 0.26
-                x = 1.01 + s * 0.16
-                z = 0.68 - (s * s) * 0.05
-            else:
-                s = (t - 0.58) / 0.42
-                x = 1.175 + math.sin(s * math.pi) * 0.014
-                z = 0.63 - s * 0.38
-            fold = math.sin(u * math.pi * 5.0 + t * 3.0) * 0.007
-            # Clear the puffed armrest, with the outer hem falling beyond the crown.
-            z += smooth((z - 0.47) / 0.13) * (0.028 + 0.044 * smooth((x - 1.05) / 0.12))
-            row.append(bm.verts.new((x + fold * 0.5, y, z + fold)))
-        verts_grid.append(row)
-    for j in range(ny_seg):
-        for i in range(nx_seg):
-            bm.faces.new((verts_grid[j][i], verts_grid[j][i + 1], verts_grid[j + 1][i + 1], verts_grid[j + 1][i]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    mesh = bpy.data.meshes.new("ThrowBlanket")
-    bm.to_mesh(mesh)
-    bm.free()
-    blanket = bpy.data.objects.new("ThrowBlanket", mesh)
-    bpy.context.collection.objects.link(blanket)
-    sol = blanket.modifiers.new("Solidify", "SOLIDIFY")
-    sol.thickness = 0.012
-    sub = blanket.modifiers.new("Subsurf", "SUBSURF")
-    sub.levels = 1
-    apply_modifiers(blanket)
-    shade_smooth(blanket)
-    assign_mat(blanket, mats["accent"])
+    # Real Blender Cloth-simulated throw blanket draped over the right armrest (+X)
+    simulate_cloth_drape(
+        name="ThrowBlanket",
+        colliders=[arms[1], seats[2], deck],
+        mat=mats["accent"],
+        grid_nx=22,
+        grid_ny=16,
+        size_x=0.78,
+        size_y=0.52,
+        start_loc=(1.08, 0.04, 0.72),
+        start_rot=(0.0, 0.12, 0.08),
+        frames=22,
+        thickness=0.011,
+        bending=1.2,
+        floor_stop_z=0.16,
+    )
 
 
 def build_bedroom_bed(mats: Dict[str, bpy.types.Material]) -> None:
     """
-    Scandinavian solid-oak & upholstered queen bed (1.66m x 2.12m x 1.04m).
+    Scandinavian solid-oak & upholstered queen bed (1.66m x 2.12m x 1.05m) with
+    real Blender Cloth-simulated duvet, crisp folded-over white sheet cuff, naturally
+    draped bed runner cascading down both sides, and pinched knife-edge pillows.
     Headboard at Blender +Y (= glTF -Z), foot of bed at Blender -Y (= glTF +Z).
     """
     # Solid-oak bed frame with beveled perimeter rails
-    add_beveled_box("BedFrame", (1.60, 2.02, 0.17), (0.0, -0.02, 0.21), mats["wood"], bevel=0.018)
+    frame = add_beveled_box("BedFrame", (1.60, 2.02, 0.17), (0.0, -0.02, 0.21), mats["wood"], bevel=0.018)
     for i, (lx, ly) in enumerate(((-0.72, -0.94), (0.72, -0.94), (-0.72, 0.90), (0.72, 0.90))):
         add_tapered_cylinder(f"BedLeg_{i}", 0.020, 0.032, 0.14, (lx, ly, 0.07), mats["wood"])
 
-    # Upholstered Nordic headboard with 3 cushioned vertical channel panels (at +Y)
+    # Upholstered Nordic headboard with 3 tailored piped vertical channel panels (at +Y)
     add_beveled_box("HeadboardBase", (1.66, 0.11, 0.96), (0.0, 0.97, 0.56), mats["wood"], bevel=0.022)
     for idx, hx in enumerate((-0.51, 0.0, 0.51)):
-        add_plush_cushion(
+        add_tailored_cushion(
             f"HeadboardPanel_{idx}",
             (0.49, 0.085, 0.72),
             (hx, 0.91, 0.65),
             mats["fabric"],
-            puff=0.14,
+            puff=0.12,
+            seam_pinch=0.05,
             wrinkle_amp=0.003,
-            subdiv_cuts=3,
+            subdiv_cuts=4,
+            piping=True,
+            piping_radius=0.006,
+            piping_axis="y",
         )
 
-    # Thick plush mattress with rounded corners
-    add_plush_cushion(
-        "Mattress", (1.52, 1.92, 0.23), (0.0, -0.02, 0.39),
-        mats["linen"], puff=0.06, wrinkle_amp=0.003, subdiv_cuts=4,
+    # Tailored plush mattress with crisp fitted white linen sheet
+    mattress = add_tailored_cushion(
+        "Mattress",
+        (1.52, 1.92, 0.23),
+        (0.0, -0.02, 0.39),
+        mats["linen"],
+        puff=0.05,
+        seam_pinch=0.03,
+        wrinkle_amp=0.003,
+        subdiv_cuts=4,
+        piping=True,
+        piping_radius=0.007,
     )
 
-    # Organically draped duvet covering lower 72% of bed with folded top cuff & realistic cloth wrinkles
-    bm = bmesh.new()
-    nx_seg, ny_seg = 24, 28
-    grid: List[List[bmesh.types.BMVert]] = []
-    for j in range(ny_seg + 1):
-        v = j / ny_seg  # 0 = foot (-Y), 1 = folded top cuff near pillows (+Y)
-        row = []
-        for i in range(nx_seg + 1):
-            u = i / nx_seg  # 0 = left, 1 = right
-            x_base = (u - 0.5) * 1.66
-            y_base = -1.03 + v * 1.48
-
-            # Drop smoothly over left/right and foot edges of mattress
-            edge_x = max(0.0, abs(x_base) - 0.73) / 0.10
-            edge_y = max(0.0, -0.94 - y_base) / 0.09
-            drop = min(1.0, math.hypot(edge_x, edge_y))
-            z_base = 0.545 - (drop * drop) * 0.22
-
-            # Soft folded cuff ridge near top edge (v > 0.85)
-            cuff = math.exp(-((v - 0.92) / 0.07) ** 2) * 0.036
-            # Natural multi-wave comforter puff & organic wrinkles
-            wrinkle = (
-                math.sin(u * 13.0 + v * 5.0) * 0.009
-                + math.cos(v * 11.0 - u * 7.0) * 0.008
-                + math.sin((u + v) * 21.0) * 0.004
-            ) * (1.0 - 0.6 * drop)
-            puff = math.sin(u * math.pi) * math.sin(v * math.pi) * 0.032
-
-            row.append(bm.verts.new((x_base, y_base, z_base + cuff + puff + wrinkle)))
-        grid.append(row)
-    for j in range(ny_seg):
-        for i in range(nx_seg):
-            bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    mesh = bpy.data.meshes.new("BedDuvet")
-    bm.to_mesh(mesh)
-    bm.free()
-    duvet = bpy.data.objects.new("BedDuvet", mesh)
-    bpy.context.collection.objects.link(duvet)
-    sol = duvet.modifiers.new("Solidify", "SOLIDIFY")
-    sol.thickness = 0.032
-    sub = duvet.modifiers.new("Subsurf", "SUBSURF")
-    sub.levels = 1
-    apply_modifiers(duvet)
-    shade_smooth(duvet)
-    assign_mat(duvet, mats["linen_warm"])
-
-    # Accent knitted bed runner draped across the foot of the bed
-    add_plush_cushion(
-        "BedRunner", (1.62, 0.44, 0.045), (0.0, -0.68, 0.58),
-        mats["accent"], puff=0.14, wrinkle_amp=0.008, subdiv_cuts=4,
+    # Real Blender Cloth-simulated fluffy duvet draping naturally over left, right, and foot edges
+    duvet = simulate_cloth_drape(
+        name="BedDuvet",
+        colliders=[mattress, frame],
+        mat=mats["linen_warm"],
+        grid_nx=32,
+        grid_ny=34,
+        size_x=2.08,
+        size_y=1.64,
+        start_loc=(0.0, -0.26, 0.575),
+        start_rot=(0.0, 0.0, 0.0),
+        frames=24,
+        thickness=0.034,
+        bending=2.2,
+        floor_stop_z=0.17,
+        asymmetry=0.012,
     )
 
-    # 2 plump sleeping pillows + 2 angled accent cushions near headboard (+Y)
+    # Layered crisp white folded-over top sheet cuff hugging the upper edge of the duvet
+    simulate_cloth_drape(
+        name="BedSheetCuff",
+        colliders=[duvet, mattress, frame],
+        mat=mats["linen"],
+        grid_nx=30,
+        grid_ny=10,
+        size_x=2.06,
+        size_y=0.34,
+        start_loc=(0.0, 0.36, 0.635),
+        start_rot=(0.0, 0.0, 0.0),
+        frames=20,
+        thickness=0.016,
+        bending=1.5,
+        floor_stop_z=0.22,
+        asymmetry=0.008,
+    )
+
+    # Real Blender Cloth-simulated knitted bed runner draping cleanly OVER the duvet down BOTH sides
+    simulate_cloth_drape(
+        name="BedRunner",
+        colliders=[duvet, mattress, frame],
+        mat=mats["accent"],
+        grid_nx=32,
+        grid_ny=12,
+        size_x=2.16,
+        size_y=0.46,
+        start_loc=(0.0, -0.66, 0.645),
+        start_rot=(0.0, 0.0, 0.0),
+        frames=24,
+        thickness=0.015,
+        bending=1.3,
+        floor_stop_z=0.15,
+        asymmetry=0.009,
+    )
+
+    # 2 plump pinched sleeping pillows + 2 styled pinched accent cushions propped against headboard (+Y)
     for side in (-1, 1):
-        add_plush_cushion(
-            f"SleepPillow_{side}", (0.60, 0.40, 0.16), (side * 0.37, 0.68, 0.58),
-            mats["linen"], rot=(0.12, 0.0, side * -0.04), puff=0.28, wrinkle_amp=0.010, subdiv_cuts=4,
+        add_pinched_pillow(
+            f"SleepPillow_{side}",
+            (0.64, 0.44, 0.17),
+            (side * 0.37, 0.70, 0.585),
+            mats["linen"],
+            rot=(0.24, 0.0, side * -0.05),
+            karate_chop=0.05,
+            wrinkle_amp=0.010,
+            piping=True,
+            flat_axis="z",
         )
-        add_plush_cushion(
-            f"AccentPillow_{side}", (0.38, 0.14, 0.34), (side * 0.32, 0.50, 0.70),
-            mats["accent"], rot=(0.30, 0.0, side * -0.14), puff=0.25, wrinkle_amp=0.010, subdiv_cuts=4,
+        add_pinched_pillow(
+            f"AccentPillow_{side}",
+            (0.42, 0.15, 0.38),
+            (side * 0.32, 0.49, 0.695),
+            mats["accent"],
+            rot=(0.30, 0.0, side * -0.15),
+            karate_chop=0.14,
+            wrinkle_amp=0.011,
+            piping=True,
+            flat_axis="y",
         )
 
 
@@ -1188,13 +1570,307 @@ def build_pendant_light(mats: Dict[str, bpy.types.Material]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Normalization, Dual-LOD Export & Manifest Registration
+# P1 Casework Builders (5 Architectural Storage & Vanity GLB Assets)
+# ---------------------------------------------------------------------------
+
+def build_living_tv_console(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian slatted-oak media credenza + slim OLED TV (1.70m x 0.38m x 1.32m).
+    Back against Blender +Y (= glTF -Z), cabinet doors & TV face Blender -Y (= glTF +Z).
+    """
+    # Main cabinet carcass (sits z = 0.14..0.46)
+    add_beveled_box("TvCarcass", (1.68, 0.36, 0.32), (0.0, 0.0, 0.30), mats["cabinet"], bevel=0.012, bevel_segs=3)
+    # Recessed dark shadow-gap shelf niche in center bay
+    add_beveled_box("TvNicheBack", (0.50, 0.02, 0.24), (0.0, 0.12, 0.30), mats["dark"], bevel=0.003)
+    add_beveled_box("TvNicheShelf", (0.50, 0.30, 0.018), (0.0, -0.01, 0.28), mats["cabinet"], bevel=0.004)
+    # Slim matte media soundbar inside center niche
+    add_beveled_box("Soundbar", (0.44, 0.07, 0.045), (0.0, -0.11, 0.315), mats["dark"], bevel=0.008)
+
+    # 4 splayed tapered Scandinavian legs with brushed-brass ferrules
+    for i, (lx, ly, rx, ry) in enumerate((
+        (-0.72, -0.11, 0.07, 0.08),
+        (0.72, -0.11, 0.07, -0.08),
+        (-0.72, 0.11, -0.07, 0.08),
+        (0.72, 0.11, -0.07, -0.08),
+    )):
+        add_tapered_cylinder(f"TvLeg_{i}", 0.014, 0.022, 0.145, (lx, ly, 0.072), mats["wood"], rot=(rx, ry, 0.0), verts=16)
+        add_tapered_cylinder(f"TvFerrule_{i}", 0.015, 0.017, 0.032, (lx, ly, 0.016), mats["metal"], rot=(rx, ry, 0.0), verts=14)
+
+    # Left & right louvered/slatted oak doors facing -Y (= glTF +Z) with brushed brass pulls
+    for side in (-1, 1):
+        cx = side * 0.56
+        add_beveled_box(f"TvDoorBase_{side}", (0.52, 0.016, 0.275), (cx, -0.184, 0.30), mats["cabinet"], bevel=0.004)
+        for s in range(9):
+            sx = cx - 0.22 + s * 0.055
+            add_beveled_box(f"TvSlat_{side}_{s}", (0.028, 0.010, 0.262), (sx, -0.194, 0.30), mats["wood"], bevel=0.003)
+        add_beveled_box(f"TvPull_{side}", (0.095, 0.012, 0.014), (cx - side * 0.14, -0.204, 0.39), mats["metal"], bevel=0.004)
+
+    # Subtle art-book stack + fluted ceramic vase on top of credenza
+    add_beveled_box("TvBook1", (0.24, 0.17, 0.026), (-0.64, -0.02, 0.473), mats["linen_warm"], bevel=0.004)
+    add_beveled_box("TvBook2", (0.20, 0.15, 0.022), (-0.63, -0.02, 0.497), mats["accent"], bevel=0.004, rot=(0.0, 0.0, 0.08))
+    add_lathe_object(
+        "TvVase",
+        [(0.036, 0.0), (0.058, 0.055), (0.052, 0.115), (0.030, 0.155), (0.034, 0.168), (0.025, 0.165), (0.024, 0.12)],
+        (0.66, -0.02, 0.46),
+        mats["ceramic"],
+        segments=24,
+        flutes=10,
+        flute_depth=0.05,
+    )
+
+    # Sculpted TV stand + thin-bezel OLED TV facing -Y (= glTF +Z)
+    add_beveled_box("TvStandBase", (0.38, 0.16, 0.014), (0.0, 0.04, 0.467), mats["dark"], bevel=0.004)
+    add_beveled_box("TvStandNeck", (0.075, 0.028, 0.15), (0.0, 0.06, 0.54), mats["dark"], bevel=0.005)
+    add_beveled_box("TvBezel", (1.44, 0.026, 0.80), (0.0, 0.068, 0.94), mats["dark"], bevel=0.007)
+    add_beveled_box("TvScreen", (1.40, 0.006, 0.76), (0.0, 0.052, 0.94), mats["screen"], bevel=0.002)
+
+
+def build_wardrobe(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Architectural Scandinavian double-bay shaker wardrobe (1.20m x 0.60m x 2.20m).
+    Back against Blender +Y (= glTF -Z), recessed shaker doors & brass handles face Blender -Y (= glTF +Z).
+    """
+    # Recessed dark toe-kick plinth
+    add_beveled_box("WardrobePlinth", (1.16, 0.54, 0.085), (0.0, 0.02, 0.0425), mats["dark"], bevel=0.005)
+    # Main beveled carcass (z = 0.085..2.20)
+    add_beveled_box("WardrobeBody", (1.20, 0.572, 2.115), (0.0, 0.014, 1.1425), mats["cabinet"], bevel=0.008)
+    # Subtle recessed cornice cap
+    add_beveled_box("WardrobeCrown", (1.21, 0.585, 0.026), (0.0, 0.010, 2.192), mats["cabinet"], bevel=0.006)
+
+    # 2 architectural shaker doors with recessed inner panel & vertical brushed-brass pulls
+    for side in (-1, 1):
+        cx = side * 0.298
+        # Inner recessed panel
+        add_beveled_box(f"WardrobePanel_{side}", (0.584, 0.014, 2.08), (cx, -0.278, 1.14), mats["cabinet"], bevel=0.003)
+        # Shaker perimeter stiles & rails (create real shadow depth around inner face)
+        for sx in (-0.262, 0.262):
+            add_beveled_box(f"WardrobeStile_{side}_{sx:.2f}", (0.060, 0.014, 2.08), (cx + sx, -0.290, 1.14), mats["cabinet"], bevel=0.004)
+        for sz in (0.140, 1.140, 2.140):
+            rail_h = 0.065 if sz != 1.140 else 0.036
+            add_beveled_box(f"WardrobeRail_{side}_{sz:.2f}", (0.47, 0.014, rail_h), (cx, -0.290, sz), mats["cabinet"], bevel=0.004)
+        # Tall slender brushed-brass bar handle near center meeting stile
+        hx = side * 0.042
+        add_tapered_cylinder(f"WardrobePull_{side}", 0.007, 0.007, 0.42, (hx, -0.312, 1.06), mats["metal"], verts=12)
+        for pz in (0.90, 1.22):
+            add_tapered_cylinder(
+                f"WardrobePullPost_{side}_{pz:.2f}", 0.005, 0.005, 0.026,
+                (hx, -0.300, pz), mats["metal"], rot=(math.pi * 0.5, 0.0, 0.0), verts=10,
+            )
+
+
+def build_bookcase(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian open-shelf architectural bookcase with curated books & ceramics (1.45m x 0.30m x 1.85m).
+    Back against Blender +Y (= glTF -Z), open shelves face Blender -Y (= glTF +Z).
+    """
+    # 4 tapered solid-oak legs lifting frame cleanly off floor
+    for i, (lx, ly) in enumerate(((-0.64, -0.10), (0.64, -0.10), (-0.64, 0.10), (0.64, 0.10))):
+        add_tapered_cylinder(f"BookLeg_{i}", 0.013, 0.020, 0.14, (lx, ly, 0.07), mats["wood"], verts=14)
+
+    # Outer beveled frame & subtle back panel (z = 0.14..1.85)
+    add_beveled_box("BookBack", (1.41, 0.016, 1.69), (0.0, 0.136, 0.995), mats["wood"], bevel=0.003)
+    for side in (-1, 1):
+        add_beveled_box(f"BookSide_{side}", (0.034, 0.30, 1.71), (side * 0.708, 0.0, 0.995), mats["wood"], bevel=0.006)
+    add_beveled_box("BookTop", (1.45, 0.30, 0.034), (0.0, 0.0, 1.833), mats["wood"], bevel=0.007)
+    add_beveled_box("BookBottom", (1.45, 0.30, 0.036), (0.0, 0.0, 0.158), mats["wood"], bevel=0.007)
+
+    # 3 interior shelves + asymmetric vertical dividers
+    shelf_zs = [0.54, 0.94, 1.38]
+    for idx, sz in enumerate(shelf_zs):
+        add_beveled_box(f"BookShelf_{idx}", (1.39, 0.285, 0.026), (0.0, -0.005, sz), mats["wood"], bevel=0.005)
+    add_beveled_box("BookDiv_0", (0.024, 0.28, 0.38), (-0.22, -0.005, 0.35), mats["wood"], bevel=0.004)
+    add_beveled_box("BookDiv_1", (0.024, 0.28, 0.38), (0.24, -0.005, 0.74), mats["wood"], bevel=0.004)
+    add_beveled_box("BookDiv_2", (0.024, 0.28, 0.42), (-0.18, -0.005, 1.16), mats["wood"], bevel=0.004)
+    add_beveled_box("BookDiv_3", (0.024, 0.28, 0.43), (0.22, -0.005, 1.60), mats["wood"], bevel=0.004)
+
+    # Curated upright & leaning design books across shelves
+    book_mats = [mats["accent"], mats["linen_warm"], mats["dark"], mats["fabric"], mats["ceramic"]]
+    clusters = [
+        (-0.62, 0.176, 7),
+        (0.06, 0.176, 6),
+        (-0.58, 0.553, 8),
+        (0.32, 0.553, 5),
+        (-0.08, 0.953, 7),
+        (-0.60, 1.393, 6),
+        (0.30, 1.393, 5),
+    ]
+    for ci, (start_x, base_z, count) in enumerate(clusters):
+        x_cur = start_x
+        for b in range(count):
+            bw = 0.026 + ((ci + b) % 3) * 0.007
+            bh = 0.21 + ((ci * 3 + b * 2) % 5) * 0.022
+            bd = 0.17 + ((ci + b) % 3) * 0.018
+            tilt = -0.18 if (b == count - 1 and ci % 2 == 0) else 0.0
+            cx = x_cur + bw * 0.5 + (0.022 if tilt != 0.0 else 0.0)
+            add_beveled_box(
+                f"Book_{ci}_{b}", (bw, bd, bh), (cx, -0.01, base_z + bh * 0.5),
+                book_mats[(ci + b) % len(book_mats)], bevel=0.003, rot=(0.0, tilt, 0.0),
+            )
+            x_cur += bw + 0.004
+
+    # Horizontal art-book stack + 2 sculpted matte ceramic vessels
+    add_beveled_box("BookStack_0", (0.24, 0.19, 0.028), (-0.44, -0.01, 0.967), mats["linen"], bevel=0.004)
+    add_beveled_box("BookStack_1", (0.21, 0.17, 0.024), (-0.43, -0.01, 0.993), mats["accent"], bevel=0.004, rot=(0.0, 0.0, 0.06))
+    add_lathe_object(
+        "ShelfVase_A",
+        [(0.042, 0.0), (0.072, 0.07), (0.064, 0.15), (0.036, 0.20), (0.040, 0.215), (0.030, 0.21)],
+        (0.46, -0.01, 0.953),
+        mats["ceramic"],
+        segments=24,
+        flutes=10,
+        flute_depth=0.05,
+    )
+    add_lathe_object(
+        "ShelfBowl_B",
+        [(0.048, 0.0), (0.095, 0.035), (0.105, 0.085), (0.095, 0.092), (0.082, 0.040), (0.040, 0.016)],
+        (0.02, -0.01, 1.393),
+        mats["ceramic"],
+        segments=24,
+    )
+
+
+def build_bedroom_stands(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Pair of Scandinavian 2-drawer bedside nightstands straddling the queen bed (~2.38m x 0.38m x 0.48m).
+    Back against Blender +Y (= glTF -Z), drawers & brass pulls face Blender -Y (= glTF +Z).
+    """
+    for side in (-1, 1):
+        cx = side * 1.00
+        # 4 splayed tapered solid-oak legs
+        for i, (lx, ly) in enumerate(((-0.15, -0.13), (0.15, -0.13), (-0.15, 0.13), (0.15, 0.13))):
+            add_tapered_cylinder(f"StandLeg_{side}_{i}", 0.011, 0.017, 0.12, (cx + lx, ly, 0.06), mats["wood"], verts=14)
+        # Beveled oak cabinet carcass
+        add_beveled_box(f"StandBody_{side}", (0.40, 0.36, 0.34), (cx, 0.0, 0.29), mats["cabinet"], bevel=0.012, bevel_segs=3)
+        # 2 recessed-gap drawer fronts + brushed-brass pill handles facing -Y
+        for di, dz in enumerate((0.205, 0.372)):
+            add_beveled_box(f"StandDrawer_{side}_{di}", (0.36, 0.016, 0.145), (cx, -0.184, dz), mats["cabinet"], bevel=0.005)
+            add_beveled_box(f"StandPull_{side}_{di}", (0.085, 0.012, 0.014), (cx, -0.197, dz), mats["metal"], bevel=0.004)
+        # Subtle bedside styling objects on top (z = 0.46)
+        if side < 0:
+            add_beveled_box("StandBook", (0.20, 0.14, 0.024), (cx - 0.04, 0.01, 0.472), mats["linen_warm"], bevel=0.004, rot=(0.0, 0.0, 0.08))
+            add_lathe_object(
+                "StandCup",
+                [(0.028, 0.0), (0.036, 0.035), (0.038, 0.075), (0.032, 0.078), (0.028, 0.012)],
+                (cx + 0.09, -0.04, 0.46),
+                mats["ceramic"],
+                segments=20,
+            )
+        else:
+            add_lathe_object(
+                "StandTray",
+                [(0.06, 0.0), (0.082, 0.014), (0.076, 0.018), (0.054, 0.006)],
+                (cx + 0.03, -0.02, 0.46),
+                mats["ceramic"],
+                segments=22,
+            )
+
+
+def build_bath_vanity(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian oak fluted bathroom vanity + ceramic vessel sink + brass faucet + backlit round mirror.
+    (0.94m x 0.50m x 1.82m). Back against Blender +Y (= glTF -Z), front faces Blender -Y (= glTF +Z).
+    """
+    # 4 tapered oak legs
+    for i, (lx, ly) in enumerate(((-0.38, -0.17), (0.38, -0.17), (-0.38, 0.17), (0.38, 0.17))):
+        add_tapered_cylinder(f"VanityLeg_{i}", 0.015, 0.022, 0.24, (lx, ly, 0.12), mats["wood"], verts=16)
+    # Vanity cabinet body
+    add_beveled_box("VanityCarcass", (0.90, 0.46, 0.52), (0.0, 0.0, 0.50), mats["cabinet"], bevel=0.012)
+    # 2 fluted drawers + brass handles facing -Y
+    for di, dz in enumerate((0.37, 0.61)):
+        add_beveled_box(f"VanityDrawer_{di}", (0.84, 0.016, 0.215), (0.0, -0.234, dz), mats["cabinet"], bevel=0.005)
+        for s in range(13):
+            sx = -0.378 + s * 0.063
+            add_beveled_box(f"VanityFlute_{di}_{s}", (0.028, 0.008, 0.195), (sx, -0.243, dz), mats["wood"], bevel=0.003)
+        add_beveled_box(f"VanityPull_{di}", (0.16, 0.014, 0.016), (0.0, -0.252, dz + 0.045), mats["metal"], bevel=0.004)
+
+    # White stone countertop
+    add_beveled_box("VanityTop", (0.94, 0.50, 0.040), (0.0, -0.005, 0.78), mats["ceramic"], bevel=0.009)
+    # Sculpted thin-walled oval ceramic vessel basin
+    add_lathe_object(
+        "VanityBasin",
+        [
+            (0.145, 0.0),
+            (0.205, 0.028),
+            (0.235, 0.088),
+            (0.238, 0.132),
+            (0.222, 0.138),
+            (0.210, 0.085),
+            (0.175, 0.035),
+            (0.025, 0.014),
+        ],
+        (0.0, -0.02, 0.80),
+        mats["ceramic"],
+        segments=36,
+        scale_xy=(1.18, 0.84),
+    )
+    add_tapered_cylinder("VanityDrain", 0.022, 0.022, 0.006, (0.0, -0.02, 0.816), mats["metal"], verts=16)
+
+    # Smooth curved brushed-brass gooseneck faucet + lever
+    add_curve_tube(
+        "VanityFaucet",
+        [
+            (0.0, 0.175, 0.80),
+            (0.0, 0.175, 0.96),
+            (0.0, 0.145, 1.04),
+            (0.0, 0.065, 1.035),
+            (0.0, 0.035, 0.965),
+        ],
+        radius=0.011,
+        mat=mats["metal"],
+        resolution=12,
+        bevel_res=6,
+    )
+    add_tapered_cylinder("VanityFaucetBase", 0.022, 0.019, 0.045, (0.0, 0.175, 0.822), mats["metal"], verts=16)
+    add_tapered_cylinder("VanityLever", 0.005, 0.006, 0.065, (0.032, 0.175, 0.845), mats["metal"], rot=(0.0, math.pi * 0.42, 0.0), verts=10)
+
+    # Minimalist ceramic soap dispenser bottle
+    add_lathe_object(
+        "VanitySoap",
+        [(0.032, 0.0), (0.036, 0.065), (0.034, 0.115), (0.015, 0.130), (0.015, 0.148)],
+        (0.32, 0.04, 0.80),
+        mats["accent"],
+        segments=20,
+    )
+
+    # Backlit slim brass-framed round bathroom mirror (against +Y back wall, faces -Y)
+    mirror_z = 1.48
+    mirror_y = 0.215
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.355, minor_radius=0.012, major_segments=48, minor_segments=12,
+        location=(0.0, mirror_y + 0.014, mirror_z), rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    glow = bpy.context.active_object
+    glow.name = "VanityMirrorGlow"
+    shade_smooth(glow)
+    assign_mat(glow, mats["mirror_glow"])
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.345, minor_radius=0.010, major_segments=48, minor_segments=12,
+        location=(0.0, mirror_y, mirror_z), rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    rim = bpy.context.active_object
+    rim.name = "VanityMirrorRim"
+    shade_smooth(rim)
+    assign_mat(rim, mats["metal"])
+
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=48, radius=0.340, depth=0.014,
+        location=(0.0, mirror_y, mirror_z), rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    glass = bpy.context.active_object
+    glass.name = "VanityMirrorGlass"
+    shade_smooth(glass)
+    assign_mat(glass, mats["mirror"])
+
+
+# ---------------------------------------------------------------------------
+# Normalization, Baked Crease Vertex AO, Dual-LOD Export & Manifest Registration
 # ---------------------------------------------------------------------------
 
 CATALOG_SPECS: List[Tuple[str, str, str, Callable[[Dict[str, bpy.types.Material]], None], int, int]] = [
     # (tier, kind, label, builder_fn, high_tris_budget, mobile_tris_budget)
-    ("p0", "living_sofa", "北歐布藝三人沙發", build_living_sofa, 24000, 5500),
-    ("p0", "bedroom_bed", "北歐實木雙人床組", build_bedroom_bed, 24000, 5500),
+    ("p0", "living_sofa", "北歐布藝三人沙發", build_living_sofa, 30000, 6500),
+    ("p0", "bedroom_bed", "北歐實木雙人床組", build_bedroom_bed, 32000, 6800),
     ("p0", "dining_set", "北歐曲木餐桌椅組", build_dining_set, 26000, 6500),
     ("p0", "plant", "大型落地琴葉榕盆栽", build_plant, 18000, 5000),
     ("p0", "bath_tub", "獨立式橢圓浴缸", build_bath_tub, 16000, 4200),
@@ -1202,10 +1878,23 @@ CATALOG_SPECS: List[Tuple[str, str, str, Callable[[Dict[str, bpy.types.Material]
     ("p1", "curtains", "自然垂墜落地窗簾", build_curtains, 16000, 4500),
     ("p1", "office_desk", "北歐書桌與曲木單椅", build_office_desk, 20000, 5500),
     ("p1", "living_coffee_table", "北歐圓形雙層茶几", build_living_coffee_table, 14000, 3800),
+    ("p1", "living_tv_console", "北歐格柵電視櫃與電視", build_living_tv_console, 18000, 5000),
+    ("p1", "wardrobe", "北歐實木框門衣櫃", build_wardrobe, 14000, 4000),
+    ("p1", "bookcase", "北歐開放展示書櫃", build_bookcase, 18000, 5000),
+    ("p1", "bedroom_stands", "北歐雙抽床頭櫃組", build_bedroom_stands, 12000, 3600),
+    ("p1", "bath_vanity", "北歐格柵浴櫃與背光鏡", build_bath_vanity, 18000, 4800),
     ("p1", "floor_lamp", "北歐弧形落地燈", build_floor_lamp, 14000, 3800),
     ("p1", "table_lamp", "北歐褶皺陶瓷檯燈", build_table_lamp, 12000, 3200),
     ("p1", "pendant_light", "北歐 PH5 多層吊燈", build_pendant_light, 12000, 3500),
 ]
+
+AO_EXEMPT_MATERIALS = {
+    "studio_lamp_shade",
+    "studio_bulb_glow",
+    "studio_mirror_glow",
+    "studio_mirror_glass",
+    "studio_screen",
+}
 
 
 def mesh_objects() -> List[bpy.types.Object]:
@@ -1222,6 +1911,109 @@ def count_triangles(objs: List[bpy.types.Object]) -> int:
         total += len(mesh.loop_triangles)
         eval_obj.to_mesh_clear()
     return total
+
+
+def bake_scene_vertex_ao(
+    samples: int = 24,
+    max_dist: float = 0.46,
+    min_ao: float = 0.48,
+    include_ground: bool = True,
+) -> None:
+    """
+    Computes multi-ray BVH hemisphere Ambient Occlusion across all meshes in the asset
+    (plus a virtual floor plane at z=0) and stores it as neutral grayscale `COLOR_0`
+    vertex colors. Because AO is pure grayscale, Three.js multiplies it cleanly with
+    any live fabric/leather/wood swatch color without muddying or locking the hue.
+    """
+    objs = mesh_objects()
+    if not objs:
+        return
+
+    # Build one combined world-space BVHTree of all non-emissive geometry + floor bounce plane
+    bm = bmesh.new()
+    for obj in objs:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        mat = obj.matrix_world
+        v_offset = len(bm.verts)
+        new_verts = [bm.verts.new(mat @ v.co) for v in mesh.vertices]
+        for tri in mesh.loop_triangles:
+            try:
+                bm.faces.new((
+                    new_verts[tri.vertices[0]],
+                    new_verts[tri.vertices[1]],
+                    new_verts[tri.vertices[2]],
+                ))
+            except ValueError:
+                pass
+    if include_ground:
+        g0 = bm.verts.new((-4.0, -4.0, -0.002))
+        g1 = bm.verts.new((4.0, -4.0, -0.002))
+        g2 = bm.verts.new((4.0, 4.0, -0.002))
+        g3 = bm.verts.new((-4.0, 4.0, -0.002))
+        bm.faces.new((g0, g1, g2, g3))
+
+    bvh = BVHTree.FromBMesh(bm)
+    bm.free()
+
+    # Precompute deterministic golden-angle cosine-weighted hemisphere directions in local tangent space
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
+    hemi_dirs: List[Tuple[float, float, float]] = []
+    for i in range(samples):
+        u = (i + 0.5) / float(samples)
+        r = math.sqrt(u)
+        theta = i * golden_angle
+        lx = r * math.cos(theta)
+        ly = r * math.sin(theta)
+        lz = math.sqrt(max(0.0, 1.0 - u))
+        hemi_dirs.append((lx, ly, lz))
+
+    for obj in objs:
+        mesh = obj.data
+        mat_names = {m.name for m in mesh.materials if m is not None}
+        is_exempt = bool(mat_names & AO_EXEMPT_MATERIALS)
+
+        # Remove stale color attributes so only our single clean AO attribute exports as COLOR_0
+        while len(mesh.color_attributes) > 0:
+            mesh.color_attributes.remove(mesh.color_attributes[0])
+        ca = mesh.color_attributes.new(name="Col", type="BYTE_COLOR", domain="CORNER")
+        mesh.color_attributes.active_color = ca
+
+        if is_exempt:
+            for item in ca.data:
+                item.color = (1.0, 1.0, 1.0, 1.0)
+            continue
+
+        world = obj.matrix_world
+        normal_mat = world.to_3x3().inverted_safe().transposed()
+        vert_ao: List[float] = [1.0] * len(mesh.vertices)
+
+        for vi, v in enumerate(mesh.vertices):
+            p = world @ v.co
+            n = (normal_mat @ v.normal).normalized()
+            if n.length_squared < 1e-6:
+                vert_ao[vi] = 1.0
+                continue
+            # Build orthonormal tangent basis around n
+            up = Vector((0.0, 0.0, 1.0)) if abs(n.z) < 0.92 else Vector((1.0, 0.0, 0.0))
+            t = n.cross(up).normalized()
+            b = n.cross(t)
+            origin = p + n * 0.0045
+            occ = 0.0
+            for lx, ly, lz in hemi_dirs:
+                direction = t * lx + b * ly + n * lz
+                hit_loc, _hit_norm, _hit_idx, hit_dist = bvh.ray_cast(origin, direction, max_dist)
+                if hit_loc is not None and hit_dist > 0.0015:
+                    # Smooth quadratic distance falloff: close creases darken strongly, far walls softly
+                    falloff = 1.0 - (hit_dist / max_dist)
+                    occ += falloff * falloff
+            raw_ao = max(0.0, min(1.0, 1.0 - (occ / float(samples)) * 1.18))
+            vert_ao[vi] = min_ao + (1.0 - min_ao) * (raw_ao ** 0.85)
+
+        for poly in mesh.polygons:
+            for li in poly.loop_indices:
+                a = vert_ao[mesh.loops[li].vertex_index]
+                ca.data[li].color = (a, a, a, 1.0)
 
 
 def normalize_and_measure() -> Dict[str, float]:
@@ -1290,12 +2082,14 @@ def export_glb(filepath: Path) -> bool:
                 use_selection=False,
                 export_apply=True,
                 export_yup=True,
+                export_colors=True,
                 export_materials="EXPORT",
                 export_draco_mesh_compression_enable=use_draco,
                 export_draco_mesh_compression_level=6,
                 export_draco_position_quantization=14,
                 export_draco_normal_quantization=10,
                 export_draco_texcoord_quantization=12,
+                export_draco_color_quantization=10,
             )
             if filepath.exists() and filepath.stat().st_size > 256:
                 return use_draco
@@ -1309,8 +2103,10 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
     parser.add_argument("--tier", choices=["all", "p0", "p1"], default="all")
+    parser.add_argument("--only", default="", help="Optional comma-separated furniture kinds to regenerate")
     parser.add_argument("--out", default="public/models/furniture")
     args = parser.parse_args(argv)
+    only_set = {k.strip() for k in args.only.split(",") if k.strip()}
 
     out_dir = Path(args.out).resolve()
     manifest_path = out_dir / "manifest.json"
@@ -1333,17 +2129,22 @@ def main() -> None:
     for tier, kind, label, builder, high_budget, mobile_budget in CATALOG_SPECS:
         if args.tier != "all" and tier != args.tier:
             continue
+        if only_set and kind not in only_set:
+            continue
         clear_scene()
         mats = palette_materials()
         builder(mats)
         dims = normalize_and_measure()
 
         high_tris = decimate_scene(high_budget)
+        include_ground = kind not in {"pendant_light", "curtains"}
+        bake_scene_vertex_ao(samples=24, max_dist=0.46, min_ao=0.48, include_ground=include_ground)
         high_file = f"{kind}.high.glb"
         draco_used = export_glb(out_dir / high_file)
         high_kb = round((out_dir / high_file).stat().st_size / 1024.0, 1)
 
         mobile_tris = decimate_scene(mobile_budget)
+        bake_scene_vertex_ao(samples=16, max_dist=0.46, min_ao=0.48, include_ground=include_ground)
         mobile_file = f"{kind}.mobile.glb"
         export_glb(out_dir / mobile_file)
         mobile_kb = round((out_dir / mobile_file).stat().st_size / 1024.0, 1)
@@ -1356,7 +2157,7 @@ def main() -> None:
             "dimensionsCm": dims,
             "triangles": {"high": high_tris, "mobile": mobile_tris},
             "license": "CC0",
-            "source": "Blender 4.0 Studio Procedural Asset",
+            "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)",
         }
         print(
             f"[{tier.upper()}] {kind:20s} | {dims} | "

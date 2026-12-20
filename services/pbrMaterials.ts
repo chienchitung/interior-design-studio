@@ -804,35 +804,75 @@ export function createPlasterWallMaterial(colorHex = 0xede9e1): THREE.MeshStanda
   });
 }
 
-// Shared neutral maps keep the same grain, weave, and leather pebble when the palette changes.
+function sampleSurfaceHeight(kind: 'wood' | 'fabric' | 'leather', x: number, y: number, size: number): number {
+  const u = (x * 2 * Math.PI) / size;
+  const v = (y * 2 * Math.PI) / size;
+  const noise = seeded01(y * size + x) - 0.5;
+  if (kind === 'wood') {
+    const warp = v + 0.045 * Math.sin(u + 3 * v) + 0.013 * Math.sin(3 * u - 4 * v);
+    const latewood = Math.pow(0.5 + 0.5 * Math.sin(32 * warp + 2 * Math.sin(5 * warp)), 4);
+    return 0.72 + 0.08 * Math.sin(warp * 6) - 0.34 * latewood + 0.08 * noise;
+  }
+  if (kind === 'leather') {
+    const pebble = Math.sin(24 * u + Math.sin(18 * v)) * Math.cos(24 * v + Math.cos(16 * u));
+    const fine = Math.sin(48 * u + 32 * v) * 0.45;
+    return 0.62 + 0.19 * pebble + 0.09 * fine + 0.10 * noise;
+  }
+  // Crisp woven linen / bouclé warp & weft threads with subtle organic slub
+  const warpThread = Math.sin(56 * u) * (0.65 + 0.35 * Math.sin(28 * v));
+  const weftThread = Math.sin(56 * v) * (0.65 + 0.35 * Math.cos(28 * u));
+  const slub = Math.sin(8 * u + Math.sin(6 * v)) * 0.08;
+  return 0.64 + 0.14 * (warpThread + weftThread) * 0.5 + slub + 0.14 * noise;
+}
+
+// Shared neutral albedo maps keep the same grain, weave, and leather pebble when the palette changes.
 // All patterns repeat seamlessly at the edges and are deterministic across sessions.
 export function furnitureSurface(kind: 'wood' | 'fabric' | 'leather') {
-  return getOrCreateCanvasTexture(`surface:${kind}`, 256, THREE.SRGBColorSpace, (ctx, size) => {
+  return getOrCreateCanvasTexture(`surface:${kind}:v2`, 256, THREE.SRGBColorSpace, (ctx, size) => {
     const image = ctx.createImageData(size, size);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const u = x * 2 * Math.PI / size, v = y * 2 * Math.PI / size;
-        const noise = seeded01(y * size + x) - 0.5;
-        let shade: number;
-        if (kind === 'wood') {
-          const warp = v + 0.045 * Math.sin(u + 3*v) + 0.013 * Math.sin(3*u - 4*v);
-          const latewood = Math.pow(0.5 + 0.5 * Math.sin(32 * warp + 2 * Math.sin(5 * warp)), 4);
-          shade = 245 + 6 * Math.sin(warp * 6) - 24 * latewood + 8 * noise;
-        } else if (kind === 'leather') {
-          const pebble = Math.sin(24 * u + Math.sin(18 * v)) * Math.cos(24 * v + Math.cos(16 * u));
-          const fine = Math.sin(48 * u + 32 * v) * 0.5;
-          shade = 236 + 9 * pebble + 5 * fine + 12 * noise;
-        } else {
-          const thread = Math.sin(64*u) * Math.sin(64*v);
-          shade = 239 + 13 * thread + 26 * noise + 4 * Math.sin(8*u + Math.sin(6*v));
-        }
+        const h = sampleSurfaceHeight(kind, x, y, size);
+        const shade = Math.max(168, Math.min(255, Math.round(188 + h * 72)));
         const i = (y * size + x) * 4;
-        const clamped = Math.max(160, Math.min(255, Math.round(shade)));
-        image.data[i] = image.data[i+1] = image.data[i+2] = clamped;
-        image.data[i+3] = 255;
+        image.data[i] = image.data[i + 1] = image.data[i + 2] = shade;
+        image.data[i + 3] = 255;
       }
     }
-    ctx.putImageData(image,0,0);
+    ctx.putImageData(image, 0, 0);
+  });
+}
+
+// Tileable 256px RGB tangent-space normal maps aligned with `furnitureSurface(kind)` so linen threads,
+// pebbled leather, and oak grain catch directional & IBL specular light cleanly in WebGL.
+export function furnitureNormalMap(kind: 'wood' | 'fabric' | 'leather') {
+  return getOrCreateCanvasTexture(`normal:${kind}:v2`, 256, THREE.NoColorSpace, (ctx, size) => {
+    const heights = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        heights[y * size + x] = sampleSurfaceHeight(kind, x, y, size);
+      }
+    }
+    const strength = kind === 'fabric' ? 2.4 : kind === 'leather' ? 2.1 : 1.5;
+    const image = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const ym = (y - 1 + size) % size;
+      const yp = (y + 1) % size;
+      for (let x = 0; x < size; x++) {
+        const xm = (x - 1 + size) % size;
+        const xp = (x + 1) % size;
+        const dx = (heights[y * size + xp] - heights[y * size + xm]) * strength;
+        const dy = (heights[yp * size + x] - heights[ym * size + x]) * strength;
+        const nz = 1.0;
+        const invLen = 1.0 / Math.hypot(dx, dy, nz);
+        const i = (y * size + x) * 4;
+        image.data[i] = Math.max(0, Math.min(255, Math.round((-dx * invLen * 0.5 + 0.5) * 255)));
+        image.data[i + 1] = Math.max(0, Math.min(255, Math.round((-dy * invLen * 0.5 + 0.5) * 255)));
+        image.data[i + 2] = Math.max(0, Math.min(255, Math.round((nz * invLen * 0.5 + 0.5) * 255)));
+        image.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
   });
 }
 
@@ -1013,8 +1053,15 @@ export function getFurnitureFinishOptionsForKind(kind: string): FurnitureFinishO
 
 export function createWoodFurnitureMaterial(colorHex: number, roughness = 0.56): THREE.MeshStandardMaterial {
   const map = furnitureSurface('wood');
+  const normalMap = furnitureNormalMap('wood');
   return new THREE.MeshStandardMaterial({
-    color: colorHex, map, bumpMap: map, bumpScale: 0.002, roughness, metalness: 0.04, envMapIntensity: 0.7,
+    color: colorHex,
+    map,
+    normalMap,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness,
+    metalness: 0.04,
+    envMapIntensity: 0.7,
   });
 }
 
@@ -1022,17 +1069,25 @@ export function createFabricFurnitureMaterial(
   colorHex: number,
   roughness = 0.88,
   surface: 'fabric' | 'leather' = 'fabric',
-): THREE.MeshStandardMaterial {
+): THREE.MeshPhysicalMaterial {
   const map = furnitureSurface(surface);
+  const normalMap = furnitureNormalMap(surface);
   const isLeather = surface === 'leather';
-  return new THREE.MeshStandardMaterial({
+  const baseColor = new THREE.Color(colorHex);
+  const sheenColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.36);
+  return new THREE.MeshPhysicalMaterial({
     color: colorHex,
     map,
-    bumpMap: map,
-    bumpScale: isLeather ? 0.0018 : 0.0012,
+    normalMap,
+    normalScale: new THREE.Vector2(isLeather ? 0.42 : 0.55, isLeather ? 0.42 : 0.55),
     roughness,
     metalness: isLeather ? 0.04 : 0,
-    envMapIntensity: isLeather ? 0.85 : 0.42,
+    envMapIntensity: isLeather ? 0.88 : 0.46,
+    sheen: isLeather ? 0.0 : 0.58,
+    sheenRoughness: isLeather ? 1.0 : 0.74,
+    sheenColor,
+    clearcoat: isLeather ? 0.22 : 0.0,
+    clearcoatRoughness: 0.42,
   });
 }
 
