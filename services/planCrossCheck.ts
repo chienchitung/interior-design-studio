@@ -3,6 +3,8 @@ import { buildFloorPlanModel } from './floorPlanModel.ts';
 import { imageCoordinate, reviewOpenings, withReviewedOpenings } from './planPrecision.ts';
 import {
   alreadyPlaced,
+  areaNumber,
+  symbolOutline,
   canLabel,
   imagePoint,
   reviewMatches,
@@ -44,10 +46,9 @@ function openingLine(layout: EmptySpaceLayout, o: EmptySpaceOpening) {
 }
 
 function itemBox(layout: EmptySpaceLayout, item: SymbolMatch) {
-  const { center, rotation, key, footprint } = item;
-  const width = footprint?.width ?? symbols[key][1] * item.scale;
-  const depth = footprint?.depth ?? symbols[key][2] * item.scale;
-  const half = 0.5 / layout.scale.cmPerPixel;
+  const { center, rotation } = item;
+  const { width, depth } = symbolOutline(layout, item);
+  const half = 0.5;
   return [
     [-1, -1],
     [1, -1],
@@ -106,7 +107,7 @@ export function crossCheckPlan(
   const differences: Difference[] = [];
   let agreed = 0;
   const cpp = layout.scale.cmPerPixel;
-  const ai = reviewMatches(layout, rows);
+  const ai = reviewMatches(layout, rows, true);
   for (const group of ai) {
     const index = layout.rooms.findIndex((r) => r.id === group.id);
     const room = layout.rooms[index];
@@ -132,7 +133,7 @@ export function crossCheckPlan(
           kind: 'use',
           room: room.id,
           use: group.use,
-          title: '第 ' + (index + 1) + ' 區 · 房間用途',
+          title: '第 ' + areaNumber(room, index) + ' 區 · 房間用途',
           local: base?.use ? uses[base.use][0] : '未指定',
           ai: uses[group.use][0],
           original: [],
@@ -140,8 +141,13 @@ export function crossCheckPlan(
         });
     }
     const pairs = pairItems(layout, base?.items ?? [], group.items);
-    for (const after of group.items) {
-      const before = pairs.get(after);
+    for (const candidate of group.items) {
+      const before = pairs.get(candidate);
+      // A single AI rectangle cannot describe e.g. a measured tabletop and
+      // chairs. Accept its pose without throwing away the local geometry.
+      const after = before?.key === candidate.key && before.profile && before.footprint
+        ? { ...before, center: candidate.center, rotation: candidate.rotation }
+        : candidate;
       if (
         alreadyPlaced(layout, furniture[room.id], after) ||
         (before && alreadyPlaced(layout, furniture[room.id], before))
@@ -173,7 +179,7 @@ export function crossCheckPlan(
         after,
         title:
           '第 ' +
-          (index + 1) +
+          areaNumber(room, index) +
           ' 區 · ' +
           (!before
             ? 'AI 補充家具'

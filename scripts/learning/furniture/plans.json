@@ -1,0 +1,51 @@
+[
+  {
+    "id": "rs1001", "size": [640,370],
+    "source": "https://www.roomsketcher.com/floor-plan-gallery/1001/studio-barak/spacious-2-bedroom-apartment/",
+    "url": "https://fpg.roomsketcher.com/image/level/1162/2d/Spacious-2-Bedroom-Apartment-2D-Floor-Plan.jpg",
+    "sha256": "72da8cfbe990c74b8e68b66f8169017512351e2fd318e2000a0e5d4705c4ff32",
+    "labels": {"bedroom_bed":[[420,36,509,80],[519,177,598,267]],"living_sofa":[[44,159,156,232]],"bath_toilet":[[269,54,285,77]],"kitchen_hob":[[136,17,162,43]]}
+  },
+  {
+    "id": "rs1136", "size": [587,640],
+    "source": "https://www.roomsketcher.com/floor-plan-gallery/1136/krisztina-kepecs/2-bed-2-bath-apartment-floor-plan/",
+    "url": "https://fpg.roomsketcher.com/image/level/1314/2d/2-Bed-2-Bath-Apartment-2D-Floor-Plan.jpg",
+    "sha256": "12cba04e64f0836e3dd8c3c20541b29cd14cef1db6986974fa8858ce0dd17f2a",
+    "labels": {"bedroom_bed":[[15,313,129,373],[172,275,295,382]],"living_sofa":[[493,285,547,396],[162,68,210,148]],"bath_toilet":[[30,537,59,560],[146,586,168,614]],"kitchen_hob":[[490,580,522,612]]}
+  },
+  {
+    "id": "rs3", "size": [640,456],
+    "source": "https://www.roomsketcher.com/floor-plan-gallery/3/franziska-voigt/2-bedroom-floor-plan-with-blush-decor/",
+    "url": "https://fpg.roomsketcher.com/image/level/4/2d/2-Bedroom-Floor-Plan-with-Blush-Decor-2D-Floor-Plan.jpg",
+    "sha256": "d9f0328006fa584f2d5e4657aab71f9541b6342f66655365caeca64879256a9a",
+    "labels": {"bedroom_bed":[[270,148,368,248],[558,145,627,181]],"living_sofa":[[119,234,236,279]],"bath_toilet":[[598,377,628,393]],"kitchen_hob":[[117,381,152,409]]}
+  },
+  {
+    "id": "wood", "size": [411,600],
+    "source": "https://commons.wikimedia.org/wiki/File:Layout_sweet_home_3d.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Layout_sweet_home_3d.jpg",
+    "sha256": "3b6061a8640b214234230138880268a022253162cf2a642a6a71e94e7b76ed11",
+    "labels": {"living_sofa":[[12,16,79,151],[112,124,300,262]]}
+  },
+  {
+    "id": "01", "size":[535,526],
+    "source": "https://commons.wikimedia.org/wiki/File:Floor_plan_01.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Floor_plan_01.jpg",
+    "sha256": "14e965e54b8d2e9788c967eb4eed8b6dde46866717167f3698c51941aa51a5e1",
+    "labels": {}
+  },
+  {
+    "id": "hand", "size":[620,524],
+    "source": "https://commons.wikimedia.org/wiki/File:BedroomHandDrawnPlan.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/86/BedroomHandDrawnPlan.jpg",
+    "sha256": "e7c27e7b9ab653104edffea3b9c32e5076039370f810134610923a59007d86dc",
+    "labels": {"bedroom_bed":[[15,155,149,437]]}
+  },
+  {
+    "id": "cad", "size":[551,711],
+    "source": "https://commons.wikimedia.org/wiki/File:Typical_apartment_floor_plan_FOCSA_Building.jpeg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/1/14/Typical_apartment_floor_plan_FOCSA_Building.jpeg",
+    "sha256": "cee6684b9d68e229ab5dbbbe06f9dc9cc4c9038f13572a2bac1da8ad79802cea",
+    "labels": {"bath_toilet":[[300,355,331,375]],"kitchen_hob":[[185,498,210,518]]}
+  }
+]

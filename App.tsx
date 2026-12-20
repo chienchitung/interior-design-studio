@@ -952,15 +952,14 @@ const App: React.FC = () => {
   };
 
   const startPlanEditor = (layout: EmptySpaceLayout, intent: PlanIntent, precise = false) => {
-    setPrecisionFile(precise && intent === 'restore' && layout.walls.length && layout.rooms.length ? config.floorPlan : null);
-    const needsRooms = intent !== 'manual' && !layout.rooms.length;
+    const canScan = precise && intent === 'restore' && layout.walls.length > 0;
+    setPrecisionFile(canScan ? config.floorPlan : null);
+    const needsRooms = intent !== 'manual' && !layout.rooms.length && !canScan;
     setPlanFlow(intent === 'manual' ? null : intent);
     setWorkbenchTab(!layout.walls.length || needsRooms ? 'analysis' : '3d');
     setShowFloorPlanFurnishingPanel(intent === 'manual');
     if (needsRooms && layout.walls.length) {
-      setFloorPlanLayoutError(precise
-        ? '尚未辨識到房間，未傳送圖面。補畫範圍後請回到 3D，從「空間」重選 AI 精準建模。'
-        : '尚未辨識到房間。先補畫房間範圍，再按「查看 3D 模型」繼續。');
+      setFloorPlanLayoutError('尚未辨識到房間。先補畫房間範圍，再按「查看 3D 模型」繼續。');
     }
   };
 
@@ -2459,7 +2458,7 @@ const App: React.FC = () => {
                               />
                             </Suspense>
                           )}
-                          {planFlow === 'restore' && config.floorPlan && !!floorPlanLayout.rooms.length && !isAnalyzingFloorPlan && (
+                          {planFlow === 'restore' && config.floorPlan && !!floorPlanLayout.walls.length && !isAnalyzingFloorPlan && (
                             <PlanRecognition
                               layout={floorPlanLayout}
                               file={config.floorPlan}

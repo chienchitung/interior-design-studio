@@ -1,3 +1,4 @@
+import { preparePlanFusion } from '../services/planFusion';
 import { crossCheckPlan, resolveChecks, type Decisions } from '../services/planCrossCheck';
 import { DifferenceOverlay, PlanDifferences } from './PlanDifferences';
 import { SlidingAccess, useSlidingAccess } from './SlidingAccess';
@@ -6,6 +7,8 @@ import { ArrowLeft, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { hasAI, recognizePlanSymbols } from '../services/geminiService';
 import {
   applySuggestions,
+  areaNumber,
+  symbolOutline,
   alreadyPlaced,
   symbolId,
   canLabel,
@@ -101,20 +104,34 @@ export function PlanRecognition({
   const cm = Number(length ?? ref?.cm);
   const calibrated = useMemo(() => ref && calibrateReference(layout, ref, cm), [layout, ref, cm]);
   const preview = (confirmed && calibrated) || layout;
-  const { reviews, reviewed, panels, choose, clearPanels } = useSlidingAccess(preview);
+  const [areaIds, setAreaIds] = useState<string[]>([]);
+  const pixels = useMemo(() => {
+    if (!aiRows.length || !ready) return;
+    try {
+      return canvas.current?.getContext('2d')?.getImageData(0, 0, w, h);
+    } catch {
+      return;
+    }
+  }, [aiRows, ready, w, h]);
+  const fusion = useMemo(() => preparePlanFusion(preview, aiRows, pixels), [preview, aiRows, pixels]);
+  const active = useMemo(() => {
+    const extra = fusion.proposals.filter((r) => areaIds.includes(r.id));
+    return extra.length ? { ...preview, rooms: [...preview.rooms, ...extra] } : preview;
+  }, [preview, fusion, areaIds]);
+  const { reviews, reviewed, panels, choose, clearPanels } = useSlidingAccess(active);
   const changedPanels = reviewed.openings.length - preview.openings.length;
   const local = useMemo(() => {
     if (!ready || !canvas.current) return [];
     try {
-      return readLocalSymbols(preview, canvas.current);
+      return readLocalSymbols(active, canvas.current);
     } catch {
       return [];
     }
-  }, [preview, ready]);
+  }, [active, ready]);
   const localIds = new Set(local.flatMap((g) => g.items.map(symbolId)));
   const report = useMemo(
-    () => crossCheckPlan(reviewed, local, aiRows, furniture),
-    [reviewed, local, aiRows, furniture],
+    () => crossCheckPlan(reviewed, local, fusion.forRooms(active.rooms), furniture),
+    [reviewed, local, fusion, active, furniture],
   );
   const differences = report.differences.filter((d) => d.kind !== 'use' || choices[d.room] === undefined);
   const wallMarks = differences.filter((d) => d.kind === 'wall' && decisions[d.id] === 'ai').length;
@@ -125,7 +142,12 @@ export function PlanRecognition({
     applied,
   } = resolveChecks(reviewed, local, differences, decisions);
   const hasNewEvidence =
-    report.agreed > 0 || report.differences.length > 0 || refs.some((r) => r.source === 'AI');
+    fusion.proposals.length > 0 ||
+    fusion.unassigned.length > 0 ||
+    fusion.sizeWarnings.length > 0 ||
+    report.agreed > 0 ||
+    report.differences.length > 0 ||
+    refs.some((r) => r.source === 'AI');
   function resetChecks() {
     setDecisions({});
     setCurrentId('');
@@ -176,7 +198,7 @@ export function PlanRecognition({
       else next.add(k);
       return next;
     });
-  const rows = layout.rooms.map((room) => {
+  const rows = active.rooms.map((room) => {
     const match = matches.find((g) => g.id === room.id);
     return {
       id: room.id,
@@ -194,7 +216,7 @@ export function PlanRecognition({
   }));
   const labels = selected.filter((row) => row.use).length;
   const count = selected.reduce((sum, row) => sum + row.items.length, 0);
-  const hasChanges = !!(labels || count || applied || changedPanels || confirmed);
+  const hasChanges = !!(labels || count || applied || changedPanels || confirmed || active !== preview);
   const size = Math.max(w, h) * 0.018;
   return (
     <dialog
@@ -238,7 +260,56 @@ export function PlanRecognition({
                 className="absolute inset-0 h-full w-full object-contain"
               />
               <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 h-full w-full">
-                {layout.rooms.map((room, i) => {
+                {fusion.proposals
+                  .filter((r) => !areaIds.includes(r.id))
+                  .map((room) => {
+                    const points = room.polygon.map((p) => imagePoint(preview, p));
+                    const first = points.slice().sort((a, b) => a.x + a.y - b.x - b.y)[0];
+                    return (
+                      <g key={room.id}>
+                        <polygon
+                          points={points.map((p) => [p.x, p.y].join(',')).join(' ')}
+                          stroke="#6d28d9"
+                          fill="#8b5cf6"
+                          fillOpacity=".08"
+                          strokeWidth={size * 0.13}
+                          strokeDasharray="6 4"
+                        />
+                        <text
+                          x={first.x + size * 0.6}
+                          y={first.y + size * 1.4}
+                          fontSize={size}
+                          fill="#4c1d95"
+                          stroke="white"
+                          strokeWidth={size * 0.2}
+                          paintOrder="stroke"
+                        >
+                          {room.name}
+                        </text>
+                      </g>
+                    );
+                  })}
+                {[...fusion.unassigned, ...fusion.sizeWarnings].map(
+                  ({ box: [top, left, bottom, right], key }, i) => (
+                    <rect
+                      key={i}
+                      x={(left * w) / 1000}
+                      y={(top * h) / 1000}
+                      width={((right - left) * w) / 1000}
+                      height={((bottom - top) * h) / 1000}
+                      stroke="#b45309"
+                      strokeWidth={size * 0.1}
+                      strokeDasharray="3 3"
+                      fill="#f59e0b"
+                      fillOpacity=".10"
+                    >
+                      <title>
+                        {symbols[key][0]} · {i < fusion.unassigned.length ? '待補畫房間' : '待核對比例'}
+                      </title>
+                    </rect>
+                  ),
+                )}
+                {active.rooms.map((room, i) => {
                   const points = room.polygon.map((p) => imagePoint(layout, p));
                   const first = points.slice().sort((a, b) => a.x + a.y - b.x - b.y)[0];
                   if (!first) return null;
@@ -262,25 +333,23 @@ export function PlanRecognition({
                       />
                       <circle cx={x} cy={y} r={size} fill="#115e59" />
                       <text x={x} y={y + size * 0.35} fontSize={size * 1.1} fill="white" textAnchor="middle">
-                        {i + 1}
+                        {areaNumber(room, i)}
                       </text>
                       {selected[i].items.map((item) => {
-                        const { key, center, rotation, scale } = item;
-                        const width = item.footprint?.width ?? symbols[key][1];
-                        const depth = item.footprint?.depth ?? symbols[key][2];
+                        const { center, rotation } = item;
+                        const { width, depth } = symbolOutline(preview, item);
                         const label = itemLabel(room.id, item);
-                        const k = scale / preview.scale.cmPerPixel;
                         return (
                           <g key={symbolId(item)} transform={`translate(${center.x} ${center.y})`}>
                             <rect
                               transform={`rotate(${-rotation})`}
-                              x={(-width * k) / 2}
-                              y={(-depth * k) / 2}
-                              width={width * k}
-                              height={depth * k}
+                              x={-width / 2}
+                              y={-depth / 2}
+                              width={width}
+                              height={depth}
                               rx={
                                 item.profile?.kind === 'coffee'
-                                  ? item.profile.radiusFraction * Math.min(width, depth) * k
+                                  ? item.profile.radiusFraction * Math.min(width, depth)
                                   : 0
                               }
                               fill="#4f46e5"
@@ -291,10 +360,14 @@ export function PlanRecognition({
                             {(item.profile?.kind === 'dining' || item.profile?.kind === 'desk') && (
                               <rect
                                 transform={`rotate(${-rotation})`}
-                                x={(-width * k) / 2}
-                                y={item.profile.kind === 'desk' ? -depth * k / 2 : (-depth * k * item.profile.topDepthRatio) / 2}
-                                width={width * k}
-                                height={depth * k * item.profile.topDepthRatio}
+                                x={-width / 2}
+                                y={
+                                  item.profile.kind === 'desk'
+                                    ? -depth / 2
+                                    : (-depth * item.profile.topDepthRatio) / 2
+                                }
+                                width={width}
+                                height={depth * item.profile.topDepthRatio}
                                 fill="#4f46e5"
                                 fillOpacity=".18"
                                 stroke="#4f46e5"
@@ -386,6 +459,49 @@ export function PlanRecognition({
                       ? 'AI 分析未完成 · 可套用本機結果'
                       : '快速建模 · 本機辨識完成 · 未使用 AI 額度'}
             </p>
+            {fusion.refined > 0 && (
+              <p className="mt-1 text-teal-100">本機依圖面線條微調了 {fusion.refined} 個候選外框。</p>
+            )}
+            {fusion.proposals.length > 0 && (
+              <fieldset className="mt-3 rounded-lg border border-violet-400/50 p-2.5 text-violet-100">
+                <legend className="px-1 font-semibold">核對 AI 補出的區域</legend>
+                <p className="leading-relaxed">勾選紫色虛線區域，再核對家具。套用區域不會新增牆線。</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {fusion.proposals.map((room) => (
+                    <label key={room.id} className="flex items-center gap-2 rounded bg-violet-950 px-2 py-2">
+                      <input
+                        type="checkbox"
+                        checked={areaIds.includes(room.id)}
+                        onChange={() => {
+                          setAreaIds((old) =>
+                            old.includes(room.id) ? old.filter((id) => id !== room.id) : [...old, room.id],
+                          );
+                          setCurrentId('');
+                          clearPanels();
+                          setDecisions((old) =>
+                            Object.fromEntries(
+                              Object.entries(old).filter(([id]) => !id.includes('/' + room.id + '/')),
+                            ),
+                          );
+                        }}
+                      />
+                      {room.name}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {fusion.unassigned.length > 0 && (
+              <p className="mt-2 leading-relaxed text-amber-200">
+                橘色虛線的 {fusion.unassigned.length} 個物件未找到房間，暫不加入
+                3D。請先到「調整格局與尺寸」補畫房間範圍。
+              </p>
+            )}
+            {fusion.sizeWarnings.length > 0 && (
+              <p className="mt-2 leading-relaxed text-amber-200">
+                {fusion.sizeWarnings.length} 個橘框物件的推估尺寸超出範圍，暫不加入 3D。請核對圖面比例。
+              </p>
+            )}
             {aiDone && hasNewEvidence && (
               <p className="mt-1 leading-relaxed text-neutral-300">
                 只列出可比對的差異與新增建議。AI 未提到的項目會保留。
@@ -519,10 +635,10 @@ export function PlanRecognition({
                 onClick={() => setFocus(id)}
               >
                 <div className="flex items-center gap-2 font-medium">
-                  <span className="rounded bg-teal-900 px-1.5 py-1">{i + 1}</span>
-                  {layout.rooms[i].name}
+                  <span className="rounded bg-teal-900 px-1.5 py-1">{areaNumber(active.rooms[i], i)}</span>
+                  {active.rooms[i].name}
                 </div>
-                {canLabel(layout, layout.rooms[i]) && (
+                {canLabel(layout, active.rooms[i]) && (
                   <label className="mt-2 flex items-center gap-2 text-neutral-300">
                     {choices[id] !== undefined || !use ? '房間用途' : '建議用途'}
                     <select
@@ -561,7 +677,8 @@ export function PlanRecognition({
                         )}
                       {(item.key === 'dining_set' || item.profile?.kind === 'desk') && (
                         <span className="block text-neutral-300">
-                          {(item.profile?.kind === 'dining' || item.profile?.kind === 'desk') && item.footprint
+                          {(item.profile?.kind === 'dining' || item.profile?.kind === 'desk') &&
+                          item.footprint
                             ? `桌面約 ${item.footprint.width} × ${Math.round(item.footprint.depth * item.profile.topDepthRatio * 10) / 10} cm`
                             : '含椅子，採用整組預設尺寸'}
                         </span>
@@ -579,15 +696,15 @@ export function PlanRecognition({
                       )}
                       {item.footprint && (
                         <span className="block text-neutral-300">
-                          {item.profile?.kind === 'dining' || item.profile?.kind === 'desk' ? '含椅子' : ''}估寬 {item.footprint.width} × 深{' '}
-                          {item.footprint.depth} cm ·{' '}
+                          {item.profile?.kind === 'dining' || item.profile?.kind === 'desk' ? '含椅子' : ''}
+                          估寬 {item.footprint.width} × 深 {item.footprint.depth} cm ·{' '}
                           {item.profile?.kind === 'media' ? '櫃高用預設值' : '高度用預設值'}
                         </span>
                       )}
                     </span>
                   </label>
                 ))}
-                {!canLabel(layout, layout.rooms[i]) && !items.length && (
+                {!canLabel(layout, active.rooms[i]) && !items.length && (
                   <p className="mt-1 text-neutral-400">保留原設定 · 無新增家具</p>
                 )}
               </div>

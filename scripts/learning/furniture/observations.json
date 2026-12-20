@@ -1,0 +1,44 @@
+{
+  "rs1001": [
+    {"room":1,"use":"bath","items":[{"key":"bath_toilet","box":[147,420,206,446],"rotation":0}]},
+    {"room":2,"use":"bath","items":[{"key":"bath_tub","box":[103,468,193,587],"rotation":0},{"key":"bath_vanity","box":[217,468,333,504],"rotation":90}]},
+    {"room":0,"use":"bedroom","items":[{"key":"bedroom_bed","box":[98,626,214,796],"rotation":90},{"key":"office_desk","box":[48,851,189,970],"rotation":0},{"key":"wardrobe","box":[386,815,458,974],"rotation":180}],"polygon":[[26,614],[26,985],[467,985],[467,614]]},
+    {"room":0,"use":"bedroom","items":[{"key":"bedroom_bed","box":[478,811,725,935],"rotation":0},{"key":"wardrobe","box":[656,626,881,666],"rotation":90},{"key":"office_desk","box":[777,745,912,825],"rotation":180}],"polygon":[[467,614],[467,985],[933,985],[933,614]]},
+    {"room":0,"use":"hall","items":[{"key":"wardrobe","box":[633,407,800,446],"rotation":90},{"key":"wardrobe","box":[799,448,884,485],"rotation":90}],"polygon":[[341,388],[341,614],[904,614],[904,388]]},
+    {"room":0,"use":"combined","items":[{"key":"dining_set","box":[164,60,381,130],"rotation":90},{"key":"kitchen_base","box":[48,166,118,212],"rotation":0},{"key":"kitchen_hob","box":[48,212,118,255],"rotation":0},{"key":"kitchen_base","box":[48,255,152,369],"rotation":0},{"key":"kitchen_sink","box":[160,333,218,364],"rotation":270},{"key":"kitchen_base","box":[310,328,393,369],"rotation":270},{"key":"living_sofa","box":[431,67,628,244],"rotation":180},{"key":"living_coffee_table","box":[583,168,665,212],"rotation":0},{"key":"living_coffee_table","box":[622,139,718,195],"rotation":0},{"key":"living_coffee_table","box":[578,229,678,279],"rotation":0},{"key":"bookcase","box":[652,342,771,369],"rotation":270},{"key":"living_tv_console","box":[815,89,884,241],"rotation":180}],"polygon":[[26,15],[26,388],[904,388],[904,15]]}
+  ],
+  "rs1136": [
+    {"room":1,"use":"bath","items":[{"key":"bath_vanity","box":[732,26,825,74],"rotation":90},{"key":"bath_toilet","box":[833,26,887,101],"rotation":90},{"key":"bath_tub","box":[893,26,957,183],"rotation":0}]},
+    {"room":2,"use":"bath","items":[{"key":"bath_vanity","box":[815,193,841,235],"rotation":0},{"key":"bath_toilet","box":[915,248,960,287],"rotation":180}]},
+    {"room":0,"use":"balcony","items":[{"key":"living_sofa","box":[107,279,231,358],"rotation":270},{"key":"living_coffee_table","box":[146,581,207,646],"rotation":0},{"key":"dining_set","box":[135,855,199,923],"rotation":0}],"polygon":[[7,274],[7,940],[323,940],[323,274]]},
+    {"room":0,"use":"bedroom","items":[{"key":"office_desk","box":[339,59,412,211],"rotation":0},{"key":"bedroom_bed","box":[488,26,584,221],"rotation":90},{"key":"wardrobe","box":[671,26,721,180],"rotation":180}],"polygon":[[331,16],[331,287],[726,287],[726,16]]},
+    {"room":0,"use":"bedroom","items":[{"key":"bedroom_bed","box":[429,292,598,502],"rotation":90},{"key":"living_tv_console","box":[441,574,578,601],"rotation":270},{"key":"wardrobe","box":[662,292,721,455],"rotation":180}],"polygon":[[331,287],[331,606],[726,606],[726,287]]},
+    {"room":0,"use":"combined","items":[{"key":"bookcase","box":[340,612,441,641],"rotation":90},{"key":"bookcase","box":[336,883,373,974],"rotation":0},{"key":"living_tv_console","box":[441,612,638,639],"rotation":90},{"key":"living_coffee_table","box":[478,751,550,829],"rotation":0},{"key":"living_coffee_table","box":[522,748,591,826],"rotation":0},{"key":"living_sofa","box":[446,841,618,933],"rotation":90},{"key":"dining_set","box":[731,796,802,974],"rotation":0},{"key":"wardrobe","box":[814,346,986,426],"rotation":90},{"key":"kitchen_base","box":[901,586,957,648],"rotation":180},{"key":"kitchen_sink","box":[909,770,923,819],"rotation":180},{"key":"kitchen_hob","box":[901,831,957,894],"rotation":180},{"key":"kitchen_base","box":[901,894,957,974],"rotation":180}],"polygon":[[331,606],[331,984],[962,984],[962,581],[990,581],[990,342],[810,342],[810,188],[726,188],[726,606]]}
+  ],
+  "rs3": [
+    {"room":0,"use":"combined","items":[{"key":"office_desk","box":[322,18,455,82],"rotation":90},{"key":"living_coffee_table","box":[403,222,485,339],"rotation":0},{"key":"living_sofa","box":[514,186,611,369],"rotation":0},{"key":"living_tv_console","box":[368,398,518,418],"rotation":270},{"key":"dining_set","box":[648,93,752,167],"rotation":0},{"key":"kitchen_base","box":[837,108,897,181],"rotation":180},{"key":"kitchen_hob","box":[837,181,897,237],"rotation":180},{"key":"kitchen_sink","box":[807,237,897,418],"rotation":180},{"key":"kitchen_base","box":[729,375,807,418],"rotation":270}],"polygon":[[259,11],[259,421],[592,421],[592,836],[742,836],[742,625],[903,625],[903,11]]},
+    {"room":0,"use":"bedroom","items":[{"key":"bedroom_bed","box":[324,422,543,576],"rotation":90},{"key":"wardrobe","box":[268,706,588,752],"rotation":270}],"polygon":[[259,421],[259,755],[592,755],[592,421]]},
+    {"room":0,"use":"bedroom","items":[{"key":"wardrobe","box":[268,758,492,804],"rotation":90},{"key":"bedroom_bed","box":[316,872,395,981],"rotation":270},{"key":"office_desk","box":[425,911,557,981],"rotation":270}],"polygon":[[259,755],[259,988],[592,988],[592,755]]},
+    {"room":0,"use":"bath","items":[{"key":"bath_vanity","box":[664,950,785,981],"rotation":270},{"key":"bath_toilet","box":[826,934,865,981],"rotation":270}],"polygon":[[592,836],[592,988],[906,988],[906,755],[742,755],[742,836]]},
+    {"room":0,"use":"balcony","items":[{"key":"dining_set","box":[95,228,194,299],"rotation":0}],"polygon":[[35,9],[35,392],[259,392],[259,9]]}
+  ],
+  "wood": [
+    {"room":0,"use":"living","items":[{"key":"living_sofa","box":[22,24,252,193],"rotation":270},{"key":"living_sofa","box":[206,272,436,730],"rotation":0},{"key":"living_coffee_table","box":[175,338,291,509],"rotation":0},{"key":"living_tv_console","box":[28,436,74,720],"rotation":0}]},
+    {"room":0,"use":"kitchen","items":[{"key":"kitchen_base","box":[516,18,590,133],"rotation":0},{"key":"kitchen_sink","box":[516,133,586,275],"rotation":0},{"key":"kitchen_base","box":[516,275,590,530],"rotation":0},{"key":"kitchen_base","box":[725,18,800,130],"rotation":180},{"key":"kitchen_base","box":[725,130,800,312],"rotation":180},{"key":"kitchen_base","box":[725,312,800,418],"rotation":180},{"key":"kitchen_base","box":[725,418,800,532],"rotation":180}]},
+    {"room":0,"use":"dining","items":[{"key":"dining_set","box":[568,743,721,968],"rotation":0}]}
+  ],
+  "01": [
+    {"room":0,"use":"unknown","items":[]}
+  ],
+  "hand": [
+    {"room":1,"use":"bedroom","items":[{"key":"wardrobe","box":[96,25,290,177],"rotation":90}]},
+    {"room":2,"use":"bedroom","items":[{"key":"bookcase","box":[96,585,553,694],"rotation":270}]},
+    {"room":3,"use":"bedroom","items":[{"key":"bedroom_bed","box":[290,25,833,241],"rotation":180}]},
+    {"room":0,"use":"bedroom","items":[{"key":"office_desk","box":[96,328,282,585],"rotation":0},{"key":"bookcase","box":[725,286,833,372],"rotation":180}],"polygon":[[96,25],[96,694],[553,694],[553,800],[756,800],[756,628],[833,628],[833,25]]}
+  ],
+  "cad": [
+    {"room":1,"use":"bedroom","items":[]},
+    {"room":0,"use":"bath","items":[{"key":"bath_tub","box":[483,441,563,498],"rotation":0},{"key":"bath_toilet","box":[499,546,526,603],"rotation":270},{"key":"bath_vanity","box":[556,570,586,603],"rotation":270}],"polygon":[[424,498],[424,556],[480,556],[480,608],[594,608],[594,498],[563,498],[563,436],[480,436],[480,498]]},
+    {"room":0,"use":"kitchen","items":[{"key":"kitchen_fridge","box":[630,340,673,386],"rotation":0},{"key":"kitchen_hob","box":[700,336,729,380],"rotation":90},{"key":"kitchen_sink","box":[641,490,675,522],"rotation":270}],"polygon":[[578,328],[578,436],[594,436],[594,531],[784,531],[784,328]]}
+  ]
+}

@@ -60,8 +60,23 @@ export interface SymbolMatch {
   rotation: number;
   scale: number;
   profile?: PlanFurnitureProfile;
+  // Image evidence for review only. Never persist this as a physical size.
+  outlinePx?: { width: number; depth: number };
   footprint?: { width: number; depth: number };
 }
+export function symbolOutline(layout: EmptySpaceLayout, item: SymbolMatch) {
+  if (item.outlinePx) return item.outlinePx;
+  const k = item.scale / layout.scale.cmPerPixel;
+  return {
+    width: (item.footprint?.width ?? symbols[item.key][1]) * k,
+    depth: (item.footprint?.depth ?? symbols[item.key][2]) * k,
+  };
+}
+
+export function areaNumber(room: EmptySpaceRoom, index: number) {
+  return room.name.match(/^區域\s*(\d+)$/)?.[1] ?? index + 1;
+}
+
 // Same symbol at nearby coordinates can come from several strokes or both
 // recognition sources. Keep separate objects when their centres are distinct.
 export function sameSymbol(
@@ -126,9 +141,37 @@ function inferUse(items: SymbolMatch[]): Use | undefined {
   if (has('dining_set')) return 'dining';
 }
 
+export type SymbolBox = [number, number, number, number];
+export function validSymbolBox(box: unknown): box is SymbolBox {
+  return (
+    Array.isArray(box) && box.length === 4 &&
+    box.every((v) => typeof v === 'number' && v >= 0 && v <= 1000) &&
+    box[0] < box[2] && box[1] < box[3]
+  );
+}
+
+export function measureSymbolBox(
+  layout: EmptySpaceLayout, key: SymbolKey, [top, left, bottom, right]: SymbolBox, angle: number,
+  aiReview: boolean,
+) {
+  const { widthPx, heightPx } = layout.sourceImage;
+  const rotation = [0, 90, 180, 270].includes(angle) ? angle : 0;
+  let w = ((right - left) * widthPx * layout.scale.cmPerPixel) / 1000;
+  let h = ((bottom - top) * heightPx * layout.scale.cmPerPixel) / 1000;
+  if (rotation % 180) [w, h] = [h, w];
+  const [, sw, sh] = symbols[key];
+  // Single beds and corner sofas vary well beyond the rectangular catalog
+  // models. Allow more uncertainty only for an uncalibrated AI preview.
+  const estimated = aiReview && layout.scale.confidence === 'estimated';
+  const minWidth = estimated && key === 'bedroom_bed' ? 0.3 : 0.4;
+  const maxDepth = estimated && key === 'living_sofa' ? 3 : 2;
+  if (w / sw < minWidth || w / sw > 2 || h / sh < 0.4 || h / sh > maxDepth) return;
+  return { w, h, rotation };
+}
+
 // Both sources use normalized image coordinates. Room numbers are one-based,
 // never model-generated storage keys. Do not trust furniture outside its room.
-export function reviewMatches(layout: EmptySpaceLayout, raw: unknown): Suggestion[] {
+export function reviewMatches(layout: EmptySpaceLayout, raw: unknown, aiReview = false): Suggestion[] {
   const result = layout.rooms.map((r): Suggestion => ({ id: r.id, items: [] }));
   if (!Array.isArray(raw)) return [];
   const { widthPx, heightPx } = layout.sourceImage;
@@ -142,26 +185,20 @@ export function reviewMatches(layout: EmptySpaceLayout, raw: unknown): Suggestio
       if (typeof item?.key !== 'string' || !Object.hasOwn(symbols, item.key)) continue;
       const key = item.key as SymbolKey;
 
-      if (
-        !Array.isArray(item.box) ||
-        item.box.length !== 4 ||
-        !item.box.every((v: unknown) => typeof v === 'number' && v >= 0 && v <= 1000)
-      )
-        continue;
+      if (!validSymbolBox(item.box)) continue;
       const [top, left, bottom, right] = item.box;
-      if (top >= bottom || left >= right) continue;
       const center = { x: ((left + right) * widthPx) / 2000, y: ((top + bottom) * heightPx) / 2000 };
       const pt = modelPoint(layout, center);
       if (!insidePolygon(room.polygon, pt.x, pt.y)) continue;
-      const rotation = [0, 90, 180, 270].includes(item.rotation) ? item.rotation : 0;
-      let w = ((right - left) * widthPx * layout.scale.cmPerPixel) / 1000;
-      let h = ((bottom - top) * heightPx * layout.scale.cmPerPixel) / 1000;
-      if (rotation % 180) [w, h] = [h, w];
-      const [, sw, sh] = symbols[key];
-      if (w / sw < 0.4 || w / sw > 2 || h / sh < 0.4 || h / sh > 2) continue;
+      const size = measureSymbolBox(layout, key, item.box, item.rotation, aiReview);
+      if (!size) continue;
+      const { w, h, rotation } = size;
       // A top view cannot determine height. A dining symbol only describes the
       // tabletop, so keep the catalog dimensions of the entire set with chairs.
       const match: SymbolMatch = { key, center, rotation, scale: 1 };
+      if (aiReview && (layout.scale.confidence !== 'calibrated' || key === 'dining_set')) {
+        match.outlinePx = { width: w / layout.scale.cmPerPixel, depth: h / layout.scale.cmPerPixel };
+      }
       if (layout.scale.confidence === 'calibrated' && key !== 'dining_set') {
         match.footprint = { width: Math.round(w * 10) / 10, depth: Math.round(h * 10) / 10 };
       }
