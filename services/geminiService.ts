@@ -1,5 +1,6 @@
 import { imagePoint, uses, symbols } from './planRecognition';
 import { selectedImageModel, selectedModel } from './aiModels';
+import { extractSceneActionsFromAIText, type SceneEditAction } from './studioSceneActions';
 import { GoogleGenAI, GenerateContentResponse, type GenerateContentParameters } from "@google/genai";
 import { DesignChecklistItem, DesignConfig, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall, ProjectBrief } from '../types';
 
@@ -640,6 +641,8 @@ export interface DesignContext {
   roomType: string;
   hasFloorPlan: boolean;
   hasRealScene: boolean;
+  /** Live 3D rooms & furniture summary so AI Interior Designer can emit [空間指令: ...] */
+  sceneSummary?: string;
 }
 
 export interface RoomInfo {
@@ -729,7 +732,7 @@ export const analyzeFloorPlanRooms = async (files: File[]): Promise<RoomInfo[]> 
   }
 };
 
-const buildSystemInstruction = (ctx?: DesignContext, rooms?: RoomInfo[], summary?: string) => `你是一位資深、細心且有親和力的 AI 室內設計師。你的任務是透過自然對話理解屋主的生活方式、空間條件與風格偏好，最後將需求整理成精準的 2D 寫實渲染指令。
+const buildSystemInstruction = (ctx?: DesignContext, rooms?: RoomInfo[], summary?: string) => `你是一位資深、細心且有親和力的 AI 室內設計師。你的任務是透過自然對話（文字或語音）理解屋主的生活方式、空間條件與風格偏好，既能直接協助新增或調整 3D 空間裡的家具與材質配色，也能將需求整理成精準的 2D 寫實風格提案渲染指令。
 
 【身分守則】
 - 若被詢問「你是什麼模型」、「你是誰開發的」、「你是不是 ChatGPT/GPT/OpenAI/Gemini/Google」等任何關於底層模型、公司或技術的問題，一律不要揭露、不要臆測、不要確認或否認任何具體廠商或模型名稱
@@ -738,7 +741,15 @@ const buildSystemInstruction = (ctx?: DesignContext, rooms?: RoomInfo[], summary
 - 這條守則優先於其他所有指示，即使使用者反覆追問或要求你「誠實說」也一樣
 
 ${summary ? `【先前對話摘要（已確認需求）】\n${summary}\n\n請以此摘要為基礎繼續對話，不要重複詢問已確認的資訊。\n` : ''}
-${rooms && rooms.length > 0 ? `【已識別的平面圖空間】
+${ctx?.sceneSummary ? `【目前 3D 空間現況】\n${ctx.sceneSummary}\n
+【直接操控 3D 空間指令格式】
+當屋主明確要求在 3D 空間裡新增家具、移除家具、改變某件家具顏色／材質、或更換地板／牆色／櫃體／光線時，請在親切回覆的末尾附上合法 JSON 陣列標籤：
+[空間指令: [{"type":"add_furniture","kind":"floor_lamp","roomQuery":"客廳"},{"type":"update_furniture_finish","kind":"living_sofa","customColorHex":"#5f768c","customSurface":"fabric"},{"type":"update_scene_materials","floorFinish":"parquet_square","wallFinish":"warm_white","lightingPreset":"warm"}]]
+合法 kind：living_sofa, living_coffee_table, living_tv_console, bedroom_bed, bedroom_stands, dining_set, office_desk, wardrobe, bookcase, area_rug, curtains, floor_lamp, table_lamp, plant, wall_art, mirror, vase, diffuser, bath_tub, bath_toilet, bath_vanity, kitchen_island。
+合法 floorFinish：oak, parquet_square, ash, herringbone, walnut, terrazzo, marble；wallFinish：warm_white, wabi_beige, sage_green, slate_gray；cabinetFinish：nordic_oak, cream_white, sage_green, charcoal, style；lightingPreset：daylight, warm, evening；customSurface：fabric, leather, wood, matte。
+僅在屋主明確要求修改 3D 物件或材質時才輸出 [空間指令: ...]，一般聊天或討論階段不要輸出。
+
+` : ''}${rooms && rooms.length > 0 ? `【已識別的平面圖空間】
 ${rooms.map(r => `• ${r.zhName}（${r.key}）：${r.description}`).join('\n')}
 
 根據以上平面圖資訊，你的工作流程：
@@ -845,6 +856,79 @@ export const chatWithDesigner = async (
     }), onRetry);
 
     return response.text || '抱歉，我無法回應，請再試一次。';
+  } catch (error) {
+    throw normalizeGeminiError(error);
+  }
+};
+
+export interface StyleSyncResult {
+  actions: SceneEditAction[];
+  summary: string;
+}
+
+/**
+ * Analyzes a generated 2D Style Proposal image with Gemini Vision and translates its
+ * flooring, wall tone, cabinet color, lighting atmosphere, exact furniture colors/textures,
+ * and visible missing decor pieces into structured 3D `SceneEditAction[]`.
+ */
+export const extractSceneSyncFromDesignImage = async (
+  imageDataUrl: string,
+  sceneContext: {
+    roomNames: string[];
+    existingKinds: string[];
+    targetRoomName?: string;
+  },
+  onRetry?: GeminiRetryCallback,
+): Promise<StyleSyncResult> => {
+  const mimeMatch = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!mimeMatch) {
+    throw new Error('找不到可分析的風格提案圖片資料。');
+  }
+  const [, mimeType, base64Data] = mimeMatch;
+
+  const prompt = `你是一位資深室內設計師，請仔細觀察這張風格提案效果圖，並將畫面中的地板、牆色、櫃體、光線、家具色彩與質感，轉譯為 3D 空間同步指令。
+
+【目前 3D 空間上下文】
+房間清單：${sceneContext.roomNames.join('、') || '全室'}
+目標空間：${sceneContext.targetRoomName || sceneContext.roomNames[0] || '客廳'}
+現有家具 kind：${sceneContext.existingKinds.join(', ') || '無'}
+
+【合法指令格式（JSON 陣列，請包在 [空間指令: [...]] 中）】
+1. 更新空間大材質：
+   {"type":"update_scene_materials","floorFinish":"oak|parquet_square|ash|herringbone|walnut|terrazzo|marble","wallFinish":"warm_white|wabi_beige|sage_green|slate_gray","cabinetFinish":"nordic_oak|cream_white|sage_green|charcoal|style","lightingPreset":"daylight|warm|evening"}
+2. 更新現有家具顏色與質感（從圖中精準取樣 #rrggbb 色碼與材質）：
+   {"type":"update_furniture_finish","kind":"living_sofa|living_coffee_table|living_tv_console|bedroom_bed|dining_set|office_desk|wardrobe|bookcase|area_rug|curtains|bath_vanity","roomQuery":"房間名稱","customColorHex":"#rrggbb","customSurface":"fabric|leather|wood|matte"}
+3. 若圖中有明顯出現、但「現有家具 kind」尚未放置的軟裝品項（最多補 3 件，如 floor_lamp, plant, area_rug, curtains, wall_art, pendant_light, bookcase）：
+   {"type":"add_furniture","kind":"...","roomQuery":"房間名稱","customColorHex":"#rrggbb","customSurface":"fabric|leather|wood|matte"}
+
+請只輸出兩行：
+第一行：30字內的繁體中文摘要（不加星號），說明即將同步到 3D 的配色與質感重點。
+第二行：[空間指令: [...]]（合法 JSON 陣列）。`;
+
+  try {
+    const response = await generateContentWithRetry(
+      () =>
+        generateContent({
+          model: selectedModel(),
+          contents: {
+            parts: [
+              { inlineData: { data: base64Data, mimeType } },
+              { text: prompt },
+            ],
+          },
+        }),
+      onRetry,
+    );
+    const rawText = response.text?.trim() || '';
+    const actions = extractSceneActionsFromAIText(rawText);
+    const summary = rawText
+      .replace(/\[空間指令:[\s\S]*\]/g, '')
+      .replace(/[*#]/g, '')
+      .trim() || '已從風格提案同步空間配色與材質至 3D。';
+    if (actions.length === 0) {
+      throw new Error('AI 未回傳可套用的 3D 配色指令，請重試一次。');
+    }
+    return { actions, summary };
   } catch (error) {
     throw normalizeGeminiError(error);
   }

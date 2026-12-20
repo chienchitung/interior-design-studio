@@ -26,7 +26,8 @@ import { StudioSelect } from './components/StudioSelect';
 import { buildSpatialOrientationBrief } from './services/spatialBrief';
 import { DesignConfig, DesignStyle, RoomType, ROOM_TYPE_LABELS, DESIGN_STYLE_LABELS, DesignVersionRecord, ProjectBrief, EmptySpaceLayout, EmptyRoomFurnishingKey, EmptySpaceRoom, RoomFurniture, FloorPlanFurnitureTransform } from './types';
 import { DESIGN_STYLES, ROOM_TYPES } from './constants';
-import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI } from './services/geminiService';
+import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI, extractSceneSyncFromDesignImage } from './services/geminiService';
+import { applySceneActionsToState, type SceneEditAction } from './services/studioSceneActions';
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
 import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStorage';
 import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
@@ -418,10 +419,12 @@ const App: React.FC = () => {
   }, [viewMode, history, sidebarMode]);
 
   useEffect(() => {
-    if (viewMode === '3d' && threeDSpaceSource) setIsSidebarCollapsed(true);
-  }, [threeDSpaceSource, viewMode]);
+    if (viewMode === '3d' && threeDSpaceSource && sidebarMode !== 'ai') setIsSidebarCollapsed(true);
+  }, [threeDSpaceSource, viewMode, sidebarMode]);
 
   const [editPrompt, setEditPrompt] = useState("");
+  const [isSyncingStyleTo3D, setIsSyncingStyleTo3D] = useState(false);
+  const [sceneSyncNotice, setSceneSyncNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showLightbox, setShowLightbox] = useState(false);
 
@@ -1559,6 +1562,72 @@ const App: React.FC = () => {
     }
   };
 
+  const live3DSceneSummary = floorPlanLayout
+    ? floorPlanLayout.rooms
+        .map((room) => {
+          const items = roomFurniture[room.id]?.items ?? [];
+          return `${room.name}：${items.length > 0 ? items.map((k) => kindOf(k)).join(', ') : '尚無家具'}`;
+        })
+        .join('\n')
+    : undefined;
+
+  const handleApplySceneActions = useCallback(
+    (actions: SceneEditAction[]) => {
+      if (!floorPlanLayout || actions.length === 0) return { appliedSummaries: [] };
+      const res = applySceneActionsToState(actions, {
+        layout: floorPlanLayout,
+        roomFurniture,
+        scenePrefs,
+        selectedRoomId: selectedFloorPlanRoomId,
+      });
+      if (res.appliedSummaries.length > 0) {
+        setRoomFurniture(res.nextRoomFurniture);
+        setScenePrefs(res.nextScenePrefs);
+        if (res.selectedRoomId !== undefined) {
+          setSelectedFloorPlanRoomId(res.selectedRoomId);
+        }
+        if (res.selectedKey) {
+          setSelectedFloorPlanFurnitureKey(res.selectedKey);
+        }
+        if (viewMode !== '3d') {
+          setViewMode('3d');
+        }
+        setSceneSyncNotice(res.appliedSummaries.join(' · '));
+      }
+      return { appliedSummaries: res.appliedSummaries };
+    },
+    [floorPlanLayout, roomFurniture, scenePrefs, selectedFloorPlanRoomId, viewMode],
+  );
+
+  const handleSyncDesignImageTo3D = async () => {
+    if (!displayImage || !floorPlanLayout || isSyncingStyleTo3D) return;
+    setIsSyncingStyleTo3D(true);
+    setError(null);
+    try {
+      const roomNames = floorPlanLayout.rooms.map((r) => r.name);
+      const existingKinds = Array.from(
+        new Set(
+          Object.values(roomFurniture).flatMap((bucket) => bucket.items.map((k) => kindOf(k))),
+        ),
+      );
+      const targetRoomName =
+        floorPlanLayout.rooms.find((r) => r.id === selectedFloorPlanRoomId)?.name ??
+        ROOM_TYPE_LABELS[config.roomType];
+      const syncResult = await extractSceneSyncFromDesignImage(displayImage, {
+        roomNames,
+        existingKinds,
+        targetRoomName,
+      });
+      handleApplySceneActions(syncResult.actions);
+      setSceneSyncNotice(syncResult.summary);
+      setViewMode('3d');
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setIsSyncingStyleTo3D(false);
+    }
+  };
+
   const handleUndo = () => {
     if (historyIndex > 0) {
       setHistoryIndex(prev => prev - 1);
@@ -1834,7 +1903,7 @@ const App: React.FC = () => {
 	              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${sidebarMode === 'ai' ? 'bg-[#f4f1ea] text-[#141413] shadow-sm' : 'text-neutral-400 hover:text-white'}`}
 	            >
               <Sparkles size={13} />
-	              AI 顧問
+	              AI 室內設計師
 	            </button>
 	          </div>
 	        </div>
@@ -1845,11 +1914,16 @@ const App: React.FC = () => {
               isActive={sidebarMode === 'ai'}
               floorPlan={config.floorPlan}
               realScenes={config.realScenes}
+              has3DScene={!!floorPlanLayout}
+              onApplySceneActions={handleApplySceneActions}
+              onUndo3D={handleUndoFloorPlanLayout}
+              canUndo3D={floorPlanUndoRef.current.length > 0}
               context={{
                 style: config.style,
                 roomType: config.roomType,
                 hasFloorPlan: !!config.floorPlan,
                 hasRealScene: config.realScenes.length > 0,
+                sceneSummary: live3DSceneSummary,
               }}
               onProjectBriefChange={(brief) => {
                 setCurrentProjectBrief(brief);
@@ -2136,6 +2210,20 @@ const App: React.FC = () => {
                 空間配置
               </button>
             </div>
+            {(isSidebarCollapsed || sidebarMode !== 'ai') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarMode('ai');
+                  setIsSidebarCollapsed(false);
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#96a585]/15 px-3 py-1.5 text-xs font-medium text-[#d5e0c8] ring-1 ring-[#96a585]/35 transition-colors hover:bg-[#96a585]/25 hover:text-white"
+                title="開啟 AI 室內設計師（支援打字與語音口述直接新增家具、更換配色）"
+              >
+                <Sparkles size={12} />
+                AI 室內設計師
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -2203,6 +2291,32 @@ const App: React.FC = () => {
 
         {/* Canvas Area */}
         <div className="flex-1 flex flex-col items-center justify-center p-2.5 md:p-4 overflow-hidden relative min-h-0 min-w-0">
+          {sceneSyncNotice && (
+            <div className="absolute top-16 left-1/2 z-40 flex max-w-[92%] -translate-x-1/2 items-center gap-2.5 rounded-full bg-[#161619]/95 px-4 py-2 text-xs text-[#f4f1ea] shadow-[0_14px_36px_rgba(0,0,0,0.5)] ring-1 ring-[#96a585]/45 backdrop-blur-xl">
+              <Sparkles size={13} className="shrink-0 text-[#96a585]" />
+              <span className="truncate">{sceneSyncNotice}</span>
+              {floorPlanUndoRef.current.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleUndoFloorPlanLayout();
+                    setSceneSyncNotice(null);
+                  }}
+                  className="shrink-0 rounded-full bg-white/[0.1] px-2.5 py-0.5 text-[11px] font-medium text-[#f4f1ea] hover:bg-white/[0.18]"
+                >
+                  復原
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSceneSyncNotice(null)}
+                aria-label="關閉同步提示"
+                className="shrink-0 text-neutral-400 hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
           {viewMode === '3d' ? (
              <div className="w-full h-full animate-in fade-in duration-500 min-h-0">
                 <input
@@ -2722,6 +2836,19 @@ const App: React.FC = () => {
                         className="flex-1 bg-transparent border-none text-white placeholder:text-neutral-500 focus:outline-none focus:ring-0 text-[0.8125rem] sm:text-sm py-1.5 min-w-0"
                         disabled={isEditing}
                       />
+                      {/* Sync Style Proposal colors, materials & decor back to 3D space */}
+                      {compareVersionIndex === null && floorPlanLayout && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncDesignImageTo3D()}
+                          disabled={isEditing || isSyncingStyleTo3D}
+                          className="relative flex items-center gap-1.5 rounded-full bg-[#96a585]/20 px-3 py-1.5 mr-1 text-xs font-semibold text-[#d5e0c8] ring-1 ring-[#96a585]/45 transition-colors hover:bg-[#96a585]/30 hover:text-white disabled:opacity-40 flex-shrink-0"
+                          title="讓 AI 讀取這張風格提案圖的地板、牆色、光線與家具色彩質感，直接同步套用到 3D 空間配置"
+                        >
+                          <Sparkles size={13} className={isSyncingStyleTo3D ? 'animate-spin' : ''} />
+                          <span className="hidden sm:inline">{isSyncingStyleTo3D ? '同步中…' : '同步至 3D'}</span>
+                        </button>
+                      )}
                       {/* Local Brush Mask Toggle */}
                       {compareVersionIndex === null && (
                         <button
@@ -2730,9 +2857,9 @@ const App: React.FC = () => {
                           disabled={isEditing}
                           className={`relative flex items-center gap-1.5 rounded-full px-3 py-1.5 mr-1 text-xs font-bold transition-colors flex-shrink-0 ${
                             maskEditMode
-                              ? 'bg-indigo-600 text-white'
+                              ? 'bg-[#96a585] text-[#141413]'
                               : maskDataUrl
-                                ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40'
+                                ? 'bg-[#96a585]/20 text-[#d5e0c8] ring-1 ring-[#96a585]/40'
                                 : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
                           }`}
                           title="在圖上塗抹指定區域，AI 只修改塗抹範圍並鎖定其餘空間"

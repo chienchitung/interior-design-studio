@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, Trash2, CheckCircle2, Loader2, LayoutDashboard, AlertCircle, ImageIcon, Paperclip, FileText, X, Maximize2, Minimize2, Sparkles, ChevronDown, Archive } from 'lucide-react';
+import { Send, Trash2, CheckCircle2, Loader2, LayoutDashboard, AlertCircle, ImageIcon, Paperclip, FileText, X, Maximize2, Minimize2, Sparkles, ChevronDown, Archive, Mic, MicOff } from 'lucide-react';
 import { BrandLogo } from './BrandMark';
 import {
   chatWithDesigner,
@@ -16,6 +16,12 @@ import {
   INITIAL_ADVISOR_MESSAGE,
   sanitizeChatMessages,
 } from '../services/aiChatHelpers';
+import {
+  extractSceneActionsFromAIText,
+  parseLocalSceneActions,
+  stripSceneActionTag,
+  type SceneEditAction,
+} from '../services/studioSceneActions';
 import { ProjectBrief } from '../types';
 
 interface Props {
@@ -31,6 +37,10 @@ interface Props {
   ) => void;
   onProjectBriefChange?: (brief: ProjectBrief | null) => void;
   isGenerating: boolean;
+  has3DScene?: boolean;
+  onApplySceneActions?: (actions: SceneEditAction[]) => { appliedSummaries: string[] };
+  onUndo3D?: () => void;
+  canUndo3D?: boolean;
 }
 
 // Extract [渲染指令: ...] tag from AI response
@@ -75,6 +85,13 @@ const QUICK_START_PROMPTS = [
   '我們是兩人一貓，請從生活習慣開始問我',
   '我想控制預算，先幫我分必要與可選項目',
   '請檢查平面圖，告訴我哪個空間適合先規劃',
+];
+
+const QUICK_3D_PROMPTS = [
+  '在客廳加一盞落地燈和一盆琴葉榕',
+  '把客廳沙發換成焦糖真皮，地板改田字拼橡木',
+  '把主臥衣櫃改成霧面奶油白',
+  '幫我整理生活需求與預算方向',
 ];
 
 const AI_SESSION_STORAGE_KEY = 'roomwise.ai-designer-session.v1';
@@ -445,6 +462,10 @@ const AIDesignerSidebar: React.FC<Props> = ({
   onGenerate,
   onProjectBriefChange,
   isGenerating,
+  has3DScene = false,
+  onApplySceneActions,
+  onUndo3D,
+  canUndo3D = false,
 }) => {
   const initialSessionRef = useRef<PersistedAISession>(loadAISession());
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
@@ -459,6 +480,62 @@ const AIDesignerSidebar: React.FC<Props> = ({
   const [isChatExpanded, setIsChatExpanded] = useState(false);
   const [showRenderPromptDetails, setShowRenderPromptDetails] = useState(false);
   const [isEditingBrief, setIsEditingBrief] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+  const voiceSupported = typeof window !== 'undefined' && Boolean(
+    (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition,
+  );
+
+  const toggleVoiceInput = useCallback(() => {
+    if (!voiceSupported) return;
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      setIsListening(false);
+      return;
+    }
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'zh-TW';
+      rec.interimResults = true;
+      rec.continuous = false;
+      const baseInput = input.trim() ? `${input.trim()} ` : '';
+      rec.onresult = (event: any) => {
+        let transcript = '';
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i][0]?.transcript ?? '';
+        }
+        if (transcript.trim()) {
+          setInput(baseInput + transcript.trim());
+        }
+      };
+      rec.onerror = () => {
+        setIsListening(false);
+      };
+      rec.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = rec;
+      setIsListening(true);
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  }, [voiceSupported, isListening, input]);
+
+  useEffect(() => () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore cleanup errors
+    }
+  }, []);
 
   // Floor plan analysis
   const [analyzingRooms, setAnalyzingRooms] = useState(false);
@@ -470,12 +547,13 @@ const AIDesignerSidebar: React.FC<Props> = ({
   const [renderPrompt, setRenderPrompt] = useState(() => initialSessionRef.current.renderPrompt || '');
   const [projectBrief, setProjectBrief] = useState<ProjectBrief | null>(() => initialSessionRef.current.projectBrief || null);
 
-  // AI mode context: strip style/roomType so AI discovers them through conversation
+  // AI mode context: strip style/roomType so AI discovers them through conversation, while keeping live 3D summary
   const aiContext: DesignContext = {
     style: '',
     roomType: '',
     hasFloorPlan: context.hasFloorPlan,
     hasRealScene: context.hasRealScene,
+    sceneSummary: context.sceneSummary,
   };
 
   // ConversationSummaryBufferMemory: compress history after 6 rounds (12 messages)
@@ -827,6 +905,23 @@ const AIDesignerSidebar: React.FC<Props> = ({
     const userMsg: ChatMessage = { role: 'user', content: `${messageText}${attachmentNote}` };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
+
+    // Fast path: direct natural-language 3D scene editing (works immediately for both typing & voice, zero AI token cost)
+    if (has3DScene && onApplySceneActions && attachedFiles.length === 0) {
+      const local = parseLocalSceneActions(messageText);
+      if (local.isDirectCommand && local.actions.length > 0) {
+        const applied = onApplySceneActions(local.actions);
+        if (applied.appliedSummaries.length > 0) {
+          const confirmation = `已為你直接更新 3D 空間：\n${applied.appliedSummaries.join('、')}。\n你可以直接在畫面微調位置與角度，或繼續打字／語音告訴我下一步，隨時可按 Ctrl+Z 復原。`;
+          const nextMessages = [...nextHistory, { role: 'assistant' as const, content: confirmation }];
+          setMessages(nextMessages);
+          animateAssistantMessage(nextMessages.length - 1, confirmation);
+          (isChatExpanded ? expandedInputRef.current : inputRef.current)?.focus();
+          return;
+        }
+      }
+    }
+
     chatInFlightRef.current = true;
     setIsLoading(true);
 
@@ -842,7 +937,14 @@ const AIDesignerSidebar: React.FC<Props> = ({
       );
       const extracted = extractRenderPrompt(reply);
       const brief = extractProjectBrief(reply);
-      const displayed = stripRenderTag(reply);
+      const aiSceneActions = extractSceneActionsFromAIText(reply);
+      let displayed = stripSceneActionTag(stripRenderTag(reply));
+      if (aiSceneActions.length > 0 && onApplySceneActions) {
+        const applied = onApplySceneActions(aiSceneActions);
+        if (applied.appliedSummaries.length > 0) {
+          displayed = `${displayed}\n\n已同步套用至 3D：${applied.appliedSummaries.join('、')}（可按 Ctrl+Z 復原）。`;
+        }
+      }
       const nextMessages = [...nextHistory, { role: 'assistant' as const, content: displayed }];
       setMessages(nextMessages);
       animateAssistantMessage(nextMessages.length - 1, displayed);
@@ -864,7 +966,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
       setIsLoading(false);
       (isChatExpanded ? expandedInputRef.current : inputRef.current)?.focus();
     }
-  }, [messages, isLoading, referenceFiles, aiContext, roomList, conversationSummary, compressHistory, animateAssistantMessage, isChatExpanded, handleGeminiRetry]);
+  }, [messages, isLoading, referenceFiles, aiContext, roomList, conversationSummary, compressHistory, animateAssistantMessage, isChatExpanded, handleGeminiRetry, has3DScene, onApplySceneActions, onProjectBriefChange]);
 
   const canClearConversation =
     messages.length > 1 || Boolean(conversationSummary) || Boolean(compactionBanner) || Boolean(renderPrompt);
@@ -1058,7 +1160,13 @@ const AIDesignerSidebar: React.FC<Props> = ({
           setIsComposing(false);
           setInput((e.target as HTMLTextAreaElement).value);
         }}
-        placeholder={roomList.length > 0 && !selectedRoom ? '輸入想看的空間，例如客廳...' : '告訴 AI 你的生活需求，或上傳報價單/資料...'}
+        placeholder={
+          has3DScene
+            ? '打字或按麥克風口述，例：客廳加落地燈、沙發改焦糖真皮...'
+            : roomList.length > 0 && !selectedRoom
+              ? '輸入想看的空間，例如客廳...'
+              : '打字或按麥克風口述需求，或上傳報價單/資料...'
+        }
         disabled={isLoading || analyzingRooms}
         className={`${surface === 'expanded' ? 'text-sm sm:text-base min-h-[28px]' : 'text-xs min-h-[20px]'} w-full bg-transparent text-white placeholder:text-neutral-600 outline-none resize-none leading-relaxed overflow-y-auto`}
         style={{ maxHeight: surface === 'expanded' ? '160px' : '110px' }}
@@ -1075,10 +1183,29 @@ const AIDesignerSidebar: React.FC<Props> = ({
           >
             <Paperclip size={surface === 'expanded' ? 15 : 12} />
           </button>
+          {voiceSupported && (
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              disabled={isLoading || analyzingRooms}
+              aria-pressed={isListening}
+              aria-label={isListening ? '停止語音口述' : '開始語音口述'}
+              className={`${surface === 'expanded' ? 'w-8 h-8 rounded-xl' : 'w-6 h-6 rounded-lg'} flex items-center justify-center transition-all ${
+                isListening
+                  ? 'bg-red-500/20 text-red-300 ring-1 ring-red-400/45 animate-pulse'
+                  : 'text-neutral-500 hover:text-[#d5e0c8] hover:bg-white/[0.08]'
+              } disabled:opacity-40`}
+              title={isListening ? '聆聽中，點擊停止語音口述' : '語音口述設計需求或 3D 指令'}
+            >
+              {isListening ? <MicOff size={surface === 'expanded' ? 15 : 12} /> : <Mic size={surface === 'expanded' ? 15 : 12} />}
+            </button>
+          )}
           <span className="text-xs text-neutral-500 select-none truncate">
-            {referenceFiles.length > 0
-              ? `${referenceFiles.length} 個附件本輪會送給 AI`
-              : 'Enter 送出　Shift+Enter 換行'}
+            {isListening
+              ? '正在聆聽語音口述...'
+              : referenceFiles.length > 0
+                ? `${referenceFiles.length} 個附件本輪會送給 AI`
+                : 'Enter 送出　Shift+Enter 換行'}
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -1098,14 +1225,15 @@ const AIDesignerSidebar: React.FC<Props> = ({
 
   const renderQuickPrompts = (surface: ChatSurface) => {
     if (renderPrompt || isLoading || analyzingRooms) return null;
+    const prompts = has3DScene ? QUICK_3D_PROMPTS : QUICK_START_PROMPTS;
 
     return (
       <div className="space-y-1.5">
         <p className="text-[11px] font-medium text-neutral-500">
-          不知道怎麼開始？點選引導問題
+          {has3DScene ? '點選快速下達 3D 空間指令或討論需求' : '不知道怎麼開始？點選引導問題'}
         </p>
         <div className={`flex flex-wrap ${surface === 'expanded' ? 'gap-2' : 'gap-1.5'}`}>
-          {QUICK_START_PROMPTS.map(prompt => (
+          {prompts.map(prompt => (
             <button
               key={prompt}
               type="button"
@@ -1258,7 +1386,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
       {/* Image status bar — calm borderless tonal strip */}
       <div className="pb-3 border-b border-white/[0.06] flex-shrink-0">
         <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="text-[11px] font-semibold tracking-[0.12em] text-neutral-500 uppercase">AI 對話</span>
+          <span className="text-[11px] font-semibold tracking-[0.12em] text-neutral-400">AI 室內設計師</span>
           <div className="flex items-center gap-1">
             {canClearConversation && (
               <button
@@ -1266,7 +1394,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
                 onClick={clearAll}
                 disabled={isLoading || analyzingRooms}
                 className="h-7 px-2.5 rounded-full text-xs font-medium text-neutral-400 hover:text-red-300 hover:bg-red-500/15 disabled:opacity-40 flex items-center gap-1 transition-all"
-                title="清空所有對話紀錄，只保留顧問開場白"
+                title="清空所有對話紀錄，只保留設計師開場白"
               >
                 <Trash2 size={12} />
                 清空對話
@@ -1303,10 +1431,28 @@ const AIDesignerSidebar: React.FC<Props> = ({
               辨識房間
             </button>
           </div>
-        ) : (
+        ) : !has3DScene ? (
           <div className="flex items-center gap-2 px-3 py-2 bg-white/[0.03] rounded-xl">
             <AlertCircle size={12} className="text-neutral-500 flex-shrink-0" />
-            <p className="text-xs text-neutral-500">請先在「空間設定」上傳平面圖或現場照片</p>
+            <p className="text-xs text-neutral-500">請先在「空間設定」上傳平面圖或開啟示範戶型</p>
+          </div>
+        ) : null}
+        {has3DScene && (
+          <div className={`flex items-center justify-between gap-2 px-3 py-2 bg-[#96a585]/[0.09] rounded-xl ${floorPlan ? 'mt-2' : ''}`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles size={12} className="text-[#96a585] flex-shrink-0" />
+              <p className="text-xs text-[#d5e0c8] truncate">已連線 3D 空間 · 可打字或語音新增家具與配色</p>
+            </div>
+            {canUndo3D && onUndo3D && (
+              <button
+                type="button"
+                onClick={onUndo3D}
+                className="shrink-0 rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-[#f4f1ea] hover:bg-white/[0.15] transition-colors"
+                title="復原上一步 3D 變更 (Ctrl+Z)"
+              >
+                復原
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1375,7 +1521,7 @@ const AIDesignerSidebar: React.FC<Props> = ({
                     onClick={clearAll}
                     disabled={isLoading || analyzingRooms}
                     className="flex h-10 flex-shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium text-neutral-400 transition-all hover:bg-red-500/15 hover:text-red-300 disabled:opacity-40"
-                    title="清空所有對話紀錄，只保留顧問開場白"
+                    title="清空所有對話紀錄，只保留設計師開場白"
                   >
                     <Trash2 size={14} />
                     清空對話

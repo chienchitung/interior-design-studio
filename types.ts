@@ -272,6 +272,8 @@ export type FurnitureFinishPreset =
   | 'matte_sage'
   | 'matte_graphite';
 
+export type FurnitureSurfaceType = 'fabric' | 'leather' | 'wood' | 'matte';
+
 export interface FloorPlanFurnitureTransform {
   planProfile?: PlanFurnitureProfile;
   originCm?: Point2D;
@@ -279,6 +281,10 @@ export interface FloorPlanFurnitureTransform {
   sizeLocked?: boolean;
   elevationCm?: number;
   finishPreset?: FurnitureFinishPreset;
+  /** Optional custom hex color (e.g. '#5c7085') synced from a Style Proposal image or AI designer request */
+  customColorHex?: string;
+  /** Optional surface material paired with customColorHex */
+  customSurface?: FurnitureSurfaceType;
   planCenterPx?: Point2D;
   /** Fitted position in the same image as the original symbol, for later scale corrections. */
   planAnchorPx?: Point2D;

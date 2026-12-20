@@ -171,12 +171,37 @@ const addFurnitureToScene = (
 
   const palette = getFurnishingPalette(style);
   const finishOverride = transform?.finishPreset ? FURNITURE_FINISH_PRESETS[transform.finishPreset] : undefined;
-  const fabricHex = finishOverride?.category === 'upholstery' ? finishOverride.colorHex : palette.fabric;
-  const fabricSurfaceKind = finishOverride?.surface === 'leather' ? 'leather' : 'fabric';
-  const fabricRoughness = finishOverride?.category === 'upholstery' ? finishOverride.roughness : 0.88;
+  const customHexRaw = typeof transform?.customColorHex === 'string' ? transform.customColorHex.trim() : '';
+  const customHexNum = /^#[0-9a-f]{6}$/i.test(customHexRaw) ? parseInt(customHexRaw.slice(1), 16) : null;
+  const customSurface = transform?.customSurface;
+  const isCustomUpholstery = customHexNum !== null && (customSurface === 'fabric' || customSurface === 'leather');
+  const isCustomCasework = customHexNum !== null && (customSurface === 'wood' || customSurface === 'matte');
+  const fabricHex = isCustomUpholstery
+    ? customHexNum
+    : finishOverride?.category === 'upholstery'
+      ? finishOverride.colorHex
+      : palette.fabric;
+  const fabricSurfaceKind: 'fabric' | 'leather' = isCustomUpholstery
+    ? (customSurface === 'leather' ? 'leather' : 'fabric')
+    : finishOverride?.surface === 'leather'
+      ? 'leather'
+      : 'fabric';
+  const fabricRoughness = isCustomUpholstery
+    ? (customSurface === 'leather' ? 0.38 : 0.88)
+    : finishOverride?.category === 'upholstery'
+      ? finishOverride.roughness
+      : 0.88;
   const fabricMat = createFabricFurnitureMaterial(fabricHex, fabricRoughness, fabricSurfaceKind);
-  const woodMat =
-    finishOverride?.category === 'casework'
+  const woodMat = isCustomCasework
+    ? customSurface === 'matte'
+      ? new THREE.MeshStandardMaterial({
+          color: customHexNum,
+          roughness: 0.42,
+          metalness: 0.04,
+          envMapIntensity: 0.62,
+        })
+      : createWoodFurnitureMaterial(customHexNum, 0.54)
+    : finishOverride?.category === 'casework'
       ? finishOverride.surface === 'matte'
         ? new THREE.MeshStandardMaterial({
             color: finishOverride.colorHex,
@@ -187,7 +212,7 @@ const addFurnitureToScene = (
         : createWoodFurnitureMaterial(finishOverride.colorHex, finishOverride.roughness)
       : createWoodFurnitureMaterial(palette.wood, 0.54);
   const cabinetMat =
-    finishOverride?.category === 'casework'
+    isCustomCasework || finishOverride?.category === 'casework'
       ? woodMat
       : createCabinetFrontMaterial(cabinetFinish, woodMat);
   const accentMat = createFabricFurnitureMaterial(palette.accent, 0.84);
@@ -2005,7 +2030,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const group = addFurnitureToScene(scene,layout,[kindOf(key)],style,roomId,furniture.transforms[key],heightCm,cabinetFinish);
         if (!group) return [];
         sizes[key] = group.userData.size;
-        Object.assign(group.userData,{furnishingKey:key,kind:kindOf(key),roomId,finishPreset:furniture.transforms[key]?.finishPreset});
+        Object.assign(group.userData, {
+          furnishingKey: key,
+          kind: kindOf(key),
+          roomId,
+          finishPreset: furniture.transforms[key]?.finishPreset,
+          customColorHex: furniture.transforms[key]?.customColorHex,
+          customSurface: furniture.transforms[key]?.customSurface,
+        });
         group.name = roomId ? roomId+'-'+key : key;
         return [group];
       });
@@ -2047,22 +2079,46 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             (kind === 'living_tv_console' && profile?.kind === 'media')) return;
         const presetId = group.userData.finishPreset as keyof typeof FURNITURE_FINISH_PRESETS | undefined;
         const finishOpt = presetId ? FURNITURE_FINISH_PRESETS[presetId] : undefined;
-        const itemPalette: StyleSlotPalette = finishOpt
-          ? finishOpt.category === 'upholstery'
-            ? {
-                ...slotPalette,
-                fabricHex: finishOpt.colorHex,
-                fabricSurface: finishOpt.surface === 'leather' ? 'leather' : 'fabric',
-                fabricRoughness: finishOpt.roughness,
-              }
-            : {
-                ...slotPalette,
-                woodHex: finishOpt.colorHex,
-                cabinetHex: finishOpt.colorHex,
-                woodSurface: finishOpt.surface === 'matte' ? 'matte' : 'wood',
-                woodRoughness: finishOpt.roughness,
-              }
-          : slotPalette;
+        const customHexStr = typeof group.userData.customColorHex === 'string' ? group.userData.customColorHex.trim() : '';
+        const parsedCustomHex = /^#[0-9a-f]{6}$/i.test(customHexStr) ? parseInt(customHexStr.slice(1), 16) : null;
+        const customSurface = group.userData.customSurface as FloorPlanFurnitureTransform['customSurface'];
+        let itemPalette: StyleSlotPalette = slotPalette;
+        if (parsedCustomHex !== null) {
+          const isUpholsteryKind = ['living_sofa', 'bedroom_bed', 'area_rug', 'curtains'].includes(kind);
+          const effectiveSurface = customSurface ?? (isUpholsteryKind ? 'fabric' : 'wood');
+          if (effectiveSurface === 'fabric' || effectiveSurface === 'leather') {
+            itemPalette = {
+              ...slotPalette,
+              fabricHex: parsedCustomHex,
+              fabricSurface: effectiveSurface,
+              fabricRoughness: effectiveSurface === 'leather' ? 0.38 : 0.88,
+            };
+          } else {
+            itemPalette = {
+              ...slotPalette,
+              woodHex: parsedCustomHex,
+              cabinetHex: parsedCustomHex,
+              woodSurface: effectiveSurface === 'matte' ? 'matte' : 'wood',
+              woodRoughness: effectiveSurface === 'matte' ? 0.42 : 0.54,
+            };
+          }
+        } else if (finishOpt) {
+          itemPalette =
+            finishOpt.category === 'upholstery'
+              ? {
+                  ...slotPalette,
+                  fabricHex: finishOpt.colorHex,
+                  fabricSurface: finishOpt.surface === 'leather' ? 'leather' : 'fabric',
+                  fabricRoughness: finishOpt.roughness,
+                }
+              : {
+                  ...slotPalette,
+                  woodHex: finishOpt.colorHex,
+                  cabinetHex: finishOpt.colorHex,
+                  woodSurface: finishOpt.surface === 'matte' ? 'matte' : 'wood',
+                  woodRoughness: finishOpt.roughness,
+                };
+        }
         const glbClone = await loadCatalogFurnitureClone(kind, renderQuality, itemPalette, baseSize);
         if (cancelled || !glbClone || !group.parent) return;
         if (kind === 'dining_set' && profile?.kind === 'dining') fitDiningTop(glbClone, profile.topDepthRatio);
@@ -3364,14 +3420,19 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 role="radiogroup"
                 aria-label="家具材質與色調快速切換"
               >
-                {selectedFurnishingTransform?.finishPreset && (
+                {(selectedFurnishingTransform?.finishPreset || selectedFurnishingTransform?.customColorHex) && (
                   <button
                     type="button"
                     role="radio"
                     aria-checked={false}
                     onClick={() => {
                       const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
-                      onFurnitureTransformChange(selectedFurnishing, { ...prev, finishPreset: undefined });
+                      onFurnitureTransformChange(selectedFurnishing, {
+                        ...prev,
+                        finishPreset: undefined,
+                        customColorHex: undefined,
+                        customSurface: undefined,
+                      });
                     }}
                     title="恢復跟隨整體風格"
                     aria-label="跟隨風格"
@@ -3379,6 +3440,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   >
                     ↺
                   </button>
+                )}
+                {selectedFurnishingTransform?.customColorHex && !selectedFurnishingTransform?.finishPreset && (
+                  <span
+                    className="h-[18px] w-[18px] shrink-0 scale-110 rounded-full ring-2 ring-[#f4f1ea] ring-offset-2 ring-offset-[#161619]"
+                    style={{ backgroundColor: selectedFurnishingTransform.customColorHex }}
+                    title={`AI 同步色調 ${selectedFurnishingTransform.customColorHex}`}
+                  />
                 )}
                 {selectedFurnishingFinishOptions.map((opt) => {
                   const active = selectedFurnishingTransform?.finishPreset === opt.id;
@@ -3395,6 +3463,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                         onFurnitureTransformChange(selectedFurnishing, {
                           ...prev,
                           finishPreset: active ? undefined : opt.id,
+                          customColorHex: undefined,
+                          customSurface: undefined,
                         });
                       }}
                       className={`h-[18px] w-[18px] shrink-0 rounded-full transition-transform hover:scale-110 ${
