@@ -288,11 +288,11 @@ export function PlanRecognition({
                               stroke="#4f46e5"
                               strokeWidth={size * 0.13}
                             />
-                            {item.profile?.kind === 'dining' && (
+                            {(item.profile?.kind === 'dining' || item.profile?.kind === 'desk') && (
                               <rect
                                 transform={`rotate(${-rotation})`}
                                 x={(-width * k) / 2}
-                                y={(-depth * k * item.profile.topDepthRatio) / 2}
+                                y={item.profile.kind === 'desk' ? -depth * k / 2 : (-depth * k * item.profile.topDepthRatio) / 2}
                                 width={width * k}
                                 height={depth * k * item.profile.topDepthRatio}
                                 fill="#4f46e5"
@@ -559,12 +559,18 @@ export function PlanRecognition({
                             AI
                           </span>
                         )}
-                      {item.key === 'dining_set' && (
+                      {(item.key === 'dining_set' || item.profile?.kind === 'desk') && (
                         <span className="block text-neutral-300">
-                          {item.profile?.kind === 'dining' && item.footprint
+                          {(item.profile?.kind === 'dining' || item.profile?.kind === 'desk') && item.footprint
                             ? `桌面約 ${item.footprint.width} × ${Math.round(item.footprint.depth * item.profile.topDepthRatio * 10) / 10} cm`
                             : '含椅子，採用整組預設尺寸'}
                         </span>
+                      )}
+                      {item.key === 'kitchen_fridge' && (
+                        <span className="block text-amber-200">請核對是否為冰箱，以及開門方向。</span>
+                      )}
+                      {(item.key === 'kitchen_sink' || item.key === 'bath_vanity') && item.footprint && (
+                        <span className="block text-neutral-300">依盆緣推估櫃寬，請核對實際櫃體。</span>
                       )}
                       {item.profile?.kind === 'media' && item.footprint && (
                         <span className="block text-neutral-300">
@@ -573,7 +579,7 @@ export function PlanRecognition({
                       )}
                       {item.footprint && (
                         <span className="block text-neutral-300">
-                          {item.profile?.kind === 'dining' ? '含椅子' : ''}估寬 {item.footprint.width} × 深{' '}
+                          {item.profile?.kind === 'dining' || item.profile?.kind === 'desk' ? '含椅子' : ''}估寬 {item.footprint.width} × 深{' '}
                           {item.footprint.depth} cm ·{' '}
                           {item.profile?.kind === 'media' ? '櫃高用預設值' : '高度用預設值'}
                         </span>

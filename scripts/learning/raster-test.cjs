@@ -4,7 +4,11 @@ const { chromium } = require('playwright');
   try {
     const p = await b.newPage();
     const bundle = await require('esbuild').build({
-      entryPoints: ['services/floorPlanLayoutService.ts'],
+      stdin: {
+        contents: `export {analyzeFloorPlanForEmptySpace, rescaleEmptySpaceLayout} from './services/floorPlanLayoutService.ts';
+                   export {readLocalSymbols} from './services/planRecognition.ts';`,
+        resolveDir: process.cwd(),
+      },
       bundle: true,
       write: false,
       format: 'iife',
@@ -12,7 +16,7 @@ const { chromium } = require('playwright');
     });
     await p.addScriptTag({ content: bundle.outputFiles[0].text });
     const results = await p.evaluate(
-      async (data) => {
+      async ({ data, checkFixtures }) => {
         const result = [];
         for (const { wall, window: win, cm } of data) {
           const c = document.createElement('canvas');
@@ -38,7 +42,19 @@ const { chromium } = require('playwright');
             const file = new File([await new Promise((r) => c.toBlob(r))], 'test.png', { type: 'image/png' });
             const l = await app.analyzeFloorPlanForEmptySpace(file);
             const size = Math.max(l.bounds.maxX - l.bounds.minX, l.bounds.maxY - l.bounds.minY);
+            // Only after measuring the unassisted import, calibrate the
+            // linework for a negative control. There are no furniture layers.
+            const fixtures = [];
+            if (checkFixtures) {
+              const calibrated = app.rescaleEmptySpaceLayout(l, cm / size);
+              for (const group of app.readLocalSymbols(calibrated, c)) {
+                for (const { key } of group.items)
+                  if (['office_desk', 'kitchen_sink', 'bath_vanity', 'kitchen_fridge'].includes(key))
+                    fixtures.push(key);
+              }
+            }
             result.push({
+              fixtures,
               cm,
               size,
               openings: l.openings.length,
@@ -52,11 +68,19 @@ const { chromium } = require('playwright');
         }
         return result;
       },
-      JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8')),
+      {
+        data: JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8')),
+        checkFixtures: process.argv.includes('--check-fixtures'),
+      },
     );
     console.log('Cases', results.length, 'failed', results.filter((r) => r.error).length);
     const ok = results.filter((r) => !r.error),
       used = ok.filter((r) => r.used);
+    if (process.argv.includes('--check-fixtures')) {
+      const matches = ok.flatMap((row) => row.fixtures);
+      console.log('Unexpected desk, sink, vanity or fridge suggestions on unfurnished plans', matches.length);
+      if (matches.length) process.exitCode = 1;
+    }
     const median = (a) => {
       const ar = a.sort((x, y) => x - y);
       return (ar[Math.floor(a.length / 2)] + ar[Math.floor((a.length - 1) / 2)]) / 2;

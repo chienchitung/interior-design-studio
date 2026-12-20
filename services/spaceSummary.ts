@@ -99,7 +99,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   bedroom_bed: '臥室主床鋪',
   bedroom_stands: '床頭櫃一組',
   dining_set: '餐桌椅組',
-  office_desk: '書房辦公桌椅',
+  office_desk: '書桌椅',
   wardrobe: '臥室高衣櫃',
   bookcase: '滿牆書櫃',
   area_rug: '風格區域地毯',

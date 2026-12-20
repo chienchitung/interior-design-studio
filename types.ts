@@ -248,6 +248,7 @@ export type FurnitureSizes = Partial<Record<EmptyRoomFurnishingKey,FurnitureSize
 
 export type PlanFurnitureProfile =
   | { kind: 'dining'; topDepthRatio: number }
+  | { kind: 'desk'; topDepthRatio: number; seatWidthRatio: number; seatDepthRatio: number; seatOffset: number }
   | { kind: 'media'; screenWidthRatio: number; screenWidthCm: number }
   | { kind: 'coffee'; radiusFraction: number };
 

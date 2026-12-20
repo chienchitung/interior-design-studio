@@ -1,3 +1,4 @@
+import { fixtureCandidates } from './fixtureSymbols.ts';
 import { mediaConsoleInFront } from './mediaSymbols.ts';
 import { coffeeTableInFront, measureDiningSet } from './tableSymbols.ts';
 import { hobCandidates } from './hobSymbols.ts';
@@ -295,9 +296,9 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
   for (let i = 0; i < mask.length; i++) mask[i] = Number(pixels[i * 4] < 190 && pixels[i * 4 + 3] > 90);
   const runs = collectRuns(mask, width, height, Math.max(12, Math.round(18 / layout.scale.cmPerPixel)));
   const local = readFurnitureLines(layout, runs);
+  const pieces = layout.scale.confidence === 'calibrated' && layout.walls?.length
+    ? buildFloorPlanModel(layout, 260).pieces : [];
   if (layout.scale.confidence === 'calibrated') {
-    const hasSofa = local.some(group => group.items.some(item => item.key === 'living_sofa'));
-    const pieces = hasSofa && layout.walls?.length ? buildFloorPlanModel(layout, 260).pieces : [];
     for (const group of local) {
       const room = layout.rooms.find(r => r.id === group.id)!;
       const contains = (point: Point2D) => {
@@ -335,6 +336,16 @@ export function readLocalSymbols(layout: EmptySpaceLayout, canvas: HTMLCanvasEle
     else if (group.use !== 'bath' && group.use !== 'bedroom') {
       group.items.push(...kitchen.items);
       group.use ??= kitchen.use;
+    }
+  }
+  for (const extra of fixtureCandidates(layout, mask, runs, pieces, groups, p => imagePoint(layout, p))) {
+    const group = groups.find(g => g.id === extra.id);
+    if (!group) groups.push(extra);
+    else {
+      group.use ??= extra.use;
+      for (const item of extra.items) {
+        if (!group.items.some(other => sameSymbol(layout, item, other))) group.items.push(item);
+      }
     }
   }
   for (const { room, balcony } of accessReviews(layout)) {

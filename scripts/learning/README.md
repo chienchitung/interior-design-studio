@@ -53,3 +53,13 @@ NODE_PATH="$data/node_modules" node scripts/learning/raster-test.cjs "$data/rast
 | val 200 張 | 16.13% → 8.30% | 57 → 115 | 138 → 188 | 167 → 180 |
 
 兩批均完成匯入，但有 29 張的誤差增加超過 10 個百分點，val 最大誤差約 150%。無標註時仍須核對實測距離。房間候選數只反映有無出現封閉區域，未驗證房間邊界、門窗或家具是否正確。這批線稿也未涵蓋實拍影片、臺灣住宅專用測量基準或不同繪圖風格。
+
+## 家具辨識的誤判檢查
+
+執行 `node --test tests/fixtureSymbols.test.mjs` 可檢查合成線稿的四種朝向、兩種解析度、容易混淆的輪廓、校正條件和桌椅模型尺寸。另可用以下指令在已匯入的空屋線稿檢查誤判。
+
+```sh
+NODE_PATH="$data/node_modules" node scripts/learning/raster-test.cjs "$data/raster-val.json" --check-fixtures
+```
+
+一般比例評測完成後，腳本才使用參考長度校正並執行家具辨識。200 張無家具線稿未出現新增的書桌椅、冰箱、水槽櫃或洗手台建議。部分圖面缺少可用房間或廚衛線索。這項測試無法衡量有家具圖面的辨識率，也未用這批圖訓練家具模型。

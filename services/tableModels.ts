@@ -89,3 +89,53 @@ export function buildCoffeeTable(
       add('CoffeeFoot', new THREE.CylinderGeometry(0.016, 0.016, 0.024, 16), metal, x, 0.012, z);
     }
 }
+
+// Desk and chair have separate footprints. Fit the desktop from the rear
+// edge and the seat from the front edge without changing the combined bounds.
+export function fitDesk(
+  clone: THREE.Group,
+  profile: Extract<import('../types').PlanFurnitureProfile, { kind: 'desk' }>,
+) {
+  const top = clone.getObjectByName('DeskTop');
+  const { topDepthRatio, seatDepthRatio, seatWidthRatio, seatOffset } = profile;
+  if (
+    !top?.parent ||
+    ![topDepthRatio, seatDepthRatio, seatWidthRatio, seatOffset].every(Number.isFinite) ||
+    Math.min(topDepthRatio, seatWidthRatio, seatDepthRatio) <= 0 ||
+    topDepthRatio + seatDepthRatio > 1 ||
+    Math.abs(seatOffset) + seatWidthRatio / 2 > 0.5
+  )
+    return false;
+  clone.updateMatrixWorld(true);
+  const parent = top.parent;
+  const chair = parent.children.filter((p) => /^(DeskChair|Chair)/.test(p.name));
+  if (!chair.length) return false;
+  // Both catalog variants have baked vertices under one axis-aligned parent.
+  const bounds = (parts: THREE.Object3D[]) => {
+    const b = new THREE.Box3();
+    for (const p of parts) b.expandByObject(p);
+    return b.applyMatrix4(parent.matrixWorld.clone().invert());
+  };
+  const surface = bounds([top]),
+    seat = bounds(chair);
+  const w = surface.max.x - surface.min.x,
+    d = seat.max.z - surface.min.z;
+  const topScale = (d * topDepthRatio) / (surface.max.z - surface.min.z);
+  const sx = (w * seatWidthRatio) / (seat.max.x - seat.min.x);
+  const sz = (d * seatDepthRatio) / (seat.max.z - seat.min.z);
+  if (![sx, sz, topScale].every((n) => Number.isFinite(n) && n > 0)) return false;
+  const cx = (surface.min.x + surface.max.x) / 2 + w * seatOffset;
+  for (const part of parent.children) {
+    const seated = chair.includes(part);
+    const fixed = seated ? seat.max.z : surface.min.z,
+      scale = seated ? sz : topScale;
+    part.position.z = fixed + (part.position.z - fixed) * scale;
+    part.scale.z *= scale;
+    if (seated) {
+      part.position.x = cx + (part.position.x - (seat.max.x + seat.min.x) / 2) * sx;
+      part.scale.x *= sx;
+    }
+  }
+  clone.updateMatrixWorld(true);
+  return true;
+}

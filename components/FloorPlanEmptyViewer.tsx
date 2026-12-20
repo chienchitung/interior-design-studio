@@ -1,5 +1,5 @@
 import { wallContactShadow } from '../services/roomShadows';
-import { buildCoffeeTable, fitDiningTop } from '../services/tableModels';
+import { buildCoffeeTable, fitDiningTop, fitDesk } from '../services/tableModels';
 import { StudioNavigation, type StudioControls, type StudioMenu } from './StudioNavigation';
 import { Route } from 'lucide-react';
 import { CirculationPlanner } from './CirculationPlanner';
@@ -370,6 +370,7 @@ const addFurnitureToScene = (
 
   if (has('office_desk')) {
     const x = xAt(0.32), z = zAt(0.44);
+    const deskStart = group.children.length;
     addBox(group, [1.2, 0.045, 0.6], [x, 0.74, z], woodMat, 0, 0.015);
     for (const xOff of [-0.52, 0.52]) for (const zOff of [-0.23, 0.23]) {
       addBox(group, [0.036, 0.72, 0.036], [x + xOff, 0.36, z + zOff], metalMat, 0, 0.008);
@@ -380,12 +381,18 @@ const addFurnitureToScene = (
     addBox(group, [0.56, 0.33, 0.024], [x, 1.04, z - 0.15], darkMat, 0, 0.008);
     addBox(group, [0.53, 0.3, 0.006], [x, 1.04, z - 0.136], screenMat);
     // Ergonomic chair
+    const chairStart = group.children.length;
     const cz = z + 0.62;
     addCylinder(group, 0.24, 0.24, 0.03, [x, 0.03, cz], metalMat, 16);
     addCylinder(group, 0.025, 0.025, 0.4, [x, 0.23, cz], metalMat, 12);
     addBox(group, [0.44, 0.065, 0.44], [x, 0.45, cz], darkMat, 0, 0.025);
     const chairBack = addBox(group, [0.42, 0.46, 0.055], [x, 0.72, cz + 0.19], darkMat, 0, 0.022);
     chairBack.rotation.x = 0.08;
+    if (profile?.kind === 'desk') {
+      group.children[deskStart].name = 'DeskTop';
+      group.children.slice(chairStart).forEach((child, i) => { child.name = 'DeskChair' + i; });
+      fitDesk(group, profile);
+    }
   }
 
   if (has('wardrobe')) {
@@ -1991,6 +1998,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const glbClone = await loadCatalogFurnitureClone(kind, renderQuality, slotPalette, baseSize);
         if (cancelled || !glbClone || !group.parent) return;
         if (kind === 'dining_set' && profile?.kind === 'dining') fitDiningTop(glbClone, profile.topDepthRatio);
+        if (kind === 'office_desk' && profile?.kind === 'desk') fitDesk(glbClone, profile);
         const contactShadow = group.children.find((c) => c.userData?.isContactShadow) ?? null;
         for (const child of [...group.children]) {
           if (child === contactShadow || child instanceof THREE.Light) continue;

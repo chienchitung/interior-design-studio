@@ -111,7 +111,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
   },
   {
     key: 'office_desk',
-    name: '書房辦公桌椅',
+    name: '書桌椅',
     icon: Monitor,
     category: 'core_furniture',
     recLabel: '工作區',
