@@ -1,6 +1,7 @@
 import type { DesignConfig, DesignVersionRecord, ProposalReferences } from '../types';
 
 export interface ComparisonSource {
+  kind: 'photo' | 'plan' | 'snapshot' | 'version';
   label: string;
   image: Blob | string;
 }
@@ -25,7 +26,7 @@ export function comparisonSources(
   function addVersion(i: number) {
     if (!versions[i] || included.has(i)) return;
     included.add(i);
-    sources.push({ label: `V${i + 1} · ${versions[i].title}`, image: versions[i].imageUrl });
+    sources.push({ kind: 'version', label: `V${i + 1} · ${versions[i].title}`, image: versions[i].imageUrl });
   }
   if (selected !== null) addVersion(selected);
   if (version.source === 'magic_edit') {
@@ -35,10 +36,10 @@ export function comparisonSources(
   const prefix = version.references ? '原始' : '目前';
   refs.photos.forEach((image, i) => {
     const number = refs.photos.length > 1 ? ' ' + (i + 1) : '';
-    sources.push({ image, label: prefix + '照片' + number });
+    sources.push({ kind: 'photo', image, label: prefix + '照片' + number });
   });
-  if (refs.plan) sources.push({ image: refs.plan, label: prefix + '平面圖' });
-  if (refs.snapshot) sources.push({ image: refs.snapshot, label: '3D 原始視角' });
+  if (refs.plan) sources.push({ kind: 'plan', image: refs.plan, label: prefix + '平面圖' });
+  if (refs.snapshot) sources.push({ kind: 'snapshot', image: refs.snapshot, label: '3D 原始視角' });
   for (let i = index - 1; i >= 0; i--) addVersion(i);
   for (let i = index + 1; i < versions.length; i++) addVersion(i);
   return sources;

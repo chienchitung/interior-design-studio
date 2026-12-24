@@ -32,6 +32,10 @@ test('photos, the floor plan and original 3D camera are individually selectable'
   };
   const options = comparisonSources([version('one', proposalReferences(input))], 0, input, null);
   assert.deepEqual(
+    options.map((s) => s.kind),
+    ['photo', 'photo', 'plan', 'snapshot'],
+  );
+  assert.deepEqual(
     options.map((v) => v.image),
     [...input.realScenes, plan, input.reference3DSnapshot],
   );
