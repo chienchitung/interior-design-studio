@@ -41,7 +41,7 @@ type Props = {
   style: DesignStyle;
   lightingPreset?: SceneLightingPreset;
   realScenes?: File[];
-  onSaveCapture?: (imageDataUrl: string, styleLabel: string) => void;
+  onSaveCapture?: (imageDataUrl: string, styleLabel: string, originalView: string) => void;
   exit: () => void;
 };
 
@@ -883,7 +883,7 @@ export function Walkthrough({
                   type="button"
                   disabled={savedToGallery}
                   onClick={() => {
-                    onSaveCapture(result, DESIGN_STYLE_LABELS[style]);
+                    onSaveCapture(result, DESIGN_STYLE_LABELS[style], capture);
                     setSavedToGallery(true);
                   }}
                   className="rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-60"

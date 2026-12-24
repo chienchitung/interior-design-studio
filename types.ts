@@ -80,7 +80,17 @@ export interface DesignChecklistItem {
   note: string;
 }
 
+// Kept with each version in the local IndexedDB snapshot. Object URLs
+// are created only when the viewer opens and never stored as references.
+export interface ProposalReferences {
+  photos: File[];
+  plan: File | null;
+  snapshot?: Blob | null;
+  parentId?: string;
+}
+
 export interface DesignVersionRecord {
+  references?: ProposalReferences;
   id: string;
   imageUrl: string;
   createdAt: number;

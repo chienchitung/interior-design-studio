@@ -13,8 +13,10 @@ import {
 } from './services/aiModels';
 import { localAI, aiUsage, hasAI } from './services/geminiService';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Video, Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, RotateCcw, History, Eye, EyeOff, Box, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
+import { Video, Wand2, Download, Maximize2, RefreshCw, Key, ChevronRight, ChevronDown, CheckCircle2, Sparkles, Send, Armchair, X, Undo2, Redo2, RotateCcw, History, Eye, EyeOff, Box, SlidersHorizontal, ClipboardCheck, AlertTriangle, CircleDashed, ScanLine, Star, Columns2, SplitSquareHorizontal, Home, Brush, PanelLeftClose, PanelLeftOpen, Type } from 'lucide-react';
 import ImageUpload from './components/ImageUpload';
+import { ProposalViewer } from './components/ProposalViewer';
+import { comparisonSources, proposalReferences } from './services/proposalComparison';
 import Button from './components/Button';
 import AIDesignerSidebar from './components/AIDesignerSidebar';
 import { BrandLogo } from './components/BrandMark';
@@ -164,15 +166,17 @@ const normalizeDimensionsToCm = (dimensions: { length: string; width: string; he
 
 // Convert API-returned base64 data URL to a Blob URL to save JS heap memory.
 // Each generated image is ~1–2 MB as base64; a Blob URL is just a short reference.
-const base64ToBlobUrl = (dataUrl: string): string => {
-  if (dataUrl.startsWith('blob:')) return dataUrl;
+const dataUrlToBlob = (dataUrl: string) => {
   const [header, data] = dataUrl.split(',');
   const mime = header.match(/:(.*?);/)?.[1] ?? 'image/png';
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  return new Blob([bytes], { type: mime });
 };
+
+const base64ToBlobUrl = (dataUrl: string) =>
+  dataUrl.startsWith('blob:') ? dataUrl : URL.createObjectURL(dataUrlToBlob(dataUrl));
 
 const USER_API_KEY_STORAGE_KEY = 'interior-design-studio.geminiApiKey';
 
@@ -426,7 +430,7 @@ const App: React.FC = () => {
   const [isSyncingStyleTo3D, setIsSyncingStyleTo3D] = useState(false);
   const [sceneSyncNotice, setSceneSyncNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showLightbox, setShowLightbox] = useState(false);
+  const [showLightbox, setShowLightbox] = useState<'single' | 'compare' | null>(null);
 
   // Determine which image to show (Current or Previous for comparison)
   const displayImage = isComparing && historyIndex > 0
@@ -673,7 +677,7 @@ const App: React.FC = () => {
         }
         if (showLightbox) {
           e.preventDefault();
-          setShowLightbox(false);
+          setShowLightbox(null);
           return;
         }
         return;
@@ -823,6 +827,10 @@ const App: React.FC = () => {
 
   const displayedVersionIndex = isComparing && historyIndex > 0 ? historyIndex - 1 : historyIndex;
   const currentVersion = displayedVersionIndex >= 0 ? versionRecords[displayedVersionIndex] : null;
+  const comparisonOptions = React.useMemo(
+    () => comparisonSources(versionRecords, historyIndex, config, compareVersionIndex),
+    [versionRecords, historyIndex, config, compareVersionIndex],
+  );
   const sourceLabels: Record<DesignVersionRecord['source'], string> = {
     manual_generate: '手動生成',
     ai_generate: 'AI 訪談生成',
@@ -1478,6 +1486,7 @@ const App: React.FC = () => {
       // Keep every successful direction so the homeowner can compare alternatives later.
       appendDesignVersion(resultImage, {
         source: 'manual_generate',
+        references: proposalReferences(enrichedConfig),
         title: '手動設定生成',
         prompt: enrichedConfig.prompt,
         style: enrichedConfig.style,
@@ -1504,6 +1513,7 @@ const App: React.FC = () => {
     const blobUrl = URL.createObjectURL(file);
     appendDesignVersion(blobUrl, {
       source: 'import',
+      references: proposalReferences(config),
       title: '匯入既有設計圖',
       prompt: file.name,
       style: config.style,
@@ -1534,6 +1544,7 @@ const App: React.FC = () => {
       const sourceVersion = versionRecords[historyIndex];
       appendDesignVersion(newImage, {
         source: 'magic_edit',
+        references: { ...(sourceVersion?.references ?? proposalReferences(config)), parentId: sourceVersion?.id },
         title: `${usedMask ? '遮罩局部修圖' : '局部微調'} V${history.length + 1}`,
         prompt: editPrompt,
         style: sourceVersion?.style ?? config.style,
@@ -1641,9 +1652,9 @@ const App: React.FC = () => {
   };
 
   const downloadImage = () => {
-    if (displayImage) {
+    if (history[historyIndex]) {
       const link = document.createElement('a');
-      link.href = displayImage;
+      link.href = history[historyIndex];
       link.download = `interior-design-v${historyIndex + 1}-${Date.now()}.png`;
       document.body.appendChild(link);
       link.click();
@@ -1855,28 +1866,16 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Lightbox Modal */}
-      {showLightbox && displayImage && (
-        <div
-          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setShowLightbox(false)}
-        >
-          <button
-            className="absolute top-6 right-6 text-neutral-400 hover:text-white p-2 rounded-full hover:bg-neutral-800 transition-colors"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowLightbox(false);
-            }}
-          >
-            <X size={32} />
-          </button>
-          <img
-            src={displayImage}
-            alt="Full Scale Interior Design"
-            className="max-w-full max-h-full object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+      {showLightbox && history[historyIndex] && (
+        <ProposalViewer
+          key={historyIndex}
+          image={history[historyIndex]}
+          label={versionRecords[historyIndex]?.source === 'import' ? `匯入圖 V${historyIndex + 1}` : `AI 重設計 V${historyIndex + 1}`}
+          sources={comparisonOptions}
+          compare={showLightbox === 'compare'}
+          onClose={() => setShowLightbox(null)}
+          onDownload={downloadImage}
+        />
       )}
 
       {/* Sidebar Controls */}
@@ -1968,6 +1967,7 @@ const App: React.FC = () => {
                   const resultImage = await generateDesign(enrichedConfig);
                   appendDesignVersion(resultImage, {
                     source: 'ai_generate',
+                    references: proposalReferences(enrichedConfig),
                     title: 'AI 引導生成',
                     prompt: enrichedConfig.prompt,
                     style: enrichedConfig.style,
@@ -2670,11 +2670,12 @@ const App: React.FC = () => {
                                       handleToggleFloorPlanFurnishing(key);
                                       setSelectedFloorPlanFurnitureKey(null);
                                     }}
-                                    onSaveWalkCapture={(imageDataUrl, styleLabel) => {
+                                    onSaveWalkCapture={(imageDataUrl, styleLabel, originalView) => {
                                       const blobUrl = base64ToBlobUrl(imageDataUrl);
                                       blobUrlsRef.current.add(blobUrl);
                                       const record = createVersionRecord(blobUrl, {
                                         source: 'ai_generate',
+                                        references: { photos: [], plan: null, snapshot: dataUrlToBlob(originalView) },
                                         title: `3D 漫遊寫實 · ${activeRoom?.name ?? ROOM_TYPE_LABELS[config.roomType]}`,
                                         prompt: `3D 漫遊視角寫實化（${styleLabel}）`,
                                         style: scenePrefs.furnitureStyle ?? config.style,
@@ -2976,7 +2977,7 @@ const App: React.FC = () => {
                               <figcaption className="absolute left-3 top-3 rounded-full bg-black/75 px-3 py-1 text-xs font-bold text-white backdrop-blur">{item.label}</figcaption>
                             </figure>
                           ))}
-                          <button type="button" onClick={() => setCompareVersionIndex(null)} className="absolute right-3 top-3 rounded-full bg-black/75 p-1.5 text-white hover:bg-black" title="結束並排比較"><X size={14} /></button>
+                          <button type="button" onClick={() => setCompareVersionIndex(null)} className="absolute bottom-3 right-3 rounded-full bg-black/75 p-1.5 text-white hover:bg-black" title="結束並排比較"><X size={14} /></button>
                         </div>
                       ) : (
                         <>
@@ -3013,10 +3014,20 @@ const App: React.FC = () => {
                         </div>
                       )}
 
+                      {!maskEditMode && !isEditing && !isComparing && comparisonOptions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowLightbox('compare')}
+                          className="absolute left-2 top-2 z-10 inline-flex min-h-10 items-center gap-2 rounded-full bg-black/75 px-3.5 text-sm font-medium text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md hover:bg-black/90 focus-visible:ring-2 sm:left-3 sm:top-3"
+                        >
+                          <SplitSquareHorizontal size={16} />
+                          前後對比
+                        </button>
+                      )}
                       {!maskEditMode && (
-                        <div className="absolute top-3 right-3 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                        <div className="absolute top-2 right-2 flex gap-1.5 sm:top-3 sm:right-3 sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity z-10">
                           <button
-                            onClick={() => setShowLightbox(true)}
+                            onClick={() => setShowLightbox('single')}
                             className="p-2 bg-black/65 hover:bg-black/85 text-white rounded-xl backdrop-blur-md transition-colors"
                             title="全螢幕檢視"
                           >
@@ -3064,7 +3075,7 @@ const App: React.FC = () => {
                           {history.length > 1 && (
                             <button
                               type="button"
-                              onClick={() => setCompareVersionIndex(compareVersionIndex === null ? Math.max(0, historyIndex - 1) : null)}
+                              onClick={() => setCompareVersionIndex(compareVersionIndex === null ? (historyIndex > 0 ? historyIndex - 1 : 1) : null)}
                               className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors"
                             >
                               <Columns2 size={13} />

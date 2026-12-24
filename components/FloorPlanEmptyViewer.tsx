@@ -90,7 +90,7 @@ interface FloorPlanEmptyViewerProps {
   onFurnitureTransformChange?: (key: EmptyRoomFurnishingKey, transform: FloorPlanFurnitureTransform, roomId?: string | null) => void;
   onDeleteFurnishing?: (key: EmptyRoomFurnishingKey) => void;
   realScenes?: File[];
-  onSaveWalkCapture?: (imageDataUrl: string, styleLabel: string) => void;
+  onSaveWalkCapture?: (imageDataUrl: string, styleLabel: string, originalView: string) => void;
   persistedCustomGlbs?: PersistedCustomGlb[];
   onCustomGlbsChange?: (glbs: PersistedCustomGlb[]) => void;
   scenePrefs?: SceneMaterialPrefs;
