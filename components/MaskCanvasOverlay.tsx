@@ -226,9 +226,9 @@ export const MaskCanvasOverlay: React.FC<MaskCanvasOverlayProps> = ({
         aria-label="局部修改塗抹遮罩"
       />
       {active && (
-        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-indigo-400/40 bg-neutral-950/95 px-3 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md">
-          <span className="hidden text-indigo-200 sm:inline">塗抹想修改的區域</span>
-          <div className="flex items-center gap-0.5 rounded-full bg-neutral-900 p-0.5">
+        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-indigo-400/40 bg-canvas/95 px-3 py-1.5 text-xs text-ink shadow-2xl backdrop-blur-md">
+          <span className="hidden text-indigo-200 light:text-indigo-900 sm:inline">塗抹想修改的區域</span>
+          <div className="flex items-center gap-0.5 rounded-full bg-panel p-0.5">
             {BRUSH_PRESETS.map((preset) => (
               <button
                 key={preset.label}
@@ -236,8 +236,8 @@ export const MaskCanvasOverlay: React.FC<MaskCanvasOverlayProps> = ({
                 onClick={() => onBrushSizeChange(preset.px)}
                 className={`rounded-full px-2 py-0.5 font-bold transition-colors ${
                   brushSizePx === preset.px
-                    ? 'bg-indigo-500 text-white'
-                    : 'text-neutral-400 hover:text-white'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 {preset.label}
@@ -248,7 +248,7 @@ export const MaskCanvasOverlay: React.FC<MaskCanvasOverlayProps> = ({
             type="button"
             disabled={strokeCount === 0}
             onClick={handleUndoStroke}
-            className="rounded-full p-1 text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-30"
+            className="rounded-full p-1 text-body hover:bg-control hover:text-ink disabled:opacity-30"
             title="復原上一筆"
           >
             <RotateCcw size={12} />
@@ -257,7 +257,7 @@ export const MaskCanvasOverlay: React.FC<MaskCanvasOverlayProps> = ({
             type="button"
             disabled={strokeCount === 0}
             onClick={handleClear}
-            className="rounded-full p-1 text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-30"
+            className="rounded-full p-1 text-body hover:bg-control hover:text-ink disabled:opacity-30"
             title="清除所有塗抹"
           >
             <Eraser size={12} />
@@ -265,7 +265,7 @@ export const MaskCanvasOverlay: React.FC<MaskCanvasOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-bold text-black hover:bg-neutral-200"
+            className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 font-bold text-on-primary hover:bg-primary-hover"
           >
             <Check size={11} />
             完成

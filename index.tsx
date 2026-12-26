@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { StudioThemeProvider } from './components/StudioTheme';
 import App from './App';
 
 const rootElement = document.getElementById('root');
@@ -10,6 +11,8 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <StudioThemeProvider>
+      <App />
+    </StudioThemeProvider>
   </React.StrictMode>
 );

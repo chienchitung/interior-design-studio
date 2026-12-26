@@ -64,14 +64,15 @@ import {
 import { buildSpaceSummaryReport, type ModelSizesByRoom } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
 import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Ruler, SlidersHorizontal, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { useStudioTheme } from './StudioTheme';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { measureFurniture, separateInstallationParts } from '../services/furnitureGeometry';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { DesignStyle, EmptyRoomFurnishingKey, EmptySpaceLayout, RoomFurniture, FloorPlanFurnitureTransform, FloorPlanFurnitureTransforms } from '../types';
 
-const primaryAction = 'flex w-full items-center justify-center gap-2 rounded-xl bg-[#f4f1ea] px-3 py-2.5 text-xs font-semibold text-[#141413] transition-colors hover:bg-white disabled:opacity-40';
-const secondaryAction = 'flex items-center gap-2 rounded-xl bg-white/[0.06] px-3 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-white/[0.11] hover:text-white';
+const primaryAction = 'flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-40';
+const secondaryAction = 'flex items-center gap-2 rounded-xl bg-tint/[0.06] px-3 py-2 text-xs font-medium text-ink transition-colors hover:bg-tint/[0.11] hover:text-ink';
 
 interface FloorPlanEmptyViewerProps {
   controls: StudioControls;
@@ -884,6 +885,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     roomFloorFinishes: { ...(scenePrefs?.roomFloorFinishes ?? {}) },
   }));
   const activePrefs = scenePrefs ?? localScenePrefs;
+  const { theme } = useStudioTheme();
   const { lightingPreset, floorFinish, roomFloorFinishes, wallFinish, cabinetFinish } = activePrefs;
   const renderQuality: RenderQualityPreset = activePrefs.renderQuality ?? detectDefaultRenderQuality();
   const renderQualityRef = useRef<RenderQualityPreset>(renderQuality);
@@ -1158,7 +1160,6 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const initialPreset = LIGHTING_PRESETS[lightingPresetRef.current];
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-    scene.background = new THREE.Color(initialPreset.backgroundOrbit);
 
     const isInitialHigh = renderQualityRef.current === 'high';
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
@@ -2486,6 +2487,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     };
   }, [walking, furnitureTransforms, roomFurniture, selectedFurnishing, selectedCustomGlbId, customGlbs, layout, style, targetRoomId, heightCm, cameraView, showDimensions]);
 
+  // Repaint only the orbit backdrop. Keep the camera, materials and walk lighting intact.
+  React.useLayoutEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const preset = LIGHTING_PRESETS[lightingPreset];
+    const orbit = theme === 'light' ? 0xe8e5dd : preset.backgroundOrbit;
+    scene.background = new THREE.Color(walking ? preset.backgroundWalk : orbit);
+    invalidate.current();
+  }, [theme, walking, lightingPreset, roomFurniture, layout, style, heightCm, cabinetFinish, renderQuality, recoveryNonce]);
+
   // Trim solid wall boxes for the working view. Export always restores full geometry.
   const showWalls = (structure: THREE.Object3D, limit: number) => {
     structure.traverse(mesh => {
@@ -2507,7 +2518,6 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const rig = sceneRigRef.current;
     const preset = LIGHTING_PRESETS[lightingPreset];
     if (scene && rig) {
-      scene.background = new THREE.Color(walking ? preset.backgroundWalk : preset.backgroundOrbit);
       // The environment also illuminates matte surfaces. Reduce it at dusk and
       // when viewing the open roof, so the key light can still model depth.
       scene.environmentIntensity = lightingPreset === 'evening' ? 0.16 : walking ? 0.38 : 0.32;
@@ -2836,7 +2846,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
 
   return (
     <div
-      className={walking ? 'fixed inset-0 z-[250] overflow-hidden bg-black' : 'relative h-full w-full overflow-hidden rounded-2xl bg-[#111113]'}
+      className={walking ? 'fixed inset-0 z-[250] overflow-hidden bg-black' : 'relative h-full w-full overflow-hidden rounded-2xl bg-canvas'}
       onDragOver={(e) => {
         if (walking) return;
         e.preventDefault();
@@ -2855,9 +2865,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     >
       <div ref={mountRef} className="h-full w-full" />
       {contextLost && (
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[#0e0e10]/90 p-4 text-center backdrop-blur-md">
-          <p className="text-sm font-semibold text-[#f4f1ea]">3D 繪圖環境暫時中斷（WebGL Context Lost）</p>
-          <p className="max-w-xs text-xs text-neutral-400">
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-center backdrop-blur-md">
+          <p className="text-sm font-semibold text-ink">3D 繪圖環境暫時中斷（WebGL Context Lost）</p>
+          <p className="max-w-xs text-xs text-muted">
             可能是瀏覽器分頁休眠或顯示卡記憶體重整，點擊下方按鈕即可無損恢復目前配置。
           </p>
           <button
@@ -2866,7 +2876,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               setContextLost(false);
               setRecoveryNonce((n) => n + 1);
             }}
-            className="rounded-full bg-[#f4f1ea] px-5 py-2 text-xs font-semibold text-[#141413] hover:bg-white transition-colors"
+            className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
           >
             立即恢復 3D 畫面
           </button>
@@ -2883,10 +2893,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         }}
       />
       {isDraggingGlb && !walking && (
-        <div className="pointer-events-none absolute inset-4 z-30 flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#96a585]/70 bg-[#0e0e10]/90 text-center backdrop-blur-md">
-          <Upload size={26} className="mb-2 text-[#96a585]" />
-          <p className="text-sm font-semibold text-[#f4f1ea]">放開以匯入寫實 3D 家具（.glb / .gltf）</p>
-          <p className="mt-1 text-xs text-neutral-400">支援 Blender、Poly Haven、Sketchfab、Tripo3D、Meshy 匯出檔</p>
+        <div className="pointer-events-none absolute inset-4 z-30 flex flex-col items-center justify-center rounded-2xl border border-dashed border-sage/70 bg-canvas/90 text-center backdrop-blur-md">
+          <Upload size={26} className="mb-2 text-accent" />
+          <p className="text-sm font-semibold text-ink">放開以匯入寫實 3D 家具（.glb / .gltf）</p>
+          <p className="mt-1 text-xs text-muted">支援 Blender、Poly Haven、Sketchfab、Tripo3D、Meshy 匯出檔</p>
         </div>
       )}
       {walking ? (
@@ -2906,13 +2916,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {((!layout.locked && !spaceReport.calibrated) || hudWarnings.length > 0) && (
         <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[85%] flex-col items-start gap-1.5 sm:max-w-[65%]">
           {!layout.locked && !spaceReport.calibrated && (
-            <div className="rounded-full bg-[#141416]/85 px-3 py-1 text-xs text-neutral-300 ring-1 ring-white/[0.08] backdrop-blur-xl">
+            <div className="rounded-full bg-panel/85 px-3 py-1 text-xs text-body ring-1 ring-tint/[0.08] backdrop-blur-xl">
               點擊任一直牆可輸入實測長度校正全圖比例
             </div>
           )}
           {hudWarnings.length > 0 && (
-            <div role="alert" className="flex items-center gap-1.5 rounded-full bg-[#1a1712]/90 px-3.5 py-1.5 text-xs text-[#f0cfa0] shadow-lg ring-1 ring-[#e5ad60]/25 backdrop-blur-xl">
-              <AlertTriangle size={13} className="flex-shrink-0 text-[#e5ad60]" />
+            <div role="alert" className="flex items-center gap-1.5 rounded-full bg-panel/90 px-3.5 py-1.5 text-xs text-warning shadow-lg ring-1 ring-[#e5ad60]/25 backdrop-blur-xl">
+              <AlertTriangle size={13} className="flex-shrink-0 text-warning" />
               <span>{hudWarnings.join(' · ')}</span>
               {(isolated.length > 0 || model.warnings.length > 0) && (
                 <button className="pointer-events-auto shrink-0 font-semibold underline underline-offset-2" onClick={controls.edit}>查看格局</button>
@@ -2927,10 +2937,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         <div
           data-studio-materials-panel="true"
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-3 left-3 top-3 z-30 flex w-72 max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#191a1e]/95 text-xs text-neutral-100 shadow-2xl backdrop-blur-2xl"
+          className="absolute bottom-3 left-3 top-3 z-30 flex w-72 max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-2xl border border-line bg-panel/95 text-xs text-ink shadow-2xl backdrop-blur-2xl"
         >
-          <header className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
-            <span className="font-semibold text-[#f4f1ea]">材質與光線</span>
+          <header className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <span className="font-semibold text-ink">材質與光線</span>
             <div className="flex items-center gap-1.5">
               {hasCustomScenePrefs && (
                 <button
@@ -2940,7 +2950,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     roomFloorFinishes: {},
                     renderQuality,
                   }))}
-                  className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#b8c9a5] transition-colors hover:bg-white/[0.12] hover:text-[#d5e0c8]"
+                  className="rounded-full bg-tint/[0.06] px-2.5 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-tint/[0.12] hover:text-accent"
                 >
                   還原外觀
                 </button>
@@ -2949,7 +2959,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 type="button"
                 aria-label="關閉材質面板"
                 onClick={() => setOpenMenu(null)}
-                className="rounded-full p-1 text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+                className="rounded-full p-1 text-muted transition-colors hover:bg-tint/[0.08] hover:text-ink"
               >
                 <X size={14} />
               </button>
@@ -2957,7 +2967,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </header>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3.5">
             <div>
-              <p className="mb-2 text-[11px] font-semibold tracking-wider text-neutral-400">光線氛圍</p>
+              <p className="mb-2 text-[11px] font-semibold tracking-wider text-muted">光線氛圍</p>
               <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="光線氛圍">
                 {(Object.keys(LIGHTING_PRESETS) as SceneLightingPreset[]).map(key => (
                   <button
@@ -2966,8 +2976,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     onClick={() => setLightingPreset(key)}
                     className={`rounded-xl px-2 py-1.5 text-xs font-semibold transition-colors ${
                       lightingPreset === key
-                        ? 'bg-[#f4f1ea] text-[#141413]'
-                        : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-tint/[0.05] text-body hover:bg-tint/[0.1] hover:text-ink'
                     }`}
                   >
                     {LIGHTING_PRESETS[key].label}
@@ -2976,22 +2986,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               </div>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-3.5">
+            <div className="border-t border-line pt-3.5">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold tracking-wider text-neutral-400">地板材質</p>
+                <p className="text-[11px] font-semibold tracking-wider text-muted">地板材質</p>
                 {targetRoomId && activeRoomName && (
-                  <div className="flex rounded-full bg-white/[0.06] p-0.5 text-[11px]">
+                  <div className="flex rounded-full bg-tint/[0.06] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setFloorEditScope('whole')}
-                      className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${floorEditScope === 'whole' ? 'bg-[#f4f1ea] text-[#141413]' : 'text-neutral-400 hover:text-white'}`}
+                      className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${floorEditScope === 'whole' ? 'bg-primary text-on-primary' : 'text-muted hover:text-ink'}`}
                     >
                       全屋
                     </button>
                     <button
                       type="button"
                       onClick={() => setFloorEditScope('room')}
-                      className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${floorEditScope === 'room' ? 'bg-[#f4f1ea] text-[#141413]' : 'text-neutral-400 hover:text-white'}`}
+                      className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${floorEditScope === 'room' ? 'bg-primary text-on-primary' : 'text-muted hover:text-ink'}`}
                     >
                       僅{activeRoomName}
                     </button>
@@ -3019,8 +3029,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                           }
                           className={`rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
                             activeFloor === key
-                              ? 'bg-[#f4f1ea] font-semibold text-[#141413]'
-                              : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                              ? 'bg-primary font-semibold text-on-primary'
+                              : 'bg-tint/[0.05] text-body hover:bg-tint/[0.1] hover:text-ink'
                           }`}
                         >
                           {FLOOR_FINISH_PRESETS[key].label}
@@ -3031,7 +3041,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                       <button
                         type="button"
                         onClick={() => setRoomFloorFinish(editingRoom.id, null)}
-                        className="mt-2 w-full rounded-xl bg-white/[0.04] py-1.5 text-xs text-neutral-400 hover:bg-white/[0.08] hover:text-white"
+                        className="mt-2 w-full rounded-xl bg-tint/[0.04] py-1.5 text-xs text-muted hover:bg-tint/[0.08] hover:text-ink"
                       >
                         恢復{editingRoom.name}預設地板
                       </button>
@@ -3041,8 +3051,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               })()}
             </div>
 
-            <div className="border-t border-white/[0.06] pt-3.5">
-              <p className="mb-2 text-[11px] font-semibold tracking-wider text-neutral-400">牆面色調</p>
+            <div className="border-t border-line pt-3.5">
+              <p className="mb-2 text-[11px] font-semibold tracking-wider text-muted">牆面色調</p>
               <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="牆面色調">
                 {(Object.keys(WALL_FINISH_PRESETS) as WallFinishPreset[]).map(key => (
                   <button
@@ -3051,8 +3061,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     onClick={() => setWallFinish(key)}
                     className={`flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       wallFinish === key
-                        ? 'bg-[#f4f1ea] font-semibold text-[#141413]'
-                        : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                        ? 'bg-primary font-semibold text-on-primary'
+                        : 'bg-tint/[0.05] text-body hover:bg-tint/[0.1] hover:text-ink'
                     }`}
                   >
                     <span
@@ -3065,8 +3075,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               </div>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-3.5">
-              <p className="mb-2 text-[11px] font-semibold tracking-wider text-neutral-400">系統櫃門片</p>
+            <div className="border-t border-line pt-3.5">
+              <p className="mb-2 text-[11px] font-semibold tracking-wider text-muted">系統櫃門片</p>
               <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="系統櫃門片">
                 {(Object.keys(CABINET_FINISH_PRESETS) as CabinetFinishPreset[]).map(key => (
                   <button
@@ -3075,8 +3085,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     onClick={() => setCabinetFinish(key)}
                     className={`flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       cabinetFinish === key
-                        ? 'bg-[#f4f1ea] font-semibold text-[#141413]'
-                        : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                        ? 'bg-primary font-semibold text-on-primary'
+                        : 'bg-tint/[0.05] text-body hover:bg-tint/[0.1] hover:text-ink'
                     }`}
                   >
                     <span
@@ -3131,7 +3141,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         budget={() => setShowSpecModal(true)}
         homeMenuContent={
           <div className="space-y-3">
-            <p className="truncate text-[11px] text-neutral-400" title={layout.imageName}>{layout.imageName}</p>
+            <p className="truncate text-[11px] text-muted" title={layout.imageName}>{layout.imageName}</p>
             <button
               type="button"
               className={primaryAction}
@@ -3177,7 +3187,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 選擇設計方式（還原／重新設計／空屋）
               </button>
             )}
-            <div className="border-t border-white/[0.08] pt-2.5">
+            <div className="border-t border-line pt-2.5">
               <button
                 type="button"
                 disabled={glbLoading}
@@ -3185,17 +3195,17 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   setOpenMenu(null);
                   glbInputRef.current?.click();
                 }}
-                className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.06] disabled:opacity-50"
+                className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-tint/[0.06] disabled:opacity-50"
               >
-                <Upload size={14} className="mt-0.5 flex-shrink-0 text-[#96a585]" />
+                <Upload size={14} className="mt-0.5 flex-shrink-0 text-accent" />
                 <div>
-                  <div className="text-xs font-semibold text-[#f4f1ea]">{glbLoading ? '載入 GLB 中…' : '匯入寫實 GLB 家具'}</div>
-                  <div className="mt-0.5 text-[11px] text-neutral-400">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
+                  <div className="text-xs font-semibold text-ink">{glbLoading ? '載入 GLB 中…' : '匯入寫實 GLB 家具'}</div>
+                  <div className="mt-0.5 text-[11px] text-muted">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
                 </div>
               </button>
             </div>
-            <div className="border-t border-white/[0.08] pt-2.5">
-              <p className="mb-2 text-[11px] font-semibold tracking-wider text-neutral-400">預覽畫質</p>
+            <div className="border-t border-line pt-2.5">
+              <p className="mb-2 text-[11px] font-semibold tracking-wider text-muted">預覽畫質</p>
               <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="畫質與模型細節">
                 {([
                   { id: 'high' as const, label: '高精細（桌機）' },
@@ -3207,8 +3217,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     onClick={() => setRenderQuality(opt.id)}
                     className={`rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       renderQuality === opt.id
-                        ? 'bg-[#f4f1ea] font-semibold text-[#141413]'
-                        : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                        ? 'bg-primary font-semibold text-on-primary'
+                        : 'bg-tint/[0.05] text-body hover:bg-tint/[0.1] hover:text-ink'
                     }`}
                   >
                     {opt.label}
@@ -3227,12 +3237,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 setOpenMenu(null);
                 void exportModel();
               }}
-              className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06] disabled:opacity-50"
+              className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-tint/[0.06] disabled:opacity-50"
             >
-              <Download size={14} className="mt-0.5 flex-shrink-0 text-[#96a585]" />
+              <Download size={14} className="mt-0.5 flex-shrink-0 text-accent" />
               <div>
-                <div className="text-xs font-semibold text-[#f4f1ea]">{exporting ? '匯出中…' : '匯出 3D 模型 (.glb)'}</div>
-                <div className="mt-0.5 text-[11px] text-neutral-400">下載可匯入 Blender / SketchUp 的檔案</div>
+                <div className="text-xs font-semibold text-ink">{exporting ? '匯出中…' : '匯出 3D 模型 (.glb)'}</div>
+                <div className="mt-0.5 text-[11px] text-muted">下載可匯入 Blender / SketchUp 的檔案</div>
               </div>
             </button>
             <button
@@ -3241,12 +3251,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 setOpenMenu(null);
                 setShowSpecModal(true);
               }}
-              className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]"
+              className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-tint/[0.06]"
             >
-              <FileSpreadsheet size={14} className="mt-0.5 flex-shrink-0 text-[#96a585]" />
+              <FileSpreadsheet size={14} className="mt-0.5 flex-shrink-0 text-accent" />
               <div>
-                <div className="text-xs font-semibold text-[#f4f1ea]">裝修預算與家具提案書</div>
-                <div className="mt-0.5 text-[11px] text-neutral-400">檢視明細、下載 CSV 或列印 PDF</div>
+                <div className="text-xs font-semibold text-ink">裝修預算與家具提案書</div>
+                <div className="mt-0.5 text-[11px] text-muted">檢視明細、下載 CSV 或列印 PDF</div>
               </div>
             </button>
           </div>
@@ -3256,20 +3266,20 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="flex items-center gap-1.5">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-[#96a585]' : 'bg-[#e5ad60]'}`}
+                  className={`h-1.5 w-1.5 rounded-full ${spaceReport.calibrated ? 'bg-sage' : 'bg-[#e5ad60]'}`}
                   title={spaceReport.calibrated ? '已依實測尺寸校正全屋比例' : '目前為 AI 推估比例'}
                 />
-                <span className="font-semibold tabular-nums text-[#f4f1ea]">
+                <span className="font-semibold tabular-nums text-ink">
                   {spaceReport.totalAreaPing.toFixed(1)} 坪
                 </span>
                 {activeRoomReport && (
-                  <span className="hidden text-[#c8d4ba] md:inline">
+                  <span className="hidden text-accent md:inline">
                     · {activeRoomReport.name} {activeRoomReport.areaPing.toFixed(1)} 坪
                   </span>
                 )}
                 {spaceReport.calibrated ? (
                   <span
-                    className="hidden rounded-full bg-[#96a585]/15 px-2 py-0.5 text-[10px] font-medium text-[#b8c9a5] sm:inline"
+                    className="hidden rounded-full bg-sage/15 px-2 py-0.5 text-[10px] font-medium text-accent sm:inline"
                     title="已依實測尺寸校正全屋與家具比例"
                   >
                     實測比例
@@ -3279,18 +3289,18 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     type="button"
                     onClick={() => controls.edit()}
                     title="目前面積與家具尺寸為 AI 推估；點此選一段已知牆長完成全屋校正"
-                    className="rounded-full bg-[#e5ad60]/15 px-2 py-0.5 text-[10px] font-semibold text-[#f0cfa0] ring-1 ring-[#e5ad60]/30 transition-colors hover:bg-[#e5ad60]/25"
+                    className="rounded-full bg-[#e5ad60]/15 px-2 py-0.5 text-[10px] font-semibold text-warning ring-1 ring-[#e5ad60]/30 transition-colors hover:bg-[#e5ad60]/25"
                   >
                     AI 推估 · 去校正
                   </button>
                 )}
               </span>
-              <span className="h-3.5 w-px bg-white/[0.08]" aria-hidden />
+              <span className="h-3.5 w-px bg-tint/[0.08]" aria-hidden />
               <div className="flex items-center gap-1.5">{controls.dimensions}</div>
               {customGlbs.length > 0 && (
                 <>
-                  <span className="hidden h-3.5 w-px bg-white/[0.08] md:inline" aria-hidden />
-                  <span className="hidden text-neutral-400 md:inline">{customGlbs.length} 件 GLB</span>
+                  <span className="hidden h-3.5 w-px bg-tint/[0.08] md:inline" aria-hidden />
+                  <span className="hidden text-muted md:inline">{customGlbs.length} 件 GLB</span>
                 </>
               )}
             </div>
@@ -3308,8 +3318,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   }
                   className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     wallSnapEnabled
-                      ? 'bg-[#96a585]/20 text-[#d5e0c8]'
-                      : 'bg-white/[0.05] text-neutral-400 hover:bg-white/[0.1] hover:text-white'
+                      ? 'bg-sage/20 text-accent'
+                      : 'bg-tint/[0.05] text-muted hover:bg-tint/[0.1] hover:text-ink'
                   }`}
                 >
                   <Magnet size={12} />
@@ -3322,15 +3332,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 onClick={() => (suggestion?.hint ? setCirculation(suggestion) : openCirculation())}
                 className={`flex max-w-[240px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   suggestion?.hint
-                    ? 'bg-[#e5ad60]/15 text-[#f0cfa0] ring-1 ring-[#e5ad60]/30 hover:bg-[#e5ad60]/25'
-                    : 'bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1] hover:text-white'
+                    ? 'bg-[#e5ad60]/15 text-warning ring-1 ring-[#e5ad60]/30 hover:bg-[#e5ad60]/25'
+                    : 'bg-tint/[0.05] text-body hover:bg-tint/[0.1] hover:text-ink'
                 }`}
                 title={suggestion?.hint ? suggestion.hint.title : '檢查房間走道、門片開向與櫃前淨距'}
               >
                 {suggestion?.hint ? (
-                  <AlertTriangle size={12} className="flex-shrink-0 text-[#e5ad60]" />
+                  <AlertTriangle size={12} className="flex-shrink-0 text-warning" />
                 ) : (
-                  <CheckCircle2 size={12} className="flex-shrink-0 text-[#96a585]" />
+                  <CheckCircle2 size={12} className="flex-shrink-0 text-accent" />
                 )}
                 <span className="truncate">
                   {suggestion?.hint ? suggestion.hint.title : '空間檢查 · 良好'}
@@ -3340,10 +3350,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSpecModal(true)}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#f4f1ea] transition-colors hover:bg-white/[0.1]"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-tint/[0.05] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-ink transition-colors hover:bg-tint/[0.1]"
                 title="開啟裝修預算與家具尺寸明細表"
               >
-                <Wallet size={12} className="text-[#96a585]" />
+                <Wallet size={12} className="text-accent" />
                 <span>
                   {spaceReport.budgetEstimate.tiers[1]
                     ? `預估 ${spaceReport.budgetEstimate.tiers[1].minWan}–${spaceReport.budgetEstimate.tiers[1].maxWan} 萬`
@@ -3356,21 +3366,21 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       />
       {/* Live 360° Rotation Angle HUD */}
       {liveRotation && (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-[#141416]/95 px-4 py-1.5 text-xs text-[#f4f1ea] shadow-2xl ring-1 ring-white/[0.1] backdrop-blur-xl">
-          <RotateCw size={12} className="text-[#96a585]" />
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-panel/95 px-4 py-1.5 text-xs text-ink shadow-2xl ring-1 ring-tint/[0.1] backdrop-blur-xl">
+          <RotateCw size={12} className="text-accent" />
           <span className="font-semibold tabular-nums">{liveRotation.deg}°</span>
           {liveRotation.snapped && (
-            <span className="text-[#96a585]">· 已對齊 45°</span>
+            <span className="text-accent">· 已對齊 45°</span>
           )}
-          <span className="hidden text-neutral-400 sm:inline">按住 Shift 1° 自由微調</span>
+          <span className="hidden text-muted sm:inline">按住 Shift 1° 自由微調</span>
         </div>
       )}
 
       {/* Live drag clearance HUD */}
       {!liveRotation && liveClearances && liveClearances.clearances.length > 0 && (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-full bg-[#141416]/95 px-4 py-1.5 text-xs font-medium text-[#f4f1ea] shadow-2xl ring-1 ring-white/[0.1] backdrop-blur-xl">
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-full bg-panel/95 px-4 py-1.5 text-xs font-medium text-ink shadow-2xl ring-1 ring-tint/[0.1] backdrop-blur-xl">
           {(liveClearances.snappedX || liveClearances.snappedZ) && (
-            <span className="inline-flex items-center gap-1 font-semibold text-[#96a585]">
+            <span className="inline-flex items-center gap-1 font-semibold text-accent">
               <Magnet size={11} />已貼牆
             </span>
           )}
@@ -3378,24 +3388,24 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             const dirLabel = { left: '左', right: '右', top: '上', bottom: '下' }[seg.direction];
             const tone =
               seg.status === 'snapped'
-                ? 'text-[#96a585]'
+                ? 'text-accent'
                 : seg.status === 'tight'
-                  ? 'text-[#d9b166]'
-                  : 'text-neutral-200';
+                  ? 'text-warning'
+                  : 'text-ink';
             return (
               <span key={seg.direction} className={`tabular-nums ${tone}`}>
                 {dirLabel} {seg.status === 'snapped' ? '貼牆' : `${seg.distanceCm} cm`}
               </span>
             );
           })}
-          <span className="hidden font-normal text-neutral-400 sm:inline">按住 Shift 暫停磁吸</span>
+          <span className="hidden font-normal text-muted sm:inline">按住 Shift 暫停磁吸</span>
         </div>
       )}
 
       {/* Contextual Wall Calibration Popup */}
       {selectedWall && (
         <form
-          className="absolute bottom-3 left-1/2 z-20 max-w-[95%] -translate-x-1/2 rounded-2xl bg-[#161619]/95 px-4 py-3 text-xs text-[#f4f1ea] shadow-[0_20px_50px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.1] backdrop-blur-2xl"
+          className="absolute bottom-3 left-1/2 z-20 max-w-[95%] -translate-x-1/2 rounded-2xl bg-panel/95 px-4 py-3 text-xs text-ink shadow-floating ring-1 ring-tint/[0.1] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
           onSubmit={event => {
             event.preventDefault();
@@ -3407,12 +3417,12 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         >
           <div className="flex items-center justify-between gap-4">
             <span className="font-semibold">牆中心線全長 {Math.round(model.pieces.filter(p => p.id === wallId).reduce((sum,p) => sum+p.length, 0))} cm</span>
-            <button type="button" aria-label="關閉牆面尺寸" onClick={() => setWallId(null)} className="text-neutral-400 hover:text-white">✕</button>
+            <button type="button" aria-label="關閉牆面尺寸" onClick={() => setWallId(null)} className="text-muted hover:text-ink">✕</button>
           </div>
           {!layout.locked && !selectedWall.controlPoints?.length && <div className="mt-2.5 flex gap-2">
             <input type="number" min="1" step="any" required placeholder="實測長度 cm" value={measurement}
-              onChange={event => setMeasurement(event.target.value)} className="w-28 rounded-full bg-white/[0.08] px-3 py-1.5 text-white outline-none focus:ring-1 focus:ring-[#96a585]" />
-            <button className="rounded-full bg-[#f4f1ea] px-3.5 py-1.5 font-semibold text-[#141413] hover:bg-white transition-colors" type="submit">校正比例</button>
+              onChange={event => setMeasurement(event.target.value)} className="w-28 rounded-full bg-tint/[0.08] px-3 py-1.5 text-ink outline-none focus:ring-1 focus:ring-sage" />
+            <button className="rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary hover:bg-primary-hover transition-colors" type="submit">校正比例</button>
           </div>}
         </form>
       )}
@@ -3420,17 +3430,17 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Contextual Imported GLB Inspector with Free 360° Rotation */}
       {selectedCustomGlb && (
         <div
-          className="absolute bottom-3 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full bg-[#161619]/95 px-4 py-2 text-xs text-[#f4f1ea] shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.12] backdrop-blur-2xl"
+          className="absolute bottom-3 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full bg-panel/95 px-4 py-2 text-xs text-ink shadow-floating ring-1 ring-tint/[0.12] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="min-w-0">
-            <span className="max-w-36 truncate font-semibold text-[#f4f1ea] inline-block align-middle">{selectedCustomGlb.name}</span>
-            <span className="ml-2 hidden text-[11px] tabular-nums text-neutral-400 md:inline">
+            <span className="max-w-36 truncate font-semibold text-ink inline-block align-middle">{selectedCustomGlb.name}</span>
+            <span className="ml-2 hidden text-[11px] tabular-nums text-muted md:inline">
               {Math.round(selectedCustomGlb.baseWidthCm * selectedCustomGlb.scale)}×{Math.round(selectedCustomGlb.baseDepthCm * selectedCustomGlb.scale)} cm
             </span>
           </div>
-          <div className="h-3.5 w-px bg-white/[0.1]" />
-          <label className="flex items-center gap-2 text-xs text-neutral-300">
+          <div className="h-3.5 w-px bg-tint/[0.1]" />
+          <label className="flex items-center gap-2 text-xs text-body">
             <span>比例</span>
             <input
               type="range"
@@ -3445,9 +3455,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               className="studio-slider w-16"
             />
           </label>
-          <div className="h-3.5 w-px bg-white/[0.1]" />
-          <label className="flex items-center gap-2 text-xs text-neutral-300" title="拖曳滑桿或 3D 地板圓環自由旋轉 360°">
-            <RotateCw size={12} className="text-[#96a585]" />
+          <div className="h-3.5 w-px bg-tint/[0.1]" />
+          <label className="flex items-center gap-2 text-xs text-body" title="拖曳滑桿或 3D 地板圓環自由旋轉 360°">
+            <RotateCw size={12} className="text-accent" />
             <input
               type="range"
               min="0"
@@ -3461,14 +3471,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               }}
               className="studio-slider w-24"
             />
-            <span className="w-9 text-right font-semibold tabular-nums text-[#f4f1ea]">
+            <span className="w-9 text-right font-semibold tabular-nums text-ink">
               {normalizeAngleDeg(selectedCustomGlb.rotationDeg)}°
             </span>
           </label>
           <button
             type="button"
             onClick={() => removeCustomGlb(selectedCustomGlb.id)}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 font-medium text-neutral-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
+            className="flex items-center gap-1 rounded-full px-2.5 py-1 font-medium text-muted transition-colors hover:bg-red-500/15 hover:text-red-300 light:hover:text-red-900"
           >
             <Trash2 size={12} />移除
           </button>
@@ -3476,7 +3486,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             type="button"
             aria-label="關閉模型操作列"
             onClick={() => setSelectedCustomGlbId(null)}
-            className="px-1 text-neutral-400 hover:text-white"
+            className="px-1 text-muted hover:text-ink"
           >✕</button>
         </div>
       )}
@@ -3484,15 +3494,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Contextual Selected Furniture Quick Control Pill — Swatches, 360° Rotation & Dimension Toggle */}
       {!selectedCustomGlb && !selectedWall && selectedFurnishing && (
         <div
-          className="absolute bottom-3 left-1/2 z-20 flex max-w-[96%] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-[#161619]/95 px-3.5 py-2 text-xs text-[#f4f1ea] shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.12] backdrop-blur-2xl"
+          className="absolute bottom-3 left-1/2 z-20 flex max-w-[96%] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-panel/95 px-3.5 py-2 text-xs text-ink shadow-floating ring-1 ring-tint/[0.12] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <span className="max-w-36 shrink-0 truncate font-semibold text-[#f4f1ea]">
+          <span className="max-w-36 shrink-0 truncate font-semibold text-ink">
             {selectedFurnishingLabel}
           </span>
           {onFurnitureTransformChange && selectedFurnishingFinishOptions.length > 0 && (
             <>
-              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+              <div className="h-3.5 w-px shrink-0 bg-tint/[0.12]" />
               <div
                 className="flex shrink-0 items-center gap-1.5"
                 role="radiogroup"
@@ -3514,14 +3524,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     }}
                     title="恢復跟隨整體風格"
                     aria-label="跟隨風格"
-                    className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[9px] font-semibold text-neutral-300 ring-1 ring-white/25 transition-transform hover:scale-110 hover:text-white"
+                    className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-tint/[0.08] text-[9px] font-semibold text-body ring-1 ring-tint/25 transition-transform hover:scale-110 hover:text-ink"
                   >
                     ↺
                   </button>
                 )}
                 {selectedFurnishingTransform?.customColorHex && !selectedFurnishingTransform?.finishPreset && (
                   <span
-                    className="h-[18px] w-[18px] shrink-0 scale-110 rounded-full ring-2 ring-[#f4f1ea] ring-offset-2 ring-offset-[#161619]"
+                    className="h-[18px] w-[18px] shrink-0 scale-110 rounded-full ring-2 ring-ink ring-offset-2 ring-offset-panel"
                     style={{ backgroundColor: selectedFurnishingTransform.customColorHex }}
                     title={`AI 同步色調 ${selectedFurnishingTransform.customColorHex}`}
                   />
@@ -3547,8 +3557,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                       }}
                       className={`h-[18px] w-[18px] shrink-0 rounded-full transition-transform hover:scale-110 ${
                         active
-                          ? 'scale-110 ring-2 ring-[#f4f1ea] ring-offset-2 ring-offset-[#161619]'
-                          : 'ring-1 ring-white/25 hover:ring-white/60'
+                          ? 'scale-110 ring-2 ring-ink ring-offset-2 ring-offset-panel'
+                          : 'ring-1 ring-tint/25 hover:ring-tint/60'
                       }`}
                       style={{ backgroundColor: opt.swatchHex }}
                     />
@@ -3559,9 +3569,9 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           )}
           {onFurnitureTransformChange && (
             <>
-              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
-              <label className="flex shrink-0 items-center gap-1.5 text-neutral-300" title="拖曳 3D 地板圓環或滑桿自由旋轉 0°–360°">
-                <RotateCw size={12} className="shrink-0 text-[#96a585]" />
+              <div className="h-3.5 w-px shrink-0 bg-tint/[0.12]" />
+              <label className="flex shrink-0 items-center gap-1.5 text-body" title="拖曳 3D 地板圓環或滑桿自由旋轉 0°–360°">
+                <RotateCw size={12} className="shrink-0 text-accent" />
                 <input
                   type="range"
                   min="0"
@@ -3576,7 +3586,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   }}
                   className="studio-slider w-20"
                 />
-                <span className="w-8 shrink-0 text-right font-semibold tabular-nums text-[#f4f1ea]">
+                <span className="w-8 shrink-0 text-right font-semibold tabular-nums text-ink">
                   {selectedFurnishingAngle}°
                 </span>
               </label>
@@ -3587,7 +3597,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     const prev = furnitureTransformsRef.current[selectedFurnishing] ?? { offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 };
                     onFurnitureTransformChange(selectedFurnishing, { ...prev, rotationDeg: 0 });
                   }}
-                  className="shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+                  className="shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-tint/[0.08] hover:text-ink"
                   title="角度歸零"
                 >
                   歸零
@@ -3595,15 +3605,15 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               )}
             </>
           )}
-          <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+          <div className="h-3.5 w-px shrink-0 bg-tint/[0.12]" />
           <button
             type="button"
             aria-pressed={showDimensions}
             onClick={() => setShowDimensions((prev) => !prev)}
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
               showDimensions
-                ? 'bg-[#96a585]/20 text-[#d5e0c8] ring-1 ring-[#96a585]/45'
-                : 'bg-white/[0.05] text-neutral-400 hover:bg-white/[0.1] hover:text-white'
+                ? 'bg-sage/20 text-accent ring-1 ring-sage/45'
+                : 'bg-tint/[0.05] text-muted hover:bg-tint/[0.1] hover:text-ink'
             }`}
             title="切換 3D 浮動尺寸標示線（寬、深、高）"
           >
@@ -3612,28 +3622,28 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           </button>
           {!controls.furnitureOpen && (
             <>
-              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+              <div className="h-3.5 w-px shrink-0 bg-tint/[0.12]" />
               <button
                 type="button"
                 onClick={() => {
                   setOpenMenu(null);
                   controls.openFurniture();
                 }}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/[0.07] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ea] transition-colors hover:bg-white/[0.14]"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-tint/[0.07] px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-tint/[0.14]"
                 title="開啟右側面板調整寬、深、高、離地高度與複製"
               >
-                <SlidersHorizontal size={11} className="shrink-0 text-[#96a585]" />
+                <SlidersHorizontal size={11} className="shrink-0 text-accent" />
                 詳細尺寸
               </button>
             </>
           )}
           {onDeleteFurnishing && (
             <>
-              <div className="h-3.5 w-px shrink-0 bg-white/[0.12]" />
+              <div className="h-3.5 w-px shrink-0 bg-tint/[0.12]" />
               <button
                 type="button"
                 onClick={() => onDeleteFurnishing(selectedFurnishing)}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 font-medium text-neutral-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 font-medium text-muted transition-colors hover:bg-red-500/15 hover:text-red-300 light:hover:text-red-900"
                 title="移除此項目 (快捷鍵 Delete)"
               >
                 <Trash2 size={12} className="shrink-0" />移除
@@ -3645,7 +3655,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
             onClick={() => onSelectFurnishing?.(null, null)}
             aria-label="取消選取家具"
             title="取消選取（亦可點擊空白處或按 Esc）"
-            className="shrink-0 rounded-full p-1 text-neutral-500 transition-colors hover:bg-white/[0.08] hover:text-white"
+            className="shrink-0 rounded-full p-1 text-subtle transition-colors hover:bg-tint/[0.08] hover:text-ink"
           >
             <X size={13} />
           </button>

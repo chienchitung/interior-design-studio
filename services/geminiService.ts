@@ -4,11 +4,20 @@ import { extractSceneActionsFromAIText, type SceneEditAction } from './studioSce
 import { GoogleGenAI, GenerateContentResponse, type GenerateContentParameters } from "@google/genai";
 import { DesignChecklistItem, DesignConfig, EmptySpaceLayout, EmptySpaceOpening, EmptySpaceWall, ProjectBrief } from '../types';
 
-const USER_API_KEY_STORAGE_KEY = 'interior-design-studio.geminiApiKey';
+export const USER_API_KEY_STORAGE_KEY = 'interior-design-studio.geminiApiKey';
+
+export const getStoredApiKey = () => {
+  try {
+    return localStorage.getItem(USER_API_KEY_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
 declare const __LOCAL_AI__: boolean;
 export const localAI = __LOCAL_AI__;
 export const aiUsage = { requests: 0, tokens: 0, lastModel: '' };
-export const hasAI = () => localAI || Boolean(localStorage.getItem(USER_API_KEY_STORAGE_KEY));
+export const hasAI = () => localAI || Boolean(getStoredApiKey());
 const GEMINI_MAX_RETRIES = 2;
 const GEMINI_RETRY_BASE_DELAY_MS = 1200;
 
@@ -21,7 +30,7 @@ export interface GeminiRetryEvent {
 export type GeminiRetryCallback = (event: GeminiRetryEvent) => void;
 
 async function generateContent(params: GenerateContentParameters) {
-  const key = localStorage.getItem(USER_API_KEY_STORAGE_KEY)?.trim();
+  const key = getStoredApiKey().trim();
   let result: GenerateContentResponse;
   if (key) {
     result = await new GoogleGenAI({ apiKey: key }).models.generateContent(params);

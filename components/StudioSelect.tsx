@@ -73,12 +73,12 @@ export function StudioSelect<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={toggleOpen}
-        className="flex w-full items-center justify-between gap-1.5 rounded-xl bg-white/[0.05] pl-3 pr-2.5 py-2 text-left text-[0.8125rem] font-medium text-[#f4f1ea] outline-none transition-colors hover:bg-white/[0.08] focus-visible:ring-1 focus-visible:ring-[#96a585] cursor-pointer"
+        className="flex w-full items-center justify-between gap-1.5 rounded-xl bg-tint/[0.05] pl-3 pr-2.5 py-2 text-left text-[0.8125rem] font-medium text-ink outline-none transition-colors hover:bg-tint/[0.08] focus-visible:ring-1 focus-visible:ring-sage cursor-pointer"
       >
         <span className="min-w-0 truncate">{active?.label ?? value}</span>
         <ChevronDown
           size={13}
-          className={`flex-shrink-0 text-neutral-400 transition-transform ${open ? 'rotate-180 text-[#f4f1ea]' : ''}`}
+          className={`flex-shrink-0 text-muted transition-transform ${open ? 'rotate-180 text-ink' : ''}`}
         />
       </button>
 
@@ -86,7 +86,7 @@ export function StudioSelect<T extends string>({
         <ul
           role="listbox"
           aria-label={ariaLabel}
-          className={`absolute left-0 z-50 max-h-64 min-w-full overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1f] p-1 shadow-2xl ring-1 ring-black/40 ${
+          className={`absolute left-0 z-50 max-h-64 min-w-full overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-2xl ring-1 ring-tint/10 ${
             openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
           }`}
         >
@@ -102,12 +102,12 @@ export function StudioSelect<T extends string>({
                   }}
                   className={`flex w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
                     isSelected
-                      ? 'bg-[#96a585]/20 font-semibold text-[#f4f1ea]'
-                      : 'text-neutral-300 hover:bg-white/[0.07] hover:text-[#f4f1ea]'
+                      ? 'bg-sage/20 font-semibold text-ink'
+                      : 'text-body hover:bg-tint/[0.07] hover:text-ink'
                   }`}
                 >
                   <span className="truncate">{opt.label}</span>
-                  {isSelected && <Check size={12} className="flex-shrink-0 text-[#96a585]" />}
+                  {isSelected && <Check size={12} className="flex-shrink-0 text-accent" />}
                 </button>
               </li>
             );

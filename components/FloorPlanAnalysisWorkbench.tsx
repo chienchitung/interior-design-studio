@@ -1001,14 +1001,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
     <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[44%_minmax(0,1fr)] gap-2 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
 
       {/* ── Floor plan panel ── */}
-      <div className="relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div className="relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-canvas">
 
         {/* Badge bar */}
         <div className="z-10 flex shrink-0 flex-wrap items-center gap-1 p-1 lg:absolute lg:left-3 lg:top-3 lg:gap-1.5 lg:p-0">
           <span className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm ${
             layout.scale.confidence === 'calibrated'
-              ? 'border-emerald-500/50 bg-emerald-900/80 text-emerald-200'
-              : 'border-amber-500/50 bg-amber-900/80 text-amber-200'
+              ? 'border-emerald-500/50 bg-emerald-900/80 light:bg-emerald-100 text-emerald-200 light:text-emerald-900'
+              : 'border-amber-500/50 bg-amber-900/80 light:bg-amber-100 text-amber-200 light:text-amber-900'
           }`}>
             {layout.scale.confidence === 'calibrated' ? '比例已校正' : '比例待校正'}
           </span>
@@ -1018,8 +1018,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             title="點擊高亮所有牆線"
             className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm transition-colors ${
               filterMode === 'walls'
-                ? 'border-cyan-400/70 bg-cyan-800/90 text-cyan-100 ring-1 ring-cyan-400/40'
-                : 'border-cyan-500/50 bg-neutral-900/90 text-cyan-300 hover:bg-neutral-800/90'
+                ? 'border-cyan-400/70 bg-cyan-800/90 light:bg-cyan-100 text-cyan-100 light:text-cyan-900 ring-1 ring-cyan-400/40'
+                : 'border-cyan-500/50 bg-panel/90 text-cyan-300 light:text-cyan-900 hover:bg-control/90'
             }`}
           >
             牆線 {layout.walls.length}
@@ -1031,8 +1031,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               title="點擊高亮所有開口"
               className={`rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm shadow-black/60 backdrop-blur-sm transition-colors ${
                 filterMode === 'openings'
-                  ? 'border-emerald-400/70 bg-emerald-800/90 text-emerald-100 ring-1 ring-emerald-400/40'
-                  : 'border-emerald-500/50 bg-emerald-900/80 text-emerald-200 hover:bg-emerald-800/80'
+                  ? 'border-emerald-400/70 bg-emerald-800/90 light:bg-emerald-100 text-emerald-100 light:text-emerald-900 ring-1 ring-emerald-400/40'
+                  : 'border-emerald-500/50 bg-emerald-900/80 light:bg-emerald-100 text-emerald-200 light:text-emerald-900 hover:bg-emerald-800/80 light:hover:bg-emerald-200'
               }`}
             >
               開口 {layout.openings.length}
@@ -1040,7 +1040,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           )}
 
           {isAIDetectingDoors && (
-            <span className="flex items-center gap-1 rounded-full border border-indigo-500/50 bg-indigo-900/80 px-2.5 py-1 text-xs font-bold text-indigo-200 shadow-sm shadow-black/60 backdrop-blur-sm">
+            <span className="flex items-center gap-1 rounded-full border border-indigo-500/50 bg-indigo-900/80 light:bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-200 light:text-indigo-900 shadow-sm shadow-black/60 backdrop-blur-sm">
               <RefreshCw size={9} className="animate-spin" />
               AI 偵測中
             </span>
@@ -1049,7 +1049,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <button
               type="button"
               onClick={() => setAutoFocusSelection(false)}
-              className="flex items-center gap-1 rounded-full border border-neutral-600 bg-neutral-900/90 px-2.5 py-1 text-xs font-bold text-neutral-200 shadow-sm shadow-black/60 backdrop-blur-sm hover:border-white"
+              className="flex items-center gap-1 rounded-full border border-subtle/50 bg-panel/90 px-2.5 py-1 text-xs font-bold text-ink shadow-sm shadow-black/60 backdrop-blur-sm hover:border-muted"
             >
               <Maximize2 size={10} />回到全圖
             </button>
@@ -1058,7 +1058,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
         {/* Floor plan image + SVG overlay */}
         <div className="flex min-h-0 w-full flex-1 items-center justify-center px-1 lg:p-3">
-          <div className="relative h-full w-full overflow-hidden rounded-lg border border-neutral-800 bg-white shadow-2xl shadow-black/40">
+          <div className="relative h-full w-full overflow-hidden rounded-lg border border-line bg-white shadow-floating">
             <svg
               ref={svgRef}
               className={`absolute inset-0 h-full w-full ${isLocked ? 'pointer-events-none' : ''} ${addMode || addWallMode || roomDrawMode || calibrationPointMode ? 'cursor-crosshair' : ''}`}
@@ -1265,29 +1265,29 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           </div>
         </div>
         {/* Legend */}
-        <div className="flex shrink-0 justify-center gap-2 overflow-x-auto whitespace-nowrap px-2 py-1 text-[11px] lg:pointer-events-none lg:absolute lg:bottom-5 lg:right-5 lg:z-10 lg:block lg:rounded-lg lg:border lg:border-neutral-700/60 lg:bg-neutral-900/90 lg:px-2.5 lg:py-2 lg:text-xs lg:leading-5 lg:backdrop-blur-sm">
-          <div className="mb-0.5 hidden font-bold text-neutral-400 lg:block">圖例</div>
-          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-cyan-400" />牆線</div>
-          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-orange-400" />待確認</div>
-          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-yellow-400" />已選取端點</div>
-          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-2 w-2 rounded-full bg-violet-500" />彎折點</div>
-          <div className="flex items-center gap-1 text-neutral-300"><span className="inline-block h-px w-2.5 lg:w-4 border-t-2 border-dashed border-emerald-400" />門口 <span className="inline-block h-px w-2.5 lg:w-4 border-t-2 border-dashed border-sky-500" />窗戶</div>
+        <div className="flex shrink-0 justify-center gap-2 overflow-x-auto whitespace-nowrap px-2 py-1 text-[11px] lg:pointer-events-none lg:absolute lg:bottom-5 lg:right-5 lg:z-10 lg:block lg:rounded-lg lg:border lg:border-edge/60 lg:bg-panel/90 lg:px-2.5 lg:py-2 lg:text-xs lg:leading-5 lg:backdrop-blur-sm">
+          <div className="mb-0.5 hidden font-bold text-muted lg:block">圖例</div>
+          <div className="flex items-center gap-1 text-body"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-cyan-400" />牆線</div>
+          <div className="flex items-center gap-1 text-body"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-orange-400" />待確認</div>
+          <div className="flex items-center gap-1 text-body"><span className="inline-block h-0.5 w-2.5 rounded-full lg:w-4 bg-yellow-400" />已選取端點</div>
+          <div className="flex items-center gap-1 text-body"><span className="inline-block h-2 w-2 rounded-full bg-violet-500" />彎折點</div>
+          <div className="flex items-center gap-1 text-body"><span className="inline-block h-px w-2.5 lg:w-4 border-t-2 border-dashed border-emerald-400" />門口 <span className="inline-block h-px w-2.5 lg:w-4 border-t-2 border-dashed border-sky-500" />窗戶</div>
         </div>
       </div>
 
       {/* ── Sidebar ── */}
-      <aside className="flex min-h-0 flex-col rounded-xl border border-neutral-800 bg-neutral-950/90 [@media(max-height:600px)]:overflow-y-auto">
+      <aside className="flex min-h-0 flex-col rounded-xl border border-line bg-canvas/90 [@media(max-height:600px)]:overflow-y-auto">
         {/* Header */}
-        <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-neutral-800 px-3 py-2.5">
+        <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2.5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-white">解析工作台</p>
-            <p className="truncate text-xs text-neutral-500">{layout.imageName}</p>
+            <p className="truncate text-sm font-bold text-ink">解析工作台</p>
+            <p className="truncate text-xs text-subtle">{layout.imageName}</p>
           </div>
           <div className="flex flex-shrink-0 items-center gap-1.5">
             {(onUndo || onRedo) && (
-              <div className="flex items-center rounded-lg border border-neutral-800 bg-neutral-900/70 p-0.5">
-                <button type="button" onClick={onUndo} disabled={!canUndo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="復原上一步 (Ctrl+Z / ⌘Z)"><Undo2 size={13} /></button>
-                <button type="button" onClick={onRedo} disabled={!canRedo || isLocked} className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" title="重做 (Ctrl+Y / ⌘⇧Z)"><Redo2 size={13} /></button>
+              <div className="flex items-center rounded-lg border border-line bg-panel/70 p-0.5">
+                <button type="button" onClick={onUndo} disabled={!canUndo || isLocked} className="rounded-md p-1.5 text-muted hover:bg-control hover:text-ink disabled:cursor-not-allowed disabled:opacity-30" title="復原上一步 (Ctrl+Z / ⌘Z)"><Undo2 size={13} /></button>
+                <button type="button" onClick={onRedo} disabled={!canRedo || isLocked} className="rounded-md p-1.5 text-muted hover:bg-control hover:text-ink disabled:cursor-not-allowed disabled:opacity-30" title="重做 (Ctrl+Y / ⌘⇧Z)"><Redo2 size={13} /></button>
               </div>
             )}
             {onSetLocked && (
@@ -1295,7 +1295,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 type="button"
                 disabled={!isLocked && !canLockLayout}
                 onClick={() => onSetLocked(!isLocked)}
-                className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${isLocked ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-neutral-800 text-neutral-400 hover:border-neutral-700 hover:text-white'}`}
+                className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${isLocked ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200 light:text-emerald-900' : 'border-line text-muted hover:border-edge hover:text-ink'}`}
                 title={isLocked ? '解除鎖定後才能編輯格局' : canLockLayout ? '鎖定格局避免誤觸':'請先完成格局核對'}
               >
                 {isLocked ? <UnlockKeyhole size={13} /> : <LockKeyhole size={13} />}
@@ -1305,7 +1305,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <button
               onClick={onReanalyze}
               disabled={isAnalyzing || isLocked}
-              className="flex-shrink-0 rounded-lg border border-neutral-800 p-2 text-neutral-400 transition-colors hover:border-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-shrink-0 rounded-lg border border-line p-2 text-muted transition-colors hover:border-edge hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
               title={isLocked ? '請先解除鎖定' : '重新解析'}
             >
               <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
@@ -1316,23 +1316,23 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
         {/* Scrollable content */}
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 [@media(max-height:600px)]:flex-none [@media(max-height:600px)]:overflow-visible">
 
-          <div className={`rounded-xl border p-3 ${isLocked ? 'border-emerald-500/30 bg-emerald-500/8' : pendingReviewItems.length > 0 ? 'border-amber-500/25 bg-amber-500/8' : 'border-neutral-800 bg-neutral-900/60'}`}>
+          <div className={`rounded-xl border p-3 ${isLocked ? 'border-emerald-500/30 bg-emerald-500/8' : pendingReviewItems.length > 0 ? 'border-amber-500/25 bg-amber-500/8' : 'border-line bg-panel/60'}`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {isLocked ? <LockKeyhole size={14} className="flex-shrink-0 text-emerald-300" /> : <BadgeCheck size={14} className={`flex-shrink-0 ${pendingReviewItems.length > 0 ? 'text-amber-300' : 'text-emerald-300'}`} />}
+                {isLocked ? <LockKeyhole size={14} className="flex-shrink-0 text-emerald-300 light:text-emerald-900" /> : <BadgeCheck size={14} className={`flex-shrink-0 ${pendingReviewItems.length > 0 ? 'text-amber-300 light:text-amber-900' : 'text-emerald-300 light:text-emerald-900'}`} />}
                 <div>
-                  <p className={`text-xs font-bold ${isLocked ? 'text-emerald-100' : 'text-neutral-200'}`}>{isLocked ? '格局已鎖定' : pendingReviewItems.length > 0 ? (fullReview ? `全部待確認 ${totalPendingCount} 項` : `優先核對 ${pendingReviewItems.length} 處`) : totalPendingCount ? '沒有需優先核對的牆線或門窗' : '牆線與門窗皆已確認'}</p>
-                  <p className="mt-0.5 text-xs text-neutral-300">
+                  <p className={`text-xs font-bold ${isLocked ? 'text-emerald-100 light:text-emerald-900' : 'text-ink'}`}>{isLocked ? '格局已鎖定' : pendingReviewItems.length > 0 ? (fullReview ? `全部待確認 ${totalPendingCount} 項` : `優先核對 ${pendingReviewItems.length} 處`) : totalPendingCount ? '沒有需優先核對的牆線或門窗' : '牆線與門窗皆已確認'}</p>
+                  <p className="mt-0.5 text-xs text-body">
                     {pendingReviewItems.length > 0
                       ? `待確認牆線 ${visibleWallCount} · 門窗 ${pendingReviewItems.length - visibleWallCount}`
                       : totalPendingCount ? '可先查看 3D，完整檢查後才能鎖定格局' : `已確認牆線 ${layout.walls.length} 段 · 門窗 ${layout.openings.length} 處`}
                   </p>
                 </div>
               </div>
-              {!isLocked && pendingReviewItems.length > 0 && <span className="text-xs font-bold text-amber-200">{activePendingItem ? `${activePendingIndex + 1}/${pendingReviewItems.length}` : '尚未開始'}</span>}
+              {!isLocked && pendingReviewItems.length > 0 && <span className="text-xs font-bold text-amber-200 light:text-amber-900">{activePendingItem ? `${activePendingIndex + 1}/${pendingReviewItems.length}` : '尚未開始'}</span>}
             </div>
             {!isLocked && totalPendingCount > 0 && (
-              <button type="button" className="mt-2 py-1 text-xs font-medium text-teal-200 hover:underline"
+              <button type="button" className="mt-2 py-1 text-xs font-medium text-teal-200 light:text-teal-900 hover:underline"
                 aria-pressed={fullReview} onClick={() => setFullReview(value => !value)}>
                 {fullReview ? '只看需優先核對的項目' : `完整檢查（${totalPendingCount} 項待確認）`}
               </button>
@@ -1349,7 +1349,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 <button
                   type="button"
                   onClick={() => setShowPendingOnly(value => !value)}
-                  className={`flex items-center gap-1 rounded-lg border px-2 py-2 text-xs font-bold ${showPendingOnly ? 'border-amber-400 bg-amber-400/15 text-amber-100' : 'border-neutral-700 text-neutral-400 hover:text-white'}`}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-2 text-xs font-bold ${showPendingOnly ? 'border-amber-400 bg-amber-400/15 text-amber-100 light:text-amber-900' : 'border-edge text-muted hover:text-ink'}`}
                   title={showPendingOnly ? '顯示全部標記' : '隱藏已確認標記'}
                 >
                   <ListFilter size={11} />{showPendingOnly ? '全部' : '篩選'}
@@ -1357,10 +1357,10 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               </div>
             )}
             {!isLocked && activePendingItem && (
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-neutral-950/55 px-2 py-1.5">
-                <button type="button" onClick={() => movePendingSelection(-1)} disabled={activePendingIndex <= 0} className="text-xs text-neutral-400 hover:text-white disabled:opacity-30">上一項</button>
-                <span className="truncate text-xs font-bold text-amber-100">目前：{activePendingItem.label}</span>
-                <button type="button" onClick={() => movePendingSelection(1)} disabled={activePendingIndex >= pendingReviewItems.length - 1} className="text-xs text-neutral-400 hover:text-white disabled:opacity-30">下一項</button>
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-canvas/55 px-2 py-1.5">
+                <button type="button" onClick={() => movePendingSelection(-1)} disabled={activePendingIndex <= 0} className="text-xs text-muted hover:text-ink disabled:opacity-30">上一項</button>
+                <span className="truncate text-xs font-bold text-amber-100 light:text-amber-900">目前：{activePendingItem.label}</span>
+                <button type="button" onClick={() => movePendingSelection(1)} disabled={activePendingIndex >= pendingReviewItems.length - 1} className="text-xs text-muted hover:text-ink disabled:opacity-30">下一項</button>
               </div>
             )}
           </div>
@@ -1370,13 +1370,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3">
             <div className="mb-2 flex items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-bold text-indigo-100">編輯格局</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-neutral-500">可直接選擇想調整的項目。</p>
+                <p className="text-xs font-bold text-indigo-100 light:text-indigo-900">編輯格局</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-subtle">可直接選擇想調整的項目。</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAdvancedTools(value => !value)}
-                className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${showAdvancedTools ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100' : 'border-neutral-700 text-neutral-500 hover:text-white'}`}
+                className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors ${showAdvancedTools ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100 light:text-indigo-900' : 'border-edge text-subtle hover:text-ink'}`}
               >
                 <SlidersHorizontal size={11} />進階
               </button>
@@ -1393,9 +1393,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   type="button"
                   key={step.key}
                   onClick={() => setGuideStep(step.key)}
-                  className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${guideStep === step.key ? 'bg-white text-black' : 'bg-neutral-950 text-neutral-500 hover:text-white'}`}
+                  className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${guideStep === step.key ? 'bg-primary text-on-primary' : 'bg-canvas text-subtle hover:text-ink'}`}
                 >
-                  {step.done && <CheckCircle2 size={11} className={guideStep === step.key ? 'text-emerald-600' : 'text-emerald-400'} />}
+                  {step.done && <CheckCircle2 size={11} className={guideStep === step.key ? 'text-emerald-600' : 'text-emerald-400 light:text-emerald-900'} />}
                   {step.label}
                 </button>
               ))}
@@ -1404,17 +1404,17 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
           {visibleIssues.length > 0 && (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 p-3">
-              <p className="mb-2 text-xs font-bold text-amber-200">這個步驟需要注意</p>
+              <p className="mb-2 text-xs font-bold text-amber-200 light:text-amber-900">這個步驟需要注意</p>
               <div className="space-y-2">
                 {visibleIssues.slice(0, Math.max(5, visibleIssues.filter(i=>i.referencePx).length)).map(issue => (
                   <button
                     key={issue.id}
                     type="button"
                     onClick={() => handleIssueSelection(issue)}
-                    className="block w-full rounded-md border border-neutral-800/80 bg-neutral-950/65 px-2.5 py-2 text-left"
+                    className="block w-full rounded-md border border-line/80 bg-canvas/65 px-2.5 py-2 text-left"
                   >
-                    <span className="block text-xs font-bold text-neutral-200">{issue.title}</span>
-                    <span className="mt-0.5 block text-xs leading-relaxed text-neutral-300">{issue.detail}</span>
+                    <span className="block text-xs font-bold text-ink">{issue.title}</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-body">{issue.detail}</span>
                   </button>
                 ))}
               </div>
@@ -1422,14 +1422,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
           )}
 
           {/* Scale calibration */}
-          <div className={`${guideStep === 'scale' ? '' : 'hidden'} rounded-lg border border-neutral-800 bg-neutral-900/60 p-3`}>
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold text-neutral-200">
-              <Ruler size={14} className="text-cyan-300" />比例校正
+          <div className={`${guideStep === 'scale' ? '' : 'hidden'} rounded-lg border border-line bg-panel/60 p-3`}>
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold text-ink">
+              <Ruler size={14} className="text-cyan-300 light:text-cyan-900" />比例校正
             </div>
             {layout.dimensionHint && onCalibrateByPixelDistance && (
-              <div className="mb-3 rounded-lg bg-emerald-950 p-3 text-xs leading-relaxed text-emerald-100">
+              <div className="mb-3 rounded-lg bg-emerald-950 light:bg-emerald-100 p-3 text-xs leading-relaxed text-emerald-100 light:text-emerald-900">
                 圖面標註 {layout.dimensionHint.lengths.join(' + ')}。請核對綠線兩端與單位。
-                <button className="mt-2 w-full rounded bg-emerald-700 p-2 font-bold" onClick={()=>{
+                <button className="mt-2 w-full rounded bg-emerald-700 text-white p-2 font-bold" onClick={()=>{
                   const {ticks,lengths}=layout.dimensionHint!;
                   onCalibrateByPixelDistance(ticks[ticks.length-1]-ticks[0],lengths.reduce((a,b)=>a+b));
                   setGuideStep('room');
@@ -1446,25 +1446,25 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   setAddWallMode(false);
                   setRoomDrawMode(false);
                 }}
-                className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold ${calibrationPointMode ? 'border-yellow-400 bg-yellow-400/15 text-yellow-100' : 'border-cyan-500/30 bg-neutral-950 text-cyan-200 hover:border-cyan-400'}`}
+                className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold ${calibrationPointMode ? 'border-yellow-400 bg-yellow-400/15 text-yellow-100 light:text-yellow-900' : 'border-cyan-500/30 bg-canvas text-cyan-200 light:text-cyan-900 hover:border-cyan-400'}`}
               >
                 <MousePointer2 size={12} />{calibrationPointMode ? '取消兩點校正' : '在圖上點兩點校正'}
               </button>
             )}
             {calibrationPointMode ? (
-              <div className="space-y-1 text-xs text-neutral-500">
+              <div className="space-y-1 text-xs text-subtle">
                 <p>依序點選尺寸線的兩端，再輸入實際距離。</p>
-                <p className="font-mono text-yellow-200">已選 {calibrationPoints.length}/2 點{calibrationPixelDistance > 0 ? ` · 圖上 ${Math.round(calibrationPixelDistance)} px` : ''}</p>
+                <p className="font-mono text-yellow-200 light:text-yellow-900">已選 {calibrationPoints.length}/2 點{calibrationPixelDistance > 0 ? ` · 圖上 ${Math.round(calibrationPixelDistance)} px` : ''}</p>
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2 text-xs text-neutral-500">
+                <div className="flex items-center justify-between gap-2 text-xs text-subtle">
                   <span>目前選取</span>
-                  <span className="font-mono text-neutral-300">{selectedWall?.id ?? '—'}</span>
+                  <span className="font-mono text-body">{selectedWall?.id ?? '—'}</span>
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-neutral-500">
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-subtle">
                   <span>估算長度</span>
-                  <span className="font-mono text-neutral-300">{selectedWallLength ? `${Math.round(selectedWallLength)} cm` : '—'}</span>
+                  <span className="font-mono text-body">{selectedWallLength ? `${Math.round(selectedWallLength)} cm` : '—'}</span>
                 </div>
               </>
             )}
@@ -1476,26 +1476,26 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 onChange={e => setKnownLengthCm(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && (calibrationPointMode ? handlePointCalibration() : handleCalibrate())}
                 placeholder="實際 cm"
-                className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs text-white outline-none transition-colors placeholder:text-neutral-600 focus:border-cyan-500/70 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink outline-none transition-colors placeholder:text-subtle focus:border-cyan-500/70 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
               <button
                 onClick={calibrationPointMode ? handlePointCalibration : handleCalibrate}
                 disabled={calibrationPointMode ? !canCalibratePoints : !canCalibrate}
-                className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-neutral-200 disabled:bg-neutral-800 disabled:text-neutral-500"
+                className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-primary-hover disabled:bg-control disabled:text-subtle"
               >套用</button>
             </div>
           </div>
 
           {/* Room boundary */}
           <div className={`${guideStep === 'room' ? '' : 'hidden'} rounded-lg border border-violet-500/25 bg-violet-500/8 p-3`}>
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold text-violet-200">
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold text-violet-200 light:text-violet-900">
               <ScanLine size={14} />目標房間範圍
             </div>
             {layout.rooms.length>0 && <div className="mb-4 space-y-2">
-              <p className="text-xs text-neutral-400">點選區域以核對原圖。面積沿牆中心線估算，開放式客餐廳可能合為一區。</p>
+              <p className="text-xs text-muted">點選區域以核對原圖。面積沿牆中心線估算，開放式客餐廳可能合為一區。</p>
               {layout.rooms.map((room,index)=>(
                 <div key={room.id} onClick={()=>setFocusRoom(room.id)} onFocus={()=>setFocusRoom(room.id)}
-                  className={`rounded-lg border p-2 text-xs ${focusRoom===room.id?'border-violet-400':'border-neutral-800'}`}>
+                  className={`rounded-lg border p-2 text-xs ${focusRoom===room.id?'border-violet-400':'border-line'}`}>
                   <div className="flex items-center gap-2">
                     <input key={room.id+room.name} aria-label={`區域 ${index+1} 名稱`} defaultValue={room.name}
                       onBlur={event=>{
@@ -1503,12 +1503,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                         if(name && name!==room.name) onUpdateRoom(room.id,{name});
                         else event.target.value=room.name;
                       }} onKeyDown={event=>{if(event.key==='Enter') event.currentTarget.blur();}}
-                      className="min-w-0 flex-1 rounded bg-neutral-900 p-1.5 text-white"/>
+                      className="min-w-0 flex-1 rounded bg-panel p-1.5 text-ink"/>
                     <span>約 {room.areaSqM?.toFixed(1) ?? '—'} m²</span>
                     <button title="刪除房間範圍" onClick={()=>onRemoveRoom?.(room.id)}><Trash2 size={13}/></button>
                   </div>
                   <div className="mt-2 flex gap-2">
-                    <select aria-label={`區域 ${index+1} 用途`} className="min-w-0 flex-1 rounded bg-neutral-900 p-1.5" value={room.type ?? 'unknown'}
+                    <select aria-label={`區域 ${index+1} 用途`} className="min-w-0 flex-1 rounded bg-panel p-1.5" value={room.type ?? 'unknown'}
                       onChange={event=>{
                         const type=event.target.value as EmptySpaceRoom['type'];
                         const label=event.target.selectedOptions[0].text;
@@ -1519,7 +1519,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                       <option value="corridor">走道</option><option value="storage">儲物間</option><option value="laundry">洗衣區</option>
                     </select>
                     <button onClick={()=>onUpdateRoom(room.id,{reviewStatus:room.reviewStatus==='pending'?'confirmed':'pending'})}
-                      className={room.reviewStatus==='pending'?'rounded bg-violet-600 px-2 text-white':'text-emerald-300'}>
+                      className={room.reviewStatus==='pending'?'rounded bg-violet-600 px-2 text-white':'text-emerald-300 light:text-emerald-900'}>
                       {room.reviewStatus==='pending'?'確認邊界':'已確認'}
                     </button>
                   </div>
@@ -1531,7 +1531,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 value={roomDraftName}
                 onChange={event => setRoomDraftName(event.target.value)}
                 aria-label="房間名稱"
-                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-violet-500"
+                className="min-w-0 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink outline-none focus:border-violet-500"
               />
               <select
                 value={roomDraftType}
@@ -1540,12 +1540,12 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   setRoomDraftType(type);
                   setRoomDraftName(ROOM_TYPE_LABELS[type].split(' ')[0]);
                 }}
-                className="min-w-0 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-violet-500"
+                className="min-w-0 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink outline-none focus:border-violet-500"
               >
                 {Object.values(RoomType).map(type => <option key={type} value={type}>{ROOM_TYPE_LABELS[type]}</option>)}
               </select>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
+            <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-line bg-canvas p-1">
               {([
                 { key: 'rectangle' as const, label: '矩形房間' },
                 { key: 'polygon' as const, label: '不規則房間' },
@@ -1558,20 +1558,20 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     setRoomDrawMode(false);
                     setRoomPolygonPoints([]);
                   }}
-                  className={`rounded-md px-2 py-1.5 text-xs font-bold ${roomDrawShape === option.key ? 'bg-violet-500/25 text-violet-100' : 'text-neutral-500 hover:text-white'}`}
+                  className={`rounded-md px-2 py-1.5 text-xs font-bold ${roomDrawShape === option.key ? 'bg-violet-500/25 text-violet-100 light:text-violet-900' : 'text-subtle hover:text-ink'}`}
                 >{option.label}</button>
               ))}
             </div>
             {layout.rooms.length === 0 && roomSuggestions.length > 0 && onAddRoom && (
               <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 p-2">
-                <p className="text-xs font-bold text-emerald-200">偵測到 {roomSuggestions.length} 個封閉房間候選</p>
+                <p className="text-xs font-bold text-emerald-200 light:text-emerald-900">偵測到 {roomSuggestions.length} 個封閉房間候選</p>
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
                   {roomSuggestions.map((suggestion, index) => (
                     <button
                       type="button"
                       key={`${index}-${suggestion.polygon.map(point => `${Math.round(point.x)}:${Math.round(point.y)}`).join('|')}`}
                       onClick={() => setSelectedRoomSuggestionIndex(index)}
-                      className={`rounded-md border px-2 py-1.5 text-left text-xs ${selectedRoomSuggestionIndex === index ? 'border-emerald-300 bg-emerald-500/20 text-white' : 'border-emerald-500/25 bg-neutral-950 text-emerald-100 hover:border-emerald-400'}`}
+                      className={`rounded-md border px-2 py-1.5 text-left text-xs ${selectedRoomSuggestionIndex === index ? 'border-emerald-300 bg-emerald-500/20 text-ink' : 'border-emerald-500/25 bg-canvas text-emerald-100 light:text-emerald-900 hover:border-emerald-400'}`}
                     >候選 {index + 1} · {suggestion.areaSqM.toFixed(1)} m²</button>
                   ))}
                 </div>
@@ -1585,7 +1585,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               </div>
             )}
             {layout.rooms.length === 0 && onAddRoom && (
-              <button type="button" onClick={addSuggestedOuterRoom} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2 py-2 text-xs font-bold text-violet-100 hover:border-violet-400">
+              <button type="button" onClick={addSuggestedOuterRoom} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2 py-2 text-xs font-bold text-violet-100 light:text-violet-900 hover:border-violet-400">
                 <ScanLine size={12} />先用牆線外框建立房間草稿
               </button>
             )}
@@ -1598,34 +1598,34 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 setPendingPx(null);
                 setRoomPolygonPoints([]);
               }}
-              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${roomDrawMode ? 'border-violet-400 bg-violet-500/20 text-violet-100' : 'border-violet-500/30 bg-neutral-950 text-violet-300 hover:border-violet-400'}`}
+              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${roomDrawMode ? 'border-violet-400 bg-violet-500/20 text-violet-100 light:text-violet-900' : 'border-violet-500/30 bg-canvas text-violet-300 light:text-violet-900 hover:border-violet-400'}`}
             >
               {roomDrawMode ? <X size={12} /> : <ScanLine size={12} />}
               {roomDrawMode ? '取消繪製' : roomDrawShape === 'rectangle' ? '拖曳框選房間' : '逐點描繪房間'}
             </button>
             {roomDrawMode && (
-              <p className="mt-2 text-center text-xs text-violet-300/70">
+              <p className="mt-2 text-center text-xs text-violet-300 light:text-violet-900">
                 {roomDrawShape === 'rectangle' ? '從房間一角拖到對角。' : `依牆角逐點點選，目前 ${roomPolygonPoints.length} 點。`}
               </p>
             )}
             {roomDrawMode && roomDrawShape === 'polygon' && roomPolygonPoints.length >= 3 && (
-              <button type="button" onClick={commitPolygonRoom} className="mt-2 w-full rounded-lg bg-violet-500 px-2 py-2 text-xs font-bold text-white hover:bg-violet-400">
+              <button type="button" onClick={commitPolygonRoom} className="mt-2 w-full rounded-lg bg-violet-700 px-2 py-2 text-xs font-bold text-white hover:bg-violet-800">
                 完成房間邊界
               </button>
             )}
           </div>
 
           {/* Wall operations */}
-          <div className={`${guideStep === 'walls' ? '' : 'hidden'} rounded-lg border border-neutral-800 bg-neutral-900/60 p-3`}>
-            <p className="mb-2 text-xs font-bold text-neutral-200">牆線操作</p>
+          <div className={`${guideStep === 'walls' ? '' : 'hidden'} rounded-lg border border-line bg-panel/60 p-3`}>
+            <p className="mb-2 text-xs font-bold text-ink">牆線操作</p>
 
             {onAddWall && showAdvancedTools && (
               <button
                 onClick={() => addWallMode ? setAddWallMode(false) : (setAddWallMode(true), setAddMode(false), setPendingPx(null))}
                 className={`mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
                   addWallMode
-                    ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-300 hover:border-cyan-400/60'
-                    : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
+                    ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-300 light:text-cyan-900 hover:border-cyan-400/60'
+                    : 'border-edge bg-panel text-muted hover:border-subtle/50 hover:text-ink'
                 }`}
               >
                 {addWallMode ? <X size={12} /> : <Plus size={12} />}
@@ -1633,14 +1633,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               </button>
             )}
             {addWallMode && (
-              <p className="mb-2 text-center text-xs leading-relaxed text-cyan-400/70">
+              <p className="mb-2 text-center text-xs leading-relaxed text-cyan-400 light:text-cyan-900">
                 按住拖曳畫出新牆線（自動吸附水平/垂直）<br />
-                <span className="text-cyan-400/50">Esc 可退出</span>
+                <span className="text-cyan-400 light:text-cyan-900">Esc 可退出</span>
               </p>
             )}
 
             {selectedWall && onUpdateWall && !addWallMode && (
-              <p className="mb-2 text-center text-xs leading-relaxed text-neutral-500">
+              <p className="mb-2 text-center text-xs leading-relaxed text-subtle">
                 拖曳牆身可整條移動，拖曳黃點調整端點，拖曳紫點調整彎折
               </p>
             )}
@@ -1651,7 +1651,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   onReviewWall(selectedWall.id);
                   advanceAfterReview('wall', selectedWall.id);
                 }}
-                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 text-xs font-bold text-emerald-200 hover:border-emerald-400"
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 text-xs font-bold text-emerald-200 light:text-emerald-900 hover:border-emerald-400"
               >
                 <BadgeCheck size={12} />正確，確認並看下一項
               </button>
@@ -1660,7 +1660,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <button
                 type="button"
                 onClick={onConfirmAllWalls}
-                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-xs font-bold text-neutral-300 hover:border-emerald-500/50 hover:text-emerald-200"
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-edge bg-canvas px-2 py-2 text-xs font-bold text-body hover:border-emerald-500/50 hover:text-emerald-200 light:hover:text-emerald-900"
               >
                 <CheckCircle2 size={12} />全部牆線都正確
               </button>
@@ -1670,7 +1670,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <div className="mb-2 flex gap-1.5">
                 <button
                   onClick={handleAddControlPoint}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/10 px-2 py-1.5 text-xs font-bold text-violet-300 transition-colors hover:border-violet-400/40 hover:bg-violet-500/15"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/10 px-2 py-1.5 text-xs font-bold text-violet-300 light:text-violet-900 transition-colors hover:border-violet-400/40 hover:bg-violet-500/15"
                   title="在中間加入彎折點"
                 >
                   <GitBranch size={11} />加入彎折
@@ -1678,7 +1678,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 {(selectedWall.pixel?.controlPoints?.length ?? 0) > 0 && (
                   <button
                     onClick={handleRemoveControlPoints}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-400 transition-colors hover:border-neutral-600 hover:text-white"
+                    className="flex items-center justify-center gap-1 rounded-lg border border-edge bg-panel px-2 py-1.5 text-xs text-muted transition-colors hover:border-subtle/50 hover:text-ink"
                     title="移除所有彎折點，恢復直線"
                   >
                     <X size={11} />拉直
@@ -1695,7 +1695,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   advanceAfterReview('wall', wallId);
                 }}
                 disabled={!selectedWall}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 light:text-red-900 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
               >
                 <Trash2 size={13} />刪除選取牆線
               </button>
@@ -1703,20 +1703,20 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <button
               type="button"
               onClick={() => setGuideStep('openings')}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-black hover:bg-neutral-200"
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary hover:bg-primary-hover"
             >
               牆線看起來正確，下一步 <ArrowRight size={12} />
             </button>
           </div>
 
           {/* Opening management */}
-          <div className={`${guideStep === 'openings' ? '' : 'hidden'} rounded-lg border border-neutral-800 bg-neutral-900/60 p-3`}>
+          <div className={`${guideStep === 'openings' ? '' : 'hidden'} rounded-lg border border-line bg-panel/60 p-3`}>
             <div className="mb-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-200">
-                <DoorOpen size={13} className="text-emerald-400" />開口管理
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <DoorOpen size={13} className="text-emerald-400 light:text-emerald-900" />開口管理
               </div>
               {isAIDetectingDoors && (
-                <span className="flex items-center gap-1 text-xs text-indigo-400">
+                <span className="flex items-center gap-1 text-xs text-indigo-400 light:text-indigo-900">
                   <RefreshCw size={10} className="animate-spin" />AI 偵測中
                 </span>
               )}
@@ -1727,7 +1727,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 type="button"
                 onClick={() => void onAIDetectOpenings()}
                 disabled={isAIDetectingDoors}
-                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2 py-2 text-xs font-bold text-indigo-200 transition-colors hover:border-indigo-400/50 disabled:opacity-50"
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2 py-2 text-xs font-bold text-indigo-200 light:text-indigo-900 transition-colors hover:border-indigo-400/50 disabled:opacity-50"
               >
                 <ScanLine size={12} />{isAIDetectingDoors ? 'AI 偵測中…' : 'AI 輔助找門窗候選'}
               </button>
@@ -1737,7 +1737,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <button
                 type="button"
                 onClick={onClearDetectedOpenings}
-                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-xs text-neutral-400 transition-colors hover:border-red-500/40 hover:text-red-200"
+                className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-edge bg-canvas px-2 py-2 text-xs text-muted transition-colors hover:border-red-500/40 hover:text-red-200 light:hover:text-red-900"
               >
                 <Trash2 size={12} />清除自動偵測候選
               </button>
@@ -1754,8 +1754,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               onClick={() => addMode ? (setAddMode(false), setPendingPx(null)) : (setAddMode(true), setAddWallMode(false))}
               className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
                 addMode
-                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-300 hover:border-amber-400/60'
-                  : 'border-neutral-700 bg-neutral-900 text-neutral-400 hover:border-neutral-600 hover:text-white'
+                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-300 light:text-amber-900 hover:border-amber-400/60'
+                  : 'border-edge bg-panel text-muted hover:border-subtle/50 hover:text-ink'
               }`}
             >
               {addMode ? <X size={12} /> : <MousePointer2 size={12} />}
@@ -1763,34 +1763,34 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             </button>
 
             {addMode && !pendingPx && (
-              <p className="mt-2 text-center text-xs leading-relaxed text-neutral-500">
+              <p className="mt-2 text-center text-xs leading-relaxed text-subtle">
                 點選平面圖上的門口位置<br />
-                <span className="text-amber-400/60">Esc 可退出</span>
+                <span className="text-amber-400 light:text-amber-900">Esc 可退出</span>
               </p>
             )}
 
             {addMode && pendingPx && (
               <div className="mt-2.5 space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-amber-300/90">設定開口資訊</p>
-                  <button onClick={() => setPendingPx(null)} className="text-neutral-500 hover:text-white"><X size={11} /></button>
+                  <p className="text-xs font-bold text-amber-300 light:text-amber-900">設定開口資訊</p>
+                  <button onClick={() => setPendingPx(null)} className="text-subtle hover:text-ink"><X size={11} /></button>
                 </div>
-                <div className="grid grid-cols-2 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-canvas p-1">
                   {([{ value: 'door' as const, label: '門口' }, { value: 'window' as const, label: '窗戶' }]).map(option => (
-                    <button key={option.value} type="button" onClick={() => { setPendingOpeningType(option.value); setPendingWidth(option.value === 'door' ? '90' : '120'); }} className={`rounded px-2 py-1 text-xs font-bold ${pendingOpeningType === option.value ? 'bg-amber-400 text-black' : 'text-neutral-500 hover:text-white'}`}>{option.label}</button>
+                    <button key={option.value} type="button" onClick={() => { setPendingOpeningType(option.value); setPendingWidth(option.value === 'door' ? '90' : '120'); }} className={`rounded px-2 py-1 text-xs font-bold ${pendingOpeningType === option.value ? 'bg-amber-400 text-black' : 'text-subtle hover:text-ink'}`}>{option.label}</button>
                   ))}
                 </div>
                 <div className="flex gap-1.5">
                   <button onClick={() => setPendingOrientation('H')}
-                    className={`flex-1 rounded py-1 text-xs font-bold transition-colors ${pendingOrientation === 'H' ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-500 hover:text-white'}`}>
+                    className={`flex-1 rounded py-1 text-xs font-bold transition-colors ${pendingOrientation === 'H' ? 'bg-amber-400 text-black' : 'bg-control text-subtle hover:text-ink'}`}>
                     水平牆
                   </button>
                   <button onClick={() => setPendingOrientation('V')}
-                    className={`flex-1 rounded py-1 text-xs font-bold transition-colors ${pendingOrientation === 'V' ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-500 hover:text-white'}`}>
+                    className={`flex-1 rounded py-1 text-xs font-bold transition-colors ${pendingOrientation === 'V' ? 'bg-amber-400 text-black' : 'bg-control text-subtle hover:text-ink'}`}>
                     垂直牆
                   </button>
                 </div>
-                <p className={`text-xs leading-relaxed ${pendingSnap ? 'text-neutral-500' : 'text-orange-400'}`}>
+                <p className={`text-xs leading-relaxed ${pendingSnap ? 'text-subtle' : 'text-orange-400 light:text-orange-900'}`}>
                   {pendingSnap
                     ? `將貼齊牆線 ${pendingSnap.wall.id}（圖上橘色標記＝實際落點，若非預期請改點旁邊或切換水平/垂直）`
                     : '附近沒有可貼齊的牆線，將以原始點座標放置（不會嵌入牆體）'}
@@ -1802,9 +1802,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                     onChange={e => setPendingWidth(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleConfirmAddOpening()}
                     placeholder="寬度"
-                    className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-400/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="min-w-0 flex-1 rounded border border-edge bg-canvas px-2 py-1.5 text-xs text-ink outline-none focus:border-amber-400/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
-                  <span className="text-xs text-neutral-500">cm</span>
+                  <span className="text-xs text-subtle">cm</span>
                   <button
                     onClick={handleConfirmAddOpening}
                     disabled={!onAddOpening}
@@ -1822,13 +1822,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 {selectedOpening ? (
                   <div className="space-y-2">
                     {onUpdateOpening && (
-                      <div className="grid grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2">
-                        <label className="text-xs text-neutral-500">類型
-                          <select value={selectedOpening.type} onChange={event => onUpdateOpening(selectedOpening.id, { type: event.target.value as 'door' | 'window', heightCm: undefined, sillHeightCm: event.target.value === 'window' ? (selectedOpening.sillHeightCm ?? 90) : undefined })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white">
+                      <div className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-canvas/70 p-2">
+                        <label className="text-xs text-subtle">類型
+                          <select value={selectedOpening.type} onChange={event => onUpdateOpening(selectedOpening.id, { type: event.target.value as 'door' | 'window', heightCm: undefined, sillHeightCm: event.target.value === 'window' ? (selectedOpening.sillHeightCm ?? 90) : undefined })} className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink">
                             <option value="door">門口</option><option value="window">窗戶</option>
                           </select>
                         </label>
-                        <label className="text-xs text-neutral-300">{selectedOpening.type === 'door' ? '門洞高度' : '窗洞高度'}（cm）
+                        <label className="text-xs text-body">{selectedOpening.type === 'door' ? '門洞高度' : '窗洞高度'}（cm）
                           <input key={selectedOpening.id + '-height-' + selectedOpening.type + selectedOpening.heightCm}
                             type="number" min="10" max="600" step="0.1" disabled={layout.locked}
                             placeholder={String(elevation.height)} defaultValue={selectedOpening.heightCm ?? ''}
@@ -1840,44 +1840,44 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                               } else if (n >= 10 && n <= 600 && n !== selectedOpening.heightCm) {
                                 onUpdateOpening(selectedOpening.id, { heightCm: +n.toFixed(1) });
                               } else e.currentTarget.value = String(selectedOpening.heightCm ?? '');
-                            }} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white placeholder:text-neutral-400" />
+                            }} className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink placeholder:text-muted" />
                         </label>
-                        <label className="text-xs text-neutral-300">開口寬度（cm）
+                        <label className="text-xs text-body">開口寬度（cm）
                           <input key={selectedOpening.id + '-' + selectedOpening.widthCm} type="number" min="20" max="500" step="0.1" defaultValue={+selectedOpening.widthCm.toFixed(1)}
                             onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                             onBlur={e => {
                               const n = e.currentTarget.valueAsNumber;
                               if (n >= 20 && n <= 500 && n !== +selectedOpening.widthCm.toFixed(1)) onUpdateOpening(selectedOpening.id, {widthCm:n});
                               else e.currentTarget.value = String(+selectedOpening.widthCm.toFixed(1));
-                            }} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
+                            }} className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink" />
                         </label>
-                        <p className="col-span-2 text-xs leading-5 text-neutral-300">
+                        <p className="col-span-2 text-xs leading-5 text-body">
                           {elevation.measured ? '已指定高度，清空可恢復預設。' : '高度採用預設值，可填入實測值。'}
-                          {elevation.clipped && <span role="alert" className="block text-amber-200">
+                          {elevation.clipped && <span role="alert" className="block text-amber-200 light:text-amber-900">
                             開口頂端超過牆高 {wallHeightCm} cm，{elevation.head - elevation.sill < 10 ? '無法建立開口。' : '模型僅顯示至牆頂。'}
                           </span>}
                         </p>
                         {selectedOpening.type === 'door' && (
-                          <div className="col-span-2 rounded-lg bg-teal-950/60 p-2 text-xs text-teal-100">
+                          <div className="col-span-2 rounded-lg bg-teal-950/60 light:bg-teal-100 p-2 text-xs text-teal-100 light:text-teal-900">
                             {passage === null ? '開口重疊或超過牆端，請核對位置。' :
                               <>模型淨寬約 {+passage.width.toFixed(1)} cm · 淨高約 {+passage.height.toFixed(1)} cm{passage.height < 180 ? ' · 淨高不足 180 cm，漫遊無法通過' : passage.width < 75 && ' · 偏窄，請核對比例與現場尺寸'}</>}
                             <div className="mt-2 flex items-center gap-1">
                               <span>試調門洞</span>
                               {[85,90,100].map(n => <button key={n} disabled={layout.locked}
                                 onClick={() => onUpdateOpening(selectedOpening.id,{widthCm:n})}
-                                className="rounded bg-teal-900 px-2 py-1.5 hover:bg-teal-700">{n} cm</button>)}
+                                className="rounded bg-teal-900 light:bg-teal-200 px-2 py-1.5 hover:bg-teal-700 light:hover:bg-teal-300">{n} cm</button>)}
                             </div>
                           </div>
                         )}
                         {selectedOpening.type === 'door' ? (
                           <>
-                            <label className="text-xs text-neutral-500">形式
-                              <select value={selectedOpening.openingStyle ?? 'swing'} onChange={event => onUpdateOpening(selectedOpening.id, { openingStyle: event.target.value as 'swing' | 'sliding' | 'open' })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"><option value="swing">平開門</option><option value="sliding">拉門</option><option value="open">開放入口</option></select>
+                            <label className="text-xs text-subtle">形式
+                              <select value={selectedOpening.openingStyle ?? 'swing'} onChange={event => onUpdateOpening(selectedOpening.id, { openingStyle: event.target.value as 'swing' | 'sliding' | 'open' })} className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink"><option value="swing">平開門</option><option value="sliding">拉門</option><option value="open">開放入口</option></select>
                             </label>
                             {(selectedOpening.openingStyle ?? 'swing') === 'swing' && (
                               <>
-                                <label className="text-xs text-neutral-300">鉸鏈位置
-                                  <select className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"
+                                <label className="text-xs text-body">鉸鏈位置
+                                  <select className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink"
                                     value={selectedOpening.swingDirection ?? 'unknown'}
                                     onChange={event => onUpdateOpening(selectedOpening.id, {
                                       swingDirection: event.target.value as EmptySpaceOpening['swingDirection'],
@@ -1887,8 +1887,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                                     <option value="right">{planDirection(selectedOpening.rotation)}端</option>
                                   </select>
                                 </label>
-                                <label className="col-span-2 text-xs text-neutral-300">開門方向（依圖面）
-                                  <select className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white"
+                                <label className="col-span-2 text-xs text-body">開門方向（依圖面）
+                                  <select className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink"
                                     value={selectedOpening.swingSide ?? ''}
                                     onChange={e => onUpdateOpening(selectedOpening.id, {
                                       swingSide: e.target.value === '' ? undefined : e.target.value === '1' ? 1 : -1,
@@ -1903,8 +1903,8 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                             )}
                           </>
                         ) : (
-                          <label className="text-xs text-neutral-300">窗台高度（cm）
-                            <input type="number" min="0" max="600" disabled={layout.locked} value={selectedOpening.sillHeightCm ?? 90} onChange={event => onUpdateOpening(selectedOpening.id, { sillHeightCm: Math.min(600, Math.max(0, Number(event.target.value) || 0)) })} className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-white" />
+                          <label className="text-xs text-body">窗台高度（cm）
+                            <input type="number" min="0" max="600" disabled={layout.locked} value={selectedOpening.sillHeightCm ?? 90} onChange={event => onUpdateOpening(selectedOpening.id, { sillHeightCm: Math.min(600, Math.max(0, Number(event.target.value) || 0)) })} className="mt-1 w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink" />
                           </label>
                         )}
                       </div>
@@ -1916,7 +1916,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                           onReviewOpening(selectedOpening.id);
                           advanceAfterReview('opening', selectedOpening.id);
                         }}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 text-xs font-bold text-emerald-200 hover:border-emerald-400"
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 text-xs font-bold text-emerald-200 light:text-emerald-900 hover:border-emerald-400"
                       >
                         <BadgeCheck size={12} />正確，確認並看下一項
                       </button>
@@ -1928,14 +1928,14 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                         advanceAfterReview('opening', openingId);
                       }}
                       disabled={!onRemoveOpening}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
+                      className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-200 light:text-red-900 transition-colors hover:border-red-400/40 hover:bg-red-500/15 disabled:opacity-40"
                     >
                       <Trash2 size={13} />刪除選取開口
                     </button>
                   </div>
                 ) : (
-                  <p className="text-center text-xs leading-relaxed text-neutral-500">
-                    點選圖上<span className="text-emerald-400">綠色標記</span>可選取開口<br />
+                  <p className="text-center text-xs leading-relaxed text-subtle">
+                    點選圖上<span className="text-emerald-400 light:text-emerald-900">綠色標記</span>可選取開口<br />
                     {onUpdateOpening && <>直接拖曳標記可自由調整位置</>}
                   </p>
                 )}
@@ -1945,7 +1945,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
               <button
                 type="button"
                 onClick={onConfirmAllOpenings}
-                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-xs font-bold text-neutral-300 hover:border-emerald-500/50 hover:text-emerald-200"
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-edge bg-canvas px-2 py-2 text-xs font-bold text-body hover:border-emerald-500/50 hover:text-emerald-200 light:hover:text-emerald-900"
               >
                 <CheckCircle2 size={12} />全部門窗都正確
               </button>
@@ -1953,7 +1953,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
             <button
               type="button"
               onClick={() => setGuideStep('review')}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-black hover:bg-neutral-200"
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary hover:bg-primary-hover"
             >
               查看檢查結果 <ArrowRight size={12} />
             </button>
@@ -1961,7 +1961,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
           {guideStep === 'review' && (
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3">
-              <p className="text-sm font-bold text-emerald-100">格局確認摘要</p>
+              <p className="text-sm font-bold text-emerald-100 light:text-emerald-900">格局確認摘要</p>
               <div className="mt-3 space-y-2 text-xs">
                 {[
                   ['比例', layout.scale.confidence === 'calibrated' ? '已校正' : '仍為估算'],
@@ -1970,13 +1970,13 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                   ['門窗開口', `${layout.openings.length} 處`],
                   ['待確認', totalPendingCount === 0 ? '全部完成' : `${totalPendingCount} 項`],
                 ].map(([label, value]) => (
-                  <div key={label} className="flex items-center justify-between rounded-lg bg-neutral-950/70 px-2.5 py-2">
-                    <span className="text-neutral-500">{label}</span>
-                    <span className="font-bold text-neutral-200">{value}</span>
+                  <div key={label} className="flex items-center justify-between rounded-lg bg-canvas/70 px-2.5 py-2">
+                    <span className="text-subtle">{label}</span>
+                    <span className="font-bold text-ink">{value}</span>
                   </div>
                 ))}
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-neutral-500">請再看一次圖上的房間邊界與門窗位置；確認後即可進入家具配置。</p>
+              <p className="mt-3 text-xs leading-relaxed text-subtle">請再看一次圖上的房間邊界與門窗位置；確認後即可進入家具配置。</p>
             </div>
           )}
 
@@ -1986,9 +1986,9 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
 
         {/* Confirm footer */}
         {onConfirmLayout && (
-          <div className="flex-shrink-0 border-t border-neutral-800 p-3">
+          <div className="flex-shrink-0 border-t border-line p-3">
             {!canLockLayout && (
-              <div className="text-xs leading-relaxed text-amber-200">
+              <div className="text-xs leading-relaxed text-amber-200 light:text-amber-900">
                 <details className="mb-2"><summary className="cursor-pointer py-1">鎖定格局前還需確認（{completionBlockers.length} 類）</summary>
                   <ul className="mt-1 space-y-0.5">
                     {completionBlockers.map(blocker => <li key={blocker}>• {blocker}</li>)}
@@ -2008,7 +2008,7 @@ export const FloorPlanAnalysisWorkbench: React.FC<FloorPlanAnalysisWorkbenchProp
                 onSetLocked?.(true);
                 onConfirmLayout();
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-xs font-bold text-black transition-colors hover:bg-neutral-200 active:scale-[0.98]"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2.5 text-xs font-bold text-on-primary transition-colors hover:bg-primary-hover active:scale-[0.98]"
             >
               {isLocked ? '格局已鎖定，開始配置家具' : '確認並鎖定格局，開始配置家具'}
               <ArrowRight size={13} />

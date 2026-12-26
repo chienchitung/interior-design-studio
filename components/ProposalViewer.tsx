@@ -138,7 +138,7 @@ function Divider({
         {[after, before].map((src, i) => (
           <div
             key={i}
-            className="pointer-events-none absolute inset-0 bg-[#22211f]"
+            className="pointer-events-none absolute inset-0 bg-viewer"
             style={{ clipPath: i ? `inset(0 ${100 - position}% 0 0)` : undefined }}
           >
             <div
@@ -242,13 +242,13 @@ export function ProposalViewer({ image, label, sources, compare, onClose, onDown
       ref={dialog}
       aria-label="風格提案檢視器"
       onCancel={onClose}
-      className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden border-0 bg-[#22211f] p-0 text-[#f4f1ea] backdrop:bg-black"
+      className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden border-0 bg-viewer p-0 text-ink backdrop:bg-black"
     >
       <div className="relative flex h-full w-full items-center justify-center">
         {showing ? (
           <Divider key={index} source={source} after={image} afterLabel={label} />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-black/80" onClick={onClose}>
+          <div className="flex h-full w-full items-center justify-center bg-viewer" onClick={onClose}>
             <img
               src={image}
               alt={label}

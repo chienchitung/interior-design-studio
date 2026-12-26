@@ -651,16 +651,16 @@ export function Walkthrough({
     }
   };
 
-  const button = 'rounded-xl border border-white/15 bg-neutral-950/85 px-3 py-2 text-xs font-bold text-white shadow-lg backdrop-blur-md transition-colors hover:bg-neutral-800';
+  const button = 'rounded-xl border border-tint/15 bg-canvas/85 px-3 py-2 text-xs font-bold text-ink shadow-lg backdrop-blur-md transition-colors hover:bg-control';
   const cycleSpeed = () => {
     setSpeedLevel((prev) => (prev === 'slow' ? 'normal' : prev === 'normal' ? 'fast' : 'slow'));
   };
 
-  return <div className="pointer-events-none absolute inset-0 text-white">
+  return <div className="pointer-events-none absolute inset-0 text-ink">
     {/* Top-Left: Collapsible Minimap */}
     <div className="pointer-events-auto absolute left-3 top-3 flex flex-col items-start gap-1.5">
       {showMinimap ? (
-        <div className="max-w-[220px] rounded-2xl border border-neutral-700 bg-neutral-950/95 p-2 shadow-2xl backdrop-blur-md">
+        <div className="max-w-[220px] rounded-2xl border border-edge bg-canvas/95 p-2 shadow-2xl backdrop-blur-md">
           <svg
             className="block w-32 cursor-crosshair rounded-lg bg-stone-200 sm:w-40"
             style={{ height: Math.max(68, Math.min(144, 160 * depth / width)) }}
@@ -695,19 +695,19 @@ export function Walkthrough({
               </g>
             </g>
           </svg>
-          <div className="mt-1.5 flex items-center justify-between px-0.5 text-xs text-neutral-200">
+          <div className="mt-1.5 flex items-center justify-between px-0.5 text-xs text-ink">
             <span>點地圖或房間前往</span>
             <button
               type="button"
               onClick={() => setShowMinimap(false)}
-              className="rounded px-1.5 py-0.5 text-neutral-300 hover:bg-white/15 hover:text-white"
+              className="rounded px-1.5 py-0.5 text-body hover:bg-tint/15 hover:text-ink"
               title="收合小地圖"
             >
               收合
             </button>
           </div>
           {layout.rooms.length > 1 && (
-            <div className="mt-1.5 flex flex-wrap gap-1 border-t border-neutral-800 pt-1.5">
+            <div className="mt-1.5 flex flex-wrap gap-1 border-t border-line pt-1.5">
               {layout.rooms.map((room) => (
                 <button
                   key={room.id}
@@ -715,8 +715,8 @@ export function Walkthrough({
                   onClick={() => jumpToRoomRef.current(room.id)}
                   className={`rounded-lg px-2 py-1 text-xs font-semibold transition-colors ${
                     currentRoomId === room.id
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-neutral-800 text-neutral-200 hover:bg-neutral-700 hover:text-white'
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-control text-ink hover:bg-control-hover hover:text-ink'
                   }`}
                 >
                   {room.name}
@@ -736,7 +736,7 @@ export function Walkthrough({
     <div className="pointer-events-auto absolute right-3 top-3 flex items-center gap-2">
       <button
         type="button"
-        className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-950/50 transition-colors hover:bg-indigo-500 disabled:opacity-50"
+        className="rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-on-primary shadow-lg transition-colors hover:bg-primary-hover disabled:opacity-50"
         disabled={Boolean(capture)}
         onClick={snapshot}
       >
@@ -767,36 +767,36 @@ export function Walkthrough({
 
       {/* Subtle warning toast if blocked */}
       {hint && (
-        <div className="pointer-events-none max-w-[96%] rounded-full border border-amber-400/30 bg-neutral-950/90 px-3.5 py-1.5 text-xs text-amber-200 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-none max-w-[96%] rounded-full border border-amber-400/30 bg-canvas/90 px-3.5 py-1.5 text-xs text-amber-200 light:text-amber-900 shadow-xl backdrop-blur-md">
           {hint}
         </div>
       )}
 
       {/* Keep the dock opaque so light floors cannot wash out the controls. */}
-      <div role="group" aria-label="漫遊控制" className="pointer-events-auto flex w-max max-w-[96%] flex-wrap items-center justify-center gap-2 rounded-2xl border border-neutral-600 bg-neutral-900 px-3 py-2 text-xs text-white shadow-2xl shadow-black/40">
+      <div role="group" aria-label="漫遊控制" className="pointer-events-auto flex w-max max-w-[96%] flex-wrap items-center justify-center gap-2 rounded-2xl border border-subtle/50 bg-panel px-3 py-2 text-xs text-ink shadow-floating">
         {([false, true] as const).map(sitting => (
           <button type="button" key={String(sitting)} aria-pressed={seated === sitting}
             onClick={() => setSeated(sitting)}
             className={'flex items-center gap-1.5 rounded-xl px-4 py-2.5 font-semibold ' +
-              (seated === sitting ? 'bg-teal-100 text-teal-950' : 'bg-neutral-800 hover:bg-neutral-700')}>
+              (seated === sitting ? 'bg-primary text-on-primary' : 'bg-control hover:bg-control-hover')}>
             <User size={14} /> {sitting ? '坐姿' : '站立'}
           </button>
         ))}
         <button type="button" aria-expanded={settings} aria-label="漫遊設定" title="漫遊設定"
           onClick={() => setSettings(value => !value)}
-          className="rounded-xl border border-neutral-600 p-2.5 hover:bg-neutral-700">
+          className="rounded-xl border border-subtle/50 p-2.5 hover:bg-control-hover">
           <Settings2 size={15} />
         </button>
         {settings && (
-          <div className="order-last flex basis-full flex-wrap items-center justify-center gap-2 border-t border-neutral-600 pt-2">
+          <div className="order-last flex basis-full flex-wrap items-center justify-center gap-2 border-t border-subtle/50 pt-2">
             <span className="tabular-nums">視高 {targetEyeCm} cm</span>
             {/* Lens Zoom (Focal Length) */}
-            <div className="flex items-center gap-1 rounded-xl border border-neutral-500 bg-neutral-800 p-0.5" role="group" aria-label="鏡頭縮放">
+            <div className="flex items-center gap-1 rounded-xl border border-neutral-500 bg-control p-0.5" role="group" aria-label="鏡頭縮放">
               <button
                 type="button"
                 onClick={() => adjustFov(8)}
                 disabled={fovDeg >= MAX_FOV}
-                className="rounded-lg px-2 py-1 text-white transition-colors enabled:hover:bg-neutral-600 disabled:text-neutral-400"
+                className="rounded-lg px-2 py-1 text-ink transition-colors enabled:hover:bg-control-hover disabled:text-muted"
                 title="拉遠廣角（滾輪向下 / -）"
                 aria-label="拉遠廣角"
               >
@@ -805,17 +805,17 @@ export function Walkthrough({
               <button
                 type="button"
                 onClick={() => setFovDeg(DEFAULT_FOV)}
-                className="min-w-[78px] rounded-lg px-2 py-1 text-center font-semibold tabular-nums text-white transition-colors hover:bg-neutral-600"
+                className="min-w-[78px] rounded-lg px-2 py-1 text-center font-semibold tabular-nums text-ink transition-colors hover:bg-control-hover"
                 title="點擊重設為自然人眼鏡頭（亦可用滑鼠滾輪縮放）"
               >
-                <span className="mr-1 text-neutral-200 font-medium">鏡頭</span>
+                <span className="mr-1 text-ink font-medium">鏡頭</span>
                 {fovToFocalMm(fovDeg)}mm
               </button>
               <button
                 type="button"
                 onClick={() => adjustFov(-8)}
                 disabled={fovDeg <= MIN_FOV}
-                className="rounded-lg px-2 py-1 text-white transition-colors enabled:hover:bg-neutral-600 disabled:text-neutral-400"
+                className="rounded-lg px-2 py-1 text-ink transition-colors enabled:hover:bg-control-hover disabled:text-muted"
                 title="拉近特寫（滾輪向上 / +）"
                 aria-label="拉近特寫"
               >
@@ -827,27 +827,27 @@ export function Walkthrough({
             <button
               type="button"
               onClick={cycleSpeed}
-              className="flex items-center gap-1.5 rounded-xl border border-neutral-500 bg-neutral-800 px-3 py-1.5 font-semibold text-white transition-colors hover:bg-neutral-700"
+              className="flex items-center gap-1.5 rounded-xl border border-neutral-500 bg-control px-3 py-1.5 font-semibold text-ink transition-colors hover:bg-control-hover"
               title="切換移動步速（按住 Shift 可加速）"
             >
-              <Footprints size={13} className="text-emerald-300" />
-              <span className="text-neutral-200 font-medium">步速</span>
+              <Footprints size={13} className="text-emerald-300 light:text-emerald-900" />
+              <span className="text-ink font-medium">步速</span>
               <span>{WALK_SPEED_CM_S[speedLevel].label}</span>
             </button>
           </div>
         )}
-        <span className="hidden border-l border-neutral-600 pl-2.5 text-xs text-neutral-200 lg:inline">
+        <span className="hidden border-l border-subtle/50 pl-2.5 text-xs text-ink lg:inline">
           點地板滑移 · 拖曳環顧 · 滾輪縮放 · WASD
         </span>
       </div>
     </div>
 
     {/* Snapshot & AI Render Dialog */}
-    {capture && <div role="dialog" aria-label="室內視角" className="pointer-events-auto absolute inset-0 overflow-auto bg-neutral-950/95 p-4" onClick={() => setExportMenuOpen(false)}>
+    {capture && <div role="dialog" aria-label="室內視角" className="pointer-events-auto absolute inset-0 overflow-auto bg-canvas/95 p-4" onClick={() => setExportMenuOpen(false)}>
       <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 text-xs" onClick={e => e.stopPropagation()}>
         <div className="relative">
           <img
-            className="max-h-[50vh] max-w-full rounded-xl border border-neutral-800 object-contain shadow-2xl"
+            className="max-h-[50vh] max-w-full rounded-xl border border-line object-contain shadow-2xl"
             src={result && !showOriginal ? result : capture}
             alt={result && !showOriginal ? 'AI 寫實化示意圖' : '本機 3D 視角'}
           />
@@ -857,13 +857,13 @@ export function Walkthrough({
             </span>
           )}
         </div>
-        <p className="text-center text-neutral-300">
+        <p className="text-center text-body">
           {result
             ? 'AI 示意圖可能微調細節，結構尺寸請以 3D 配置為準。'
             : `本機 3D 截圖（${LIGHTING_PRESETS[lightingPreset].label} · ${fovToFocalMm(fovDeg)}mm）。點擊「AI 寫實化」會傳送此視角給 Google 生成真實質感圖。`}
         </p>
         {!result && realScenes.length > 0 && (
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/80 px-3 py-2 text-neutral-200">
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel/80 px-3 py-2 text-ink">
             <input
               type="checkbox"
               checked={useRealScenes}
@@ -873,8 +873,8 @@ export function Walkthrough({
             一併參考已上傳的實景照（最多 2 張）材質與採光
           </label>
         )}
-        {!hasAI() && <p className="text-neutral-400">需要 AI 時，請先到「AI 設定」填寫金鑰。</p>}
-        {error && <p role="alert" className="text-amber-200">{error}</p>}
+        {!hasAI() && <p className="text-muted">需要 AI 時，請先到「AI 設定」填寫金鑰。</p>}
+        {error && <p role="alert" className="text-amber-200 light:text-amber-900">{error}</p>}
         <div className="flex flex-wrap items-center justify-center gap-2">
           {result ? (
             <>
@@ -886,7 +886,7 @@ export function Walkthrough({
                     onSaveCapture(result, DESIGN_STYLE_LABELS[style], capture);
                     setSavedToGallery(true);
                   }}
-                  className="rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-60"
+                  className="rounded-xl bg-primary px-3.5 py-2 font-bold text-on-primary shadow-lg hover:bg-primary-hover disabled:opacity-60"
                 >
                   <Save className="mr-1 inline" size={14} />{savedToGallery ? '已存至設計版本' : '存為設計版本'}
                 </button>
@@ -897,7 +897,7 @@ export function Walkthrough({
               <a className={button} href={result} download="roomwise-ai.png"><Download className="mr-1 inline" size={14} />下載 AI 圖</a>
             </>
           ) : (
-            <button className="rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white shadow-lg hover:bg-indigo-500 disabled:opacity-50" disabled={busy || !hasAI()} onClick={generate}>
+            <button className="rounded-xl bg-primary px-4 py-2 font-bold text-on-primary shadow-lg hover:bg-primary-hover disabled:opacity-50" disabled={busy || !hasAI()} onClick={generate}>
               {busy ? '生成中…' : 'AI 寫實化'}
             </button>
           )}
@@ -913,17 +913,17 @@ export function Walkthrough({
               <ChevronDown className="ml-1 inline" size={13} />
             </button>
             {exportMenuOpen && (
-              <div className="absolute bottom-full right-0 z-30 mb-2 w-64 rounded-xl border border-neutral-700 bg-neutral-900/95 p-1.5 text-left shadow-2xl backdrop-blur-md">
+              <div className="absolute bottom-full right-0 z-30 mb-2 w-64 rounded-xl border border-edge bg-panel/95 p-1.5 text-left shadow-2xl backdrop-blur-md">
                 <a
                   href={capture}
                   download="roomwise-view.jpg"
                   onClick={() => setExportMenuOpen(false)}
-                  className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-neutral-800"
+                  className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-control"
                 >
-                  <Download size={14} className="mt-0.5 flex-shrink-0 text-neutral-300" />
+                  <Download size={14} className="mt-0.5 flex-shrink-0 text-body" />
                   <div>
-                    <div className="font-bold text-white">3D 視角原圖 (.jpg)</div>
-                    <div className="text-xs text-neutral-400">保留精準空間比例的幾何視角</div>
+                    <div className="font-bold text-ink">3D 視角原圖 (.jpg)</div>
+                    <div className="text-xs text-muted">保留精準空間比例的幾何視角</div>
                   </div>
                 </a>
                 {depthCapture && (
@@ -931,12 +931,12 @@ export function Walkthrough({
                     href={depthCapture}
                     download="roomwise-depth.png"
                     onClick={() => setExportMenuOpen(false)}
-                    className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-neutral-800"
+                    className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-control"
                   >
-                    <Layers size={14} className="mt-0.5 flex-shrink-0 text-sky-300" />
+                    <Layers size={14} className="mt-0.5 flex-shrink-0 text-sky-300 light:text-sky-900" />
                     <div>
-                      <div className="font-bold text-white">深度圖 Depth Map (.png)</div>
-                      <div className="text-xs text-neutral-400">可用於 ControlNet Depth / ComfyUI 鎖定結構</div>
+                      <div className="font-bold text-ink">深度圖 Depth Map (.png)</div>
+                      <div className="text-xs text-muted">可用於 ControlNet Depth / ComfyUI 鎖定結構</div>
                     </div>
                   </a>
                 )}
@@ -947,12 +947,12 @@ export function Walkthrough({
                       downloadPoseJson();
                       setExportMenuOpen(false);
                     }}
-                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-neutral-800"
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-control"
                   >
-                    <Camera size={14} className="mt-0.5 flex-shrink-0 text-indigo-300" />
+                    <Camera size={14} className="mt-0.5 flex-shrink-0 text-indigo-300 light:text-indigo-900" />
                     <div>
-                      <div className="font-bold text-white">相機位姿 JSON</div>
-                      <div className="text-xs text-neutral-400">Nerfstudio / 3DGS 相容內外參</div>
+                      <div className="font-bold text-ink">相機位姿 JSON</div>
+                      <div className="text-xs text-muted">Nerfstudio / 3DGS 相容內外參</div>
                     </div>
                   </button>
                 )}

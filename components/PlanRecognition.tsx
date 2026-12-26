@@ -260,42 +260,42 @@ export function PlanRecognition({
       onCancel={close}
       onKeyDown={(event) => event.stopPropagation()}
       aria-labelledby="recognition-title"
-      className="m-auto flex h-[88dvh] max-h-[94dvh] w-[96vw] max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#151517] p-0 text-sm text-[#f4f1ea] shadow-2xl backdrop:bg-black/80"
+      className="m-auto flex h-[88dvh] max-h-[94dvh] w-[96vw] max-w-5xl flex-col overflow-hidden rounded-2xl border border-line bg-panel p-0 text-sm text-ink shadow-2xl backdrop:bg-black/80"
     >
-      <header className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
+      <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <button
           type="button"
           onClick={back}
           aria-label="重新選擇設計方式"
           title="重新選擇設計方式"
-          className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.08] p-2 text-xs text-neutral-200 transition-colors hover:bg-white/[0.15] sm:px-3"
+          className="flex shrink-0 items-center gap-1 rounded-full bg-tint/[0.08] p-2 text-xs text-ink transition-colors hover:bg-tint/[0.15] sm:px-3"
         >
           <ArrowLeft size={16} />
           <span className="hidden sm:inline">重選</span>
         </button>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="recognition-title" className="text-base font-bold text-[#f4f1ea]">
+            <h2 id="recognition-title" className="text-base font-bold text-ink">
               依照原圖建立 3D
             </h2>
-            <span className="hidden items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-neutral-300 md:inline-flex">
-              <span className={preview.scale.confidence === 'calibrated' ? 'text-[#b8c9a5]' : 'text-[#e5ad60]'}>
+            <span className="hidden items-center gap-1.5 rounded-full bg-tint/[0.05] px-2.5 py-0.5 text-[11px] text-body md:inline-flex">
+              <span className={preview.scale.confidence === 'calibrated' ? 'text-accent' : 'text-warning'}>
                 ① 核對比例
               </span>
-              <span className="text-neutral-600">→</span>
+              <span className="text-subtle">→</span>
               <span>② 確認房名與門窗</span>
-              <span className="text-neutral-600">→</span>
+              <span className="text-subtle">→</span>
               <span>③ 歸位並套用</span>
             </span>
           </div>
-          <p className="mt-0.5 truncate text-xs text-neutral-400">
+          <p className="mt-0.5 truncate text-xs text-muted">
             先核對比例，再選擇要加入的門窗與家具；保留既有配置。
           </p>
         </div>
         <button
           onClick={close}
           aria-label="關閉辨識"
-          className="rounded-lg p-2 text-neutral-400 transition-colors hover:bg-white/10 hover:text-[#f4f1ea]"
+          className="rounded-lg p-2 text-muted transition-colors hover:bg-tint/10 hover:text-ink"
         >
           <X size={18} />
         </button>
@@ -519,8 +519,8 @@ export function PlanRecognition({
           </button>
         </div>
         <div className="min-h-0 overflow-y-auto p-4 text-xs">
-          <div className="mb-3 rounded-xl border border-[#96a585]/25 bg-[#96a585]/[0.08] p-3">
-            <p role="status" className="font-semibold leading-relaxed text-[#f4f1ea]">
+          <div className="mb-3 rounded-xl border border-sage/25 bg-sage/[0.08] p-3">
+            <p role="status" className="font-semibold leading-relaxed text-ink">
               {busy === 'local'
                 ? '正在本機分析線條…'
                 : busy === 'ai'
@@ -534,17 +534,17 @@ export function PlanRecognition({
                       : '快速建模 · 本機辨識完成 · 未使用 AI 額度'}
             </p>
             {fusion.refined > 0 && (
-              <p className="mt-1 text-[#d5e0c8]">本機依圖面線條微調了 {fusion.refined} 個候選外框。</p>
+              <p className="mt-1 text-accent">本機依圖面線條微調了 {fusion.refined} 個候選外框。</p>
             )}
             {fusion.proposals.length > 0 && (
-              <fieldset className="mt-3 rounded-lg border border-[#96a585]/40 bg-[#151517]/60 p-2.5 text-[#f4f1ea]">
-                <legend className="px-1 font-semibold text-[#d5e0c8]">核對 AI 補出的區域</legend>
-                <p className="leading-relaxed text-neutral-300">勾選虛線區域，再核對家具。套用區域不會新增牆線。</p>
+              <fieldset className="mt-3 rounded-lg border border-sage/40 bg-panel/60 p-2.5 text-ink">
+                <legend className="px-1 font-semibold text-accent">核對 AI 補出的區域</legend>
+                <p className="leading-relaxed text-body">勾選虛線區域，再核對家具。套用區域不會新增牆線。</p>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {fusion.proposals.map((room) => (
                     <label
                       key={room.id}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-2.5 py-1.5 hover:bg-white/[0.1]"
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-tint/[0.06] px-2.5 py-1.5 hover:bg-tint/[0.1]"
                     >
                       <input
                         type="checkbox"
@@ -569,23 +569,23 @@ export function PlanRecognition({
               </fieldset>
             )}
             {fusion.unassigned.length > 0 && (
-              <div className="mt-3 rounded-xl border border-[#e5ad60]/35 bg-[#151517]/80 p-2.5">
+              <div className="mt-3 rounded-xl border border-[#e5ad60]/35 bg-panel/80 p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="font-semibold text-[#f0cfa0]">
+                  <p className="font-semibold text-warning">
                     未定位家具快速歸位（{recoveredCount}/{fusion.unassigned.length}）
                   </p>
                   {remainingUnassignedCount > 0 && active.rooms.length > 0 && (
                     <button
                       type="button"
                       onClick={assignAllUnassigned}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#f4f1ea] px-2.5 py-1 text-[11px] font-semibold text-[#141413] transition-colors hover:bg-white"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
                     >
                       <Sparkles size={11} />
                       一鍵歸位
                     </button>
                   )}
                 </div>
-                <p className="mt-1 leading-relaxed text-neutral-400">
+                <p className="mt-1 leading-relaxed text-muted">
                   點選下方或圖面橘框，直接指定歸屬房間即可保留進 3D，不需重畫格局。
                 </p>
                 <div className="mt-2 space-y-1.5">
@@ -601,17 +601,17 @@ export function PlanRecognition({
                           focusedUnassigned === idx
                             ? 'border-[#e5ad60]/60 bg-[#e5ad60]/10'
                             : chosenRoomId
-                              ? 'border-[#96a585]/35 bg-[#96a585]/10'
-                              : 'border-white/10 bg-white/[0.03]'
+                              ? 'border-sage/35 bg-sage/10'
+                              : 'border-line bg-tint/[0.03]'
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 font-medium text-[#f4f1ea]">
-                            {chosenRoomId && <CheckCircle2 size={12} className="shrink-0 text-[#96a585]" />}
+                          <div className="flex items-center gap-1.5 font-medium text-ink">
+                            {chosenRoomId && <CheckCircle2 size={12} className="shrink-0 text-accent" />}
                             <span className="truncate">{symbols[item.key][0]}</span>
                           </div>
                           {suggestion && (
-                            <div className="text-[10px] text-neutral-400">
+                            <div className="text-[10px] text-muted">
                               最近：{suggestion.roomName}（約 {suggestion.distanceCm} cm）
                             </div>
                           )}
@@ -628,7 +628,7 @@ export function PlanRecognition({
                               return next;
                             });
                           }}
-                          className="max-w-[130px] rounded-md border border-white/15 bg-[#121215] px-2 py-1 text-[11px] text-[#f4f1ea] focus:border-[#96a585] focus:outline-none"
+                          className="max-w-[130px] rounded-md border border-tint/15 bg-canvas px-2 py-1 text-[11px] text-ink focus:border-sage focus:outline-none"
                         >
                           <option value="">暫不加入</option>
                           {active.rooms.map((r) => (
@@ -645,17 +645,17 @@ export function PlanRecognition({
               </div>
             )}
             {fusion.sizeWarnings.length > 0 && (
-              <p className="mt-2 leading-relaxed text-[#f0cfa0]">
+              <p className="mt-2 leading-relaxed text-warning">
                 {fusion.sizeWarnings.length} 個橘框物件的推估尺寸超出範圍，暫不加入 3D。請核對圖面比例。
               </p>
             )}
             {aiDone && hasNewEvidence && (
-              <p className="mt-1.5 leading-relaxed text-neutral-300">
+              <p className="mt-1.5 leading-relaxed text-body">
                 只列出可比對的差異與新增建議。AI 未提到的項目會保留。
                 {current && (
                   <button
                     type="button"
-                    className="mt-2 block w-full rounded-lg bg-[#f4f1ea] p-2.5 font-semibold text-[#141413] hover:bg-white"
+                    className="mt-2 block w-full rounded-lg bg-primary p-2.5 font-semibold text-on-primary hover:bg-primary-hover"
                     onClick={() => {
                       setFocusScale(false);
                       reviewPanel.current?.scrollIntoView({ block: 'nearest' });
@@ -667,38 +667,38 @@ export function PlanRecognition({
               </p>
             )}
             {error && (
-              <p role="alert" className="mt-2 text-[#e5ad60]">
+              <p role="alert" className="mt-2 text-warning">
                 {error}
               </p>
             )}
           </div>
           <section
-            className="mb-4 space-y-2 rounded-xl border border-white/10 bg-[#1c1c1f] p-3"
+            className="mb-4 space-y-2 rounded-xl border border-line bg-surface p-3"
             onFocus={() => setFocusScale(true)}
             onBlur={() => setFocusScale(false)}
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#f4f1ea]">① 圖面比例</h3>
+              <h3 className="text-sm font-semibold text-ink">① 圖面比例</h3>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                   preview.scale.confidence === 'calibrated'
-                    ? 'bg-[#96a585]/20 text-[#d5e0c8]'
-                    : 'bg-[#e5ad60]/15 text-[#f0cfa0]'
+                    ? 'bg-sage/20 text-accent'
+                    : 'bg-[#e5ad60]/15 text-warning'
                 }`}
               >
                 {preview.scale.confidence === 'calibrated' ? '已校正實測' : 'AI 推估'}
               </span>
             </div>
             {aiDone && ref && (
-              <p className="text-neutral-400">變更比例會重新比對並清除差異選擇，不會再次傳送圖面。</p>
+              <p className="text-muted">變更比例會重新比對並清除差異選擇，不會再次傳送圖面。</p>
             )}
             {ref ? (
               <>
-                <p className="text-neutral-300">請核對原圖上紅線兩端的距離，單位為公分。</p>
+                <p className="text-body">請核對原圖上紅線兩端的距離，單位為公分。</p>
                 {refs.length > 1 && (
                   <select
                     aria-label="選擇尺寸線"
-                    className="w-full rounded-lg border border-white/15 bg-[#121215] p-2 text-[#f4f1ea] focus:border-[#96a585] focus:outline-none"
+                    className="w-full rounded-lg border border-tint/15 bg-canvas p-2 text-ink focus:border-sage focus:outline-none"
                     value={refIndex}
                     onChange={(e) => {
                       setRefIndex(Number(e.target.value));
@@ -717,16 +717,16 @@ export function PlanRecognition({
                 )}
                 {scaleAnalysis && refs.length > 1 && (
                   scaleAnalysis.conflicting ? (
-                    <p className="rounded-lg bg-[#e5ad60]/15 px-2.5 py-1.5 text-[#f0cfa0]">
+                    <p className="rounded-lg bg-[#e5ad60]/15 px-2.5 py-1.5 text-warning">
                       多組標註比例相差 {scaleAnalysis.maxDiscrepancyPct}%（超過 5%），已自動推薦最長基準線，請核對單位與端點。
                     </p>
                   ) : (
-                    <p className="rounded-lg bg-[#96a585]/15 px-2.5 py-1.5 text-[#d5e0c8]">
+                    <p className="rounded-lg bg-sage/15 px-2.5 py-1.5 text-accent">
                       ✓ {scaleAnalysis.inlierCount} 組尺寸線交叉吻合（誤差 {scaleAnalysis.maxDiscrepancyPct}%）
                     </p>
                   )
                 )}
-                <label className="flex items-center gap-2 text-neutral-200">
+                <label className="flex items-center gap-2 text-ink">
                   {refs.length === 1 ? ref.source + ' · ' + ref.label + ' cm' : '紅線實長'}
                   <input
                     aria-label="紅線實長"
@@ -734,7 +734,7 @@ export function PlanRecognition({
                     min="10"
                     max="5000"
                     step="0.1"
-                    className="ml-auto w-24 rounded-lg border border-white/15 bg-[#121215] p-2 text-right text-[#f4f1ea] focus:border-[#96a585] focus:outline-none"
+                    className="ml-auto w-24 rounded-lg border border-tint/15 bg-canvas p-2 text-right text-ink focus:border-sage focus:outline-none"
                     value={length ?? ref.cm}
                     onChange={(e) => {
                       setLength(e.target.value);
@@ -744,8 +744,8 @@ export function PlanRecognition({
                   />{' '}
                   cm
                 </label>
-                {!calibrated && <p className="text-[#e5ad60]">比例超出範圍，請回「調整格局與尺寸」。</p>}
-                <label className="flex cursor-pointer items-center gap-2 py-1 text-[#f4f1ea]">
+                {!calibrated && <p className="text-warning">比例超出範圍，請回「調整格局與尺寸」。</p>}
+                <label className="flex cursor-pointer items-center gap-2 py-1 text-ink">
                   <input
                     type="checkbox"
                     disabled={!calibrated}
@@ -759,7 +759,7 @@ export function PlanRecognition({
                 </label>
               </>
             ) : (
-              <p className="leading-relaxed text-neutral-300">
+              <p className="leading-relaxed text-body">
                 {layout.locked
                   ? '格局已鎖定，沿用原本比例與門窗。'
                   : layout.scale.confidence === 'calibrated'
@@ -768,7 +768,7 @@ export function PlanRecognition({
               </p>
             )}
             {preview.scale.confidence === 'estimated' && (
-              <p className="text-[#f0cfa0]">比例尚未確認，家具先用模型預設尺寸。</p>
+              <p className="text-warning">比例尚未確認，家具先用模型預設尺寸。</p>
             )}
           </section>
           {current && (
@@ -791,7 +791,7 @@ export function PlanRecognition({
               />
             </div>
           ))}
-          <h3 className="mb-2 text-sm font-semibold text-[#f4f1ea]">② 房間與家具</h3>
+          <h3 className="mb-2 text-sm font-semibold text-ink">② 房間與家具</h3>
           <div className="space-y-2">
             {rows.map(({ id, use, items }, i) => (
               <div
@@ -799,20 +799,20 @@ export function PlanRecognition({
                 key={id}
                 className={`rounded-xl border p-3 transition-colors ${
                   focus === id
-                    ? 'border-[#96a585]/60 bg-[#96a585]/[0.07]'
-                    : 'border-white/10 bg-[#1c1c1f]'
+                    ? 'border-sage/60 bg-sage/[0.07]'
+                    : 'border-line bg-surface'
                 }`}
                 onFocus={() => setFocus(id)}
                 onClick={() => setFocus(id)}
               >
-                <div className="flex items-center gap-2 font-medium text-[#f4f1ea]">
-                  <span className="rounded bg-[#96a585]/25 px-1.5 py-0.5 text-[#d5e0c8]">
+                <div className="flex items-center gap-2 font-medium text-ink">
+                  <span className="rounded bg-sage/25 px-1.5 py-0.5 text-accent">
                     {areaNumber(active.rooms[i], i)}
                   </span>
                   {active.rooms[i].name}
                 </div>
                 {canLabel(layout, active.rooms[i]) && (
-                  <label className="mt-2 flex items-center gap-2 text-neutral-300">
+                  <label className="mt-2 flex items-center gap-2 text-body">
                     {choices[id] !== undefined || !use ? '房間用途' : '建議用途'}
                     <select
                       value={use ?? ''}
@@ -821,7 +821,7 @@ export function PlanRecognition({
                         const value = e.target.value as Use | '';
                         setChoices((old) => ({ ...old, [id]: value }));
                       }}
-                      className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#121215] p-1.5 text-[#f4f1ea] focus:border-[#96a585] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-lg border border-tint/15 bg-canvas p-1.5 text-ink focus:border-sage focus:outline-none"
                     >
                       <option value="">暫不指定</option>
                       {Object.entries(uses).map(([key, [label]]) => (
@@ -833,7 +833,7 @@ export function PlanRecognition({
                   </label>
                 )}
                 {items.map((item) => (
-                  <label key={symbolId(item)} className="mt-2 flex items-center gap-2 text-[#d5e0c8]">
+                  <label key={symbolId(item)} className="mt-2 flex items-center gap-2 text-accent">
                     <input
                       type="checkbox"
                       checked={!excluded.has(id + '/' + symbolId(item))}
@@ -844,12 +844,12 @@ export function PlanRecognition({
                       {aiDone &&
                         (!localIds.has(symbolId(item)) ||
                           differences.some((d) => d.kind === 'item' && d.after === item)) && (
-                          <span className="ml-2 rounded bg-[#96a585]/20 px-1.5 py-0.5 text-[11px] text-[#d5e0c8]">
+                          <span className="ml-2 rounded bg-sage/20 px-1.5 py-0.5 text-[11px] text-accent">
                             AI
                           </span>
                         )}
                       {(item.key === 'dining_set' || item.profile?.kind === 'desk') && (
-                        <span className="block text-neutral-400">
+                        <span className="block text-muted">
                           {(item.profile?.kind === 'dining' || item.profile?.kind === 'desk') &&
                           item.footprint
                             ? `桌面約 ${item.footprint.width} × ${Math.round(item.footprint.depth * item.profile.topDepthRatio * 10) / 10} cm`
@@ -857,18 +857,18 @@ export function PlanRecognition({
                         </span>
                       )}
                       {item.key === 'kitchen_fridge' && (
-                        <span className="block text-[#f0cfa0]">請核對是否為冰箱，以及開門方向。</span>
+                        <span className="block text-warning">請核對是否為冰箱，以及開門方向。</span>
                       )}
                       {(item.key === 'kitchen_sink' || item.key === 'bath_vanity') && item.footprint && (
-                        <span className="block text-neutral-400">依盆緣推估櫃寬，請核對實際櫃體。</span>
+                        <span className="block text-muted">依盆緣推估櫃寬，請核對實際櫃體。</span>
                       )}
                       {item.profile?.kind === 'media' && item.footprint && (
-                        <span className="block text-neutral-400">
+                        <span className="block text-muted">
                           螢幕寬約 {Math.round(item.profile.screenWidthCm)} cm · 高度依 16:9 推估
                         </span>
                       )}
                       {item.footprint && (
-                        <span className="block text-neutral-400">
+                        <span className="block text-muted">
                           {item.profile?.kind === 'dining' || item.profile?.kind === 'desk' ? '含椅子' : ''}
                           估寬 {item.footprint.width} × 深 {item.footprint.depth} cm ·{' '}
                           {item.profile?.kind === 'media' ? '櫃高用預設值' : '高度用預設值'}
@@ -878,15 +878,15 @@ export function PlanRecognition({
                   </label>
                 ))}
                 {!canLabel(layout, active.rooms[i]) && !items.length && (
-                  <p className="mt-1 text-neutral-400">保留原設定 · 無新增家具</p>
+                  <p className="mt-1 text-muted">保留原設定 · 無新增家具</p>
                 )}
               </div>
             ))}
           </div>
         </div>
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#121215] p-4 text-xs">
-        <span className="text-neutral-300">
+      <footer className="flex items-center justify-between gap-2 border-t border-line bg-canvas p-4 text-xs">
+        <span className="text-body">
           {!busy && !hasChanges ? (
             '尚未選取項目，可先查看格局。'
           ) : (
@@ -902,7 +902,7 @@ export function PlanRecognition({
         </span>
         <button
           disabled={!!busy}
-          className="shrink-0 rounded-full bg-[#f4f1ea] px-4 py-2 font-semibold text-[#141413] transition-colors hover:bg-white disabled:opacity-40"
+          className="shrink-0 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-40"
           onClick={() => {
             if (hasChanges) onApply(applySuggestions(checked, furniture, selected));
             close();
