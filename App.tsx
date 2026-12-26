@@ -36,6 +36,13 @@ import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStor
 import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
 import { createSingleRoomLayout } from './services/singleRoomLayout';
 import type { PersistedCustomGlb } from './services/customGlbLoader';
+import {
+  IMAGE_TO_3D_PROVIDERS,
+  clearImageTo3DKey,
+  getImageTo3DSettings,
+  saveImageTo3DSettings,
+  type ImageTo3DProvider,
+} from './services/imageTo3DService';
 import { DEFAULT_SCENE_PREFS, type SceneMaterialPrefs } from './services/pbrMaterials';
 import {
   areScenePrefsEqual,
@@ -314,6 +321,9 @@ const App: React.FC = () => {
   const [showVideoPlan, setShowVideoPlan] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState(getStoredApiKey);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
+  const [imageTo3DProvider, setImageTo3DProvider] = useState<ImageTo3DProvider>(() => getImageTo3DSettings().provider);
+  const [imageTo3DKeyInput, setImageTo3DKeyInput] = useState<string>(() => getImageTo3DSettings().apiKey);
+  const [showImageTo3DKey, setShowImageTo3DKey] = useState(false);
   const [sidebarMode, setSidebarMode] = useState<'manual' | 'ai'>('manual');
 
   // Lighting time-of-day for render quality
@@ -862,32 +872,46 @@ const App: React.FC = () => {
 
   const handleSelectKey = async () => {
     setApiKeyInput(getStoredApiKey());
+    const img3d = getImageTo3DSettings();
+    setImageTo3DProvider(img3d.provider);
+    setImageTo3DKeyInput(img3d.apiKey);
     setError(null);
     setShowApiKeyModal(true);
   };
 
   const handleSaveApiKey = () => {
     const nextKey = apiKeyInput.trim();
-    if (!nextKey) {
-      setError("請輸入 Gemini API Key。");
+    const nextImg3DKey = imageTo3DKeyInput.trim();
+    if (!nextKey && !nextImg3DKey && !localAI && !getStoredApiKey()) {
+      setError("請輸入 Gemini API Key 或圖片轉 3D API Key。");
       return;
     }
 
-    localStorage.setItem(USER_API_KEY_STORAGE_KEY, nextKey);
+    if (nextKey) {
+      localStorage.setItem(USER_API_KEY_STORAGE_KEY, nextKey);
+    }
+    saveImageTo3DSettings({ provider: imageTo3DProvider, apiKey: nextImg3DKey });
     setShowApiKeyModal(false);
     setShowApiKeyInput(false);
+    setShowImageTo3DKey(false);
     setError(null);
   };
 
   const handleClearApiKey = () => {
     localStorage.removeItem(USER_API_KEY_STORAGE_KEY);
+    clearImageTo3DKey();
     setApiKeyInput('');
-    setError('已清除瀏覽器金鑰。');
+    setImageTo3DKeyInput('');
+    setError('已清除瀏覽器儲存的金鑰。');
   };
 
   const handleCancelApiKey = () => {
     setApiKeyInput(getStoredApiKey());
+    const img3d = getImageTo3DSettings();
+    setImageTo3DProvider(img3d.provider);
+    setImageTo3DKeyInput(img3d.apiKey);
     setShowApiKeyInput(false);
+    setShowImageTo3DKey(false);
     setShowApiKeyModal(false);
     setError(null);
   };
@@ -1839,13 +1863,82 @@ const App: React.FC = () => {
               </div>
             </div>
 
+            {/* Optional BYOK Image-to-3D Custom Furniture */}
+            <div className="mb-6 space-y-2.5 rounded-xl border border-line bg-canvas p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Box size={14} className="text-accent" />
+                  <span className="font-semibold text-ink">選配：單件家具圖片轉 3D（GLB）</span>
+                </div>
+                <span className="rounded-full bg-sage/15 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                  {imageTo3DKeyInput.trim() ? '已啟用' : '選配'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted">
+                已有 24 款內建免費 Blender 家具；若想將自己拍的特殊單椅或燈具照片轉成寫實 3D 模型，可自帶金鑰啟用。
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {IMAGE_TO_3D_PROVIDERS.map(provider => {
+                  const active = imageTo3DProvider === provider.id;
+                  return (
+                    <button
+                      key={provider.id}
+                      type="button"
+                      onClick={() => setImageTo3DProvider(provider.id)}
+                      className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                        active
+                          ? 'border-sage bg-sage/15 text-ink'
+                          : 'border-edge bg-panel text-muted hover:text-ink'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold truncate">{provider.label.split('（')[0]}</span>
+                        <span className="text-[9px] text-accent flex-shrink-0">{provider.badge}</span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-subtle truncate">{provider.costHint}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="relative">
+                <input
+                  type={showImageTo3DKey ? 'text' : 'password'}
+                  value={imageTo3DKeyInput}
+                  onChange={e => setImageTo3DKeyInput(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleSaveApiKey()}
+                  placeholder={IMAGE_TO_3D_PROVIDERS.find(p => p.id === imageTo3DProvider)?.keyPlaceholder ?? 'API Key'}
+                  aria-label="圖片轉 3D API Key"
+                  className="w-full bg-control border border-edge rounded-lg px-3 py-2 pr-10 text-xs text-ink placeholder:text-subtle focus:ring-2 focus:ring-tint/20 focus:border-tint/50 outline-none transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowImageTo3DKey(v => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-subtle hover:text-ink transition-colors"
+                  tabIndex={-1}
+                >
+                  {showImageTo3DKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-subtle">
+                <span>僅存於此瀏覽器，生成時直連所選服務商。</span>
+                <a
+                  href={IMAGE_TO_3D_PROVIDERS.find(p => p.id === imageTo3DProvider)?.docsUrl ?? '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-body transition-colors whitespace-nowrap ml-2"
+                >
+                  取得 API Key →
+                </a>
+              </div>
+            </div>
+
             {/* Actions */}
             <div className="flex items-center gap-2">
               <button
                 onClick={handleSaveApiKey}
                 className="flex-1 py-2.5 bg-primary hover:bg-primary-hover text-on-primary text-sm font-semibold rounded-lg transition-all active:scale-[0.97]"
               >
-                儲存金鑰
+                儲存設定
               </button>
               <button
                 onClick={handleCancelApiKey}
@@ -2650,6 +2743,7 @@ const App: React.FC = () => {
                                       reset: null,
                                     }}
                                     onMeasurements={setMeasurements}
+                                    onOpenAISettings={handleSelectKey}
                                     sizePreview={showFloorPlanFurnishingPanel ? sizePreview : null}
                                     onPlacementWarnings={setFloorPlanPlacementWarnings}
                                     onCalibrate={handleCalibrateFloorPlanScale}

@@ -50,6 +50,12 @@ import {
   type CustomGlbAsset,
   type PersistedCustomGlb,
 } from '../services/customGlbLoader';
+import {
+  IMAGE_TO_3D_PROVIDERS,
+  generateCustom3DFurnitureFromImage,
+  getImageTo3DSettings,
+  type ImageTo3DProgress,
+} from '../services/imageTo3DService';
 import { loadCatalogFurnitureClone, type StyleSlotPalette } from '../services/furnitureCatalog';
 import {
   computeWallSnapAndClearances,
@@ -63,7 +69,7 @@ import {
 } from '../services/rotationGizmo';
 import { buildSpaceSummaryReport, type ModelSizesByRoom } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
-import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Ruler, SlidersHorizontal, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Ruler, SlidersHorizontal, Sparkles, Trash2, Upload, Wallet, X } from 'lucide-react';
 import { useStudioTheme } from './StudioTheme';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -77,6 +83,7 @@ const secondaryAction = 'flex items-center gap-2 rounded-xl bg-tint/[0.06] px-3 
 interface FloorPlanEmptyViewerProps {
   controls: StudioControls;
   onMeasurements?: (sizes:FurnitureSizes)=>void;
+  onOpenAISettings?: () => void;
   sizePreview?: SizePreview|null;
   layout: EmptySpaceLayout;
   heightCm: number;
@@ -801,7 +808,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   controls,
   layout,
   heightCm,
-  onPlacementWarnings, onMeasurements, sizePreview,
+  onPlacementWarnings, onMeasurements, onOpenAISettings, sizePreview,
   onCalibrate,
   roomFurniture,
   style = DesignStyle.SCANDINAVIAN,
@@ -978,6 +985,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const [glbLoading, setGlbLoading] = useState(false);
   const [isDraggingGlb, setIsDraggingGlb] = useState(false);
   const glbInputRef = useRef<HTMLInputElement | null>(null);
+  const imageTo3DInputRef = useRef<HTMLInputElement | null>(null);
+  const imageTo3DAbortRef = useRef<AbortController | null>(null);
+  const [showImageTo3DModal, setShowImageTo3DModal] = useState(false);
+  const [imageTo3DFile, setImageTo3DFile] = useState<File | null>(null);
+  const [imageTo3DPreviewUrl, setImageTo3DPreviewUrl] = useState<string | null>(null);
+  const [imageTo3DName, setImageTo3DName] = useState('');
+  const [imageTo3DProgress, setImageTo3DProgress] = useState<ImageTo3DProgress | null>(null);
+  const [imageTo3DError, setImageTo3DError] = useState<string | null>(null);
   const customGlbsRef = useRef<CustomGlbAsset[]>([]);
   customGlbsRef.current = customGlbs;
   const [catalogRevision, setCatalogRevision] = useState(0);
@@ -1125,6 +1140,62 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       setGlbLoading(false);
     }
   }, [layout, emitPersistedGlbs]);
+
+  const handleSelectImageTo3DFile = useCallback((file: File | null) => {
+    setImageTo3DError(null);
+    setImageTo3DFile(file);
+    setImageTo3DPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return file ? URL.createObjectURL(file) : null;
+    });
+    if (file && !imageTo3DName.trim()) {
+      setImageTo3DName(file.name.replace(/\.[^.]+$/, ''));
+    }
+  }, [imageTo3DName]);
+
+  const handleCloseImageTo3DModal = useCallback(() => {
+    imageTo3DAbortRef.current?.abort();
+    imageTo3DAbortRef.current = null;
+    setImageTo3DProgress(null);
+    setImageTo3DError(null);
+    setShowImageTo3DModal(false);
+  }, []);
+
+  const handleGenerateImageTo3D = useCallback(async () => {
+    if (!imageTo3DFile) {
+      setImageTo3DError('請先選擇一張家具照片（建議純色背景、正面或 45° 視角）。');
+      return;
+    }
+    const settings = getImageTo3DSettings();
+    if (!settings.apiKey) {
+      setImageTo3DError('尚未設定 Tripo3D 或 Meshy API Key，請先點下方「前往 AI 設定」填入。');
+      return;
+    }
+    const controller = new AbortController();
+    imageTo3DAbortRef.current = controller;
+    setImageTo3DError(null);
+    setImageTo3DProgress({ stage: 'uploading', percent: 8, message: '準備上傳家具圖片…' });
+    try {
+      const glbFile = await generateCustom3DFurnitureFromImage(imageTo3DFile, {
+        provider: settings.provider,
+        apiKey: settings.apiKey,
+        modelName: imageTo3DName.trim() || imageTo3DFile.name,
+        signal: controller.signal,
+        onProgress: setImageTo3DProgress,
+      });
+      await handleImportGlbFiles([glbFile]);
+      imageTo3DAbortRef.current = null;
+      setImageTo3DProgress(null);
+      setShowImageTo3DModal(false);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        setImageTo3DProgress(null);
+        return;
+      }
+      setImageTo3DProgress(null);
+      setImageTo3DError(err instanceof Error ? err.message : '圖片轉 3D 模型失敗，請稍後再試。');
+    }
+  }, [imageTo3DFile, imageTo3DName, handleImportGlbFiles]);
 
   const updateCustomGlb = useCallback((id: string, updater: (asset: CustomGlbAsset) => CustomGlbAsset) => {
     const nextAssets = customGlbsRef.current.map((asset) => {
@@ -3187,7 +3258,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 選擇設計方式（還原／重新設計／空屋）
               </button>
             )}
-            <div className="border-t border-line pt-2.5">
+            <div className="border-t border-line pt-2.5 space-y-1">
               <button
                 type="button"
                 disabled={glbLoading}
@@ -3201,6 +3272,24 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 <div>
                   <div className="text-xs font-semibold text-ink">{glbLoading ? '載入 GLB 中…' : '匯入寫實 GLB 家具'}</div>
                   <div className="mt-0.5 text-[11px] text-muted">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setImageTo3DError(null);
+                  setShowImageTo3DModal(true);
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-tint/[0.06]"
+              >
+                <Sparkles size={14} className="mt-0.5 flex-shrink-0 text-accent" />
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <span>圖片轉 3D 家具</span>
+                    <span className="rounded-full bg-sage/15 px-1.5 py-0.5 text-[9px] font-semibold text-accent">BYOK</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-muted">上傳單件家具照片，透過 Tripo3D / Meshy 生成 .glb 置入房間</div>
                 </div>
               </button>
             </div>
@@ -3669,6 +3758,170 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           onClose={() => setShowSpecModal(false)}
         />
       )}
+
+      {showImageTo3DModal && (() => {
+        const img3dSettings = getImageTo3DSettings();
+        const activeProvider = IMAGE_TO_3D_PROVIDERS.find((p) => p.id === img3dSettings.provider) ?? IMAGE_TO_3D_PROVIDERS[0];
+        const hasKey = img3dSettings.apiKey.length > 0;
+        const isGenerating = imageTo3DProgress !== null;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            onClick={handleCloseImageTo3DModal}
+          >
+            <div
+              role="dialog"
+              aria-label="圖片轉 3D 家具"
+              className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sage/15 text-accent">
+                    <Sparkles size={17} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-ink">圖片轉 3D 家具（GLB）</h3>
+                    <p className="text-[11px] text-muted">單件照片轉 PBR 寫實模型，自動落地並支援 360° 拖曳旋轉</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseImageTo3DModal}
+                  aria-label="關閉圖片轉 3D 視窗"
+                  className="rounded-lg p-1.5 text-subtle hover:bg-tint/[0.08] hover:text-ink transition-colors"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              {/* Provider & Key Status Bar */}
+              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-line bg-canvas px-3 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-ink truncate">{activeProvider.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                        hasKey
+                          ? 'bg-sage/20 text-accent'
+                          : 'bg-amber-500/15 text-amber-400 light:text-amber-800'
+                      }`}
+                    >
+                      {hasKey ? '金鑰已就緒' : '尚未設定金鑰'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-muted">{activeProvider.costHint}</p>
+                </div>
+                {onOpenAISettings && (
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => {
+                      setShowImageTo3DModal(false);
+                      onOpenAISettings();
+                    }}
+                    className="flex-shrink-0 rounded-lg border border-edge bg-panel px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-control-hover transition-colors disabled:opacity-40"
+                  >
+                    {hasKey ? '更換設定' : '前往 AI 設定'}
+                  </button>
+                )}
+              </div>
+
+              {/* Photo Picker */}
+              <input
+                ref={imageTo3DInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  handleSelectImageTo3DFile(e.target.files?.[0] ?? null);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() => imageTo3DInputRef.current?.click()}
+                className="mt-3.5 flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-edge bg-canvas/70 px-4 py-5 text-center transition-colors hover:border-sage/70 hover:bg-canvas disabled:opacity-50"
+              >
+                {imageTo3DPreviewUrl ? (
+                  <img
+                    src={imageTo3DPreviewUrl}
+                    alt="已選取的家具照片預覽"
+                    className="max-h-36 rounded-lg object-contain"
+                  />
+                ) : (
+                  <Upload size={20} className="text-accent" />
+                )}
+                <div className="text-xs font-medium text-ink">
+                  {imageTo3DFile ? imageTo3DFile.name : '點擊選擇單件家具照片（PNG / JPG / WebP）'}
+                </div>
+                <div className="text-[11px] text-muted">
+                  建議純色背景、單一家具正面或 45° 清晰照片，避免雜亂背景
+                </div>
+              </button>
+
+              {/* Optional Name */}
+              <div className="mt-3">
+                <label htmlFor="roomwise-img3d-name" className="text-[11px] font-medium text-muted">
+                  模型名稱（選填）
+                </label>
+                <input
+                  id="roomwise-img3d-name"
+                  type="text"
+                  disabled={isGenerating}
+                  value={imageTo3DName}
+                  onChange={(e) => setImageTo3DName(e.target.value)}
+                  placeholder="例如：北歐藤編單椅、大理石邊几"
+                  className="mt-1 w-full rounded-lg border border-edge bg-control px-3 py-2 text-xs text-ink placeholder:text-subtle outline-none focus:border-sage"
+                />
+              </div>
+
+              {/* Live Progress */}
+              {imageTo3DProgress && (
+                <div className="mt-3.5 space-y-1.5 rounded-xl border border-line bg-canvas p-3">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-ink">{imageTo3DProgress.message}</span>
+                    <span className="tabular-nums font-semibold text-accent">{imageTo3DProgress.percent}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-tint/[0.08]">
+                    <div
+                      className="h-full rounded-full bg-sage transition-all duration-300"
+                      style={{ width: `${imageTo3DProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Error */}
+              {imageTo3DError && (
+                <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400 light:text-red-800">
+                  {imageTo3DError}
+                </div>
+              )}
+
+              {/* Footer Actions */}
+              <div className="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isGenerating || !imageTo3DFile || !hasKey}
+                  onClick={() => void handleGenerateImageTo3D()}
+                  className="flex-1 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-40"
+                >
+                  {isGenerating ? '正在建立 3D 模型…' : '生成寫實 3D 並放入房間'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseImageTo3DModal}
+                  className="rounded-xl bg-control px-3.5 py-2.5 text-xs font-medium text-ink hover:bg-control-hover transition-colors"
+                >
+                  {isGenerating ? '取消' : '關閉'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       </>}
     </div>
   );

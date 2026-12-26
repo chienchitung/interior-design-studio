@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { analyzeFloorPlanImageData } from '../services/floorPlanLayoutService.ts';
+import { scoreOpeningGapFeatures } from '../services/planOpeningModel.ts';
 import {
   computePolygonIoU,
   computeWallMaskMetrics,
@@ -234,3 +235,19 @@ test('analyzeFloorPlanImageData pairs hollow double-line CAD wall skins into clo
   assert.ok(layout.walls.length >= 5, `Expected >=5 paired double-line walls, got ${layout.walls.length}`);
   assert.equal(layout.rooms.length, 2, `Expected 2 closed rooms from hollow double-line CAD, got ${layout.rooms.length}`);
 });
+
+test('scoreOpeningGapFeatures distinguishes window glazing, door swing arcs, and enforces blank-gap safety gate', () => {
+  // Feature order: [glazingCoverage, glazingCenterRun, blueTintRatio, outsideClearRatio, bandInkDiff, bestArcBinRatio, bestArcDensity, bestLeafRatio, isExterior, gapWidthNorm]
+  const windowPred = scoreOpeningGapFeatures([0.96, 0.92, 0.85, 0.98, 0.42, 0.14, 0.1, 0.08, 1, 0.85]);
+  assert.equal(windowPred.label, 'window');
+  assert.ok(windowPred.confidence > 0.8);
+
+  const doorPred = scoreOpeningGapFeatures([0.12, 0.05, 0.0, 0.95, 0.06, 0.86, 0.9, 0.92, 0, 0.52]);
+  assert.equal(doorPred.label, 'door');
+  assert.ok(doorPred.confidence > 0.8);
+
+  // Completely blank gap on an exterior wall must never hallucinate a window or door
+  const blankExteriorPred = scoreOpeningGapFeatures([0.02, 0.0, 0.0, 1.0, 0.01, 0.0, 0.0, 0.0, 1, 0.78]);
+  assert.equal(blankExteriorPred.label, 'open_passage');
+});
+
