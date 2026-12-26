@@ -986,6 +986,440 @@ export function joinInteriorDoorGaps(input: EmptySpaceWall[], bounds: EmptySpace
   return { walls, doors };
 }
 
+/**
+ * Detects hollow double-line CAD walls (pairs of parallel thin dark lines separated by a light
+ * wall cavity) when solid thick wall cores are absent. Enforces strict 1-to-1 closest-partner
+ * pairing so an inner wall skin never double-pairs with nearby furniture edges or dimension lines.
+ */
+const buildDoubleLineWallMasks = (wallInkMask: Uint8Array, width: number, height: number) => {
+  const minRunPx = Math.max(24, Math.round(Math.max(width, height) * 0.032));
+  const thinRuns = collectRuns(wallInkMask, width, height, minRunPx).filter(r => r.thickness <= 5);
+  const hMask = new Uint8Array(width * height);
+  const vMask = new Uint8Array(width * height);
+  const combined = new Uint8Array(width * height);
+  const minSepPx = Math.max(7, Math.round(Math.max(width, height) * 0.008));
+  const maxSepPx = Math.max(24, Math.round(Math.max(width, height) * 0.030));
+  let pairCount = 0;
+
+  const fillPair = (vertical: boolean, loAt: number, hiAt: number, start: number, end: number) => {
+    const a0 = Math.max(0, Math.floor(loAt));
+    const a1 = Math.min((vertical ? width : height) - 1, Math.ceil(hiAt));
+    const s0 = Math.max(0, Math.floor(start));
+    const s1 = Math.min((vertical ? height : width) - 1, Math.ceil(end));
+    const target = vertical ? vMask : hMask;
+    for (let along = s0; along <= s1; along++) {
+      for (let across = a0; across <= a1; across++) {
+        const idx = vertical ? along * width + across : across * width + along;
+        target[idx] = 1;
+        combined[idx] = 1;
+      }
+    }
+  };
+
+  for (const vertical of [false, true]) {
+    const axisRuns = thinRuns.filter(r => r.vertical === vertical).sort((a, b) => a.at - b.at);
+    const candidates: Array<{ i: number; j: number; sep: number; ovStart: number; ovEnd: number }> = [];
+
+    for (let i = 0; i < axisRuns.length; i++) {
+      const a = axisRuns[i];
+      const spanA = a.end - a.start;
+      for (let j = i + 1; j < axisRuns.length; j++) {
+        const b = axisRuns[j];
+        const sep = b.at - a.at;
+        if (sep < minSepPx) continue;
+        if (sep > maxSepPx) break;
+        const ovStart = Math.max(a.start, b.start);
+        const ovEnd = Math.min(a.end, b.end);
+        const ovLen = ovEnd - ovStart;
+        const maxSpan = Math.max(spanA, b.end - b.start);
+        const minSpan = Math.min(spanA, b.end - b.start);
+        if (ovLen < Math.max(26, minSpan * 0.55)) continue;
+        // True double-line wall skins share aligned wall corners (allow slight T-junction offset)
+        if (ovLen < maxSpan * 0.35 && Math.abs(a.start - b.start) > sep * 2.5 && Math.abs(a.end - b.end) > sep * 2.5) {
+          continue;
+        }
+
+        // Verify hollow wall cavity: interior between the two thin skins should be mostly clear
+        let samples = 0;
+        let darkInside = 0;
+        const stepAlong = Math.max(2, Math.floor(ovLen / 24));
+        const innerLo = Math.ceil(a.at + Math.max(2, a.thickness * 0.6));
+        const innerHi = Math.floor(b.at - Math.max(2, b.thickness * 0.6));
+        if (innerHi >= innerLo) {
+          for (let along = ovStart + 2; along <= ovEnd - 2; along += stepAlong) {
+            for (let across = innerLo; across <= innerHi; across += 2) {
+              samples++;
+              const idx = vertical ? along * width + across : across * width + along;
+              if (wallInkMask[idx]) darkInside++;
+            }
+          }
+        }
+        if (samples > 0 && darkInside / samples > 0.25) continue;
+        candidates.push({ i, j, sep, ovStart, ovEnd });
+      }
+    }
+
+    // Greedy closest-thickness matching using per-run disjoint intervals so one continuous
+    // outer wall skin can pair with multiple T-junction-split inner skins without double-pairing furniture.
+    candidates.sort((u, v) => u.sep - v.sep || (v.ovEnd - v.ovStart) - (u.ovEnd - u.ovStart));
+    const claimed: Array<Array<[number, number]>> = axisRuns.map(() => []);
+    const isClaimed = (idx: number, s: number, e: number) =>
+      claimed[idx].some(([a, b]) => Math.min(b, e) - Math.max(a, s) > Math.min(10, (e - s) * 0.25));
+
+    for (const c of candidates) {
+      if (isClaimed(c.i, c.ovStart, c.ovEnd) || isClaimed(c.j, c.ovStart, c.ovEnd)) continue;
+      claimed[c.i].push([c.ovStart, c.ovEnd]);
+      claimed[c.j].push([c.ovStart, c.ovEnd]);
+      const a = axisRuns[c.i];
+      const b = axisRuns[c.j];
+      fillPair(vertical, a.at - a.thickness * 0.5, b.at + b.thickness * 0.5, c.ovStart, c.ovEnd);
+      pairCount++;
+    }
+  }
+
+  return { hMask, vMask, combined, pairCount };
+};
+
+const hasDoorArcEvidence = (
+  arcMask: Uint8Array,
+  width: number,
+  height: number,
+  axis: 'horizontal' | 'vertical',
+  gapStartPx: number,
+  gapEndPx: number,
+  bandCenterPx: number,
+) => {
+  const gapPx = Math.max(10, gapEndPx - gapStartPx);
+  const radius = Math.max(14, Math.min(180, gapPx));
+  const radiusMin = radius * 0.58;
+  const radiusMax = radius * 1.15;
+  const binCount = 7;
+
+  const scoreHinge = (hingeAtStart: boolean, side: -1 | 1) => {
+    const bins = new Uint8Array(binCount);
+    let arcCount = 0;
+    const hingeAlong = hingeAtStart ? gapStartPx : gapEndPx;
+    const alongDir = hingeAtStart ? 1 : -1;
+    const minAlongPx = Math.max(0, Math.floor(hingeAlong - radius - 10));
+    const maxAlongPx = Math.min((axis === 'horizontal' ? width : height) - 1, Math.ceil(hingeAlong + radius + 10));
+    const minCrossPx = Math.max(0, Math.floor(bandCenterPx - radius - 10));
+    const maxCrossPx = Math.min((axis === 'horizontal' ? height : width) - 1, Math.ceil(bandCenterPx + radius + 10));
+
+    for (let alongPx = minAlongPx; alongPx <= maxAlongPx; alongPx++) {
+      for (let crossPx = minCrossPx; crossPx <= maxCrossPx; crossPx++) {
+        const x = axis === 'horizontal' ? alongPx : crossPx;
+        const y = axis === 'horizontal' ? crossPx : alongPx;
+        if (!arcMask[y * width + x]) continue;
+
+        const along = alongDir * (alongPx - hingeAlong);
+        const cross = side * (crossPx - bandCenterPx);
+        if (along < -3 || cross < -3 || along > radius + 10 || cross > radius + 10) continue;
+        const dist = Math.hypot(along, cross);
+        if (dist < radiusMin || dist > radiusMax) continue;
+
+        const angle = Math.atan2(Math.max(0, cross), Math.max(0, along));
+        if (angle < 0.08 || angle > Math.PI / 2 - 0.08) continue;
+        const bin = Math.max(0, Math.min(binCount - 1, Math.floor((angle / (Math.PI / 2)) * binCount)));
+        bins[bin] = 1;
+        arcCount++;
+      }
+    }
+
+    let coveredBins = 0;
+    for (let i = 0; i < bins.length; i++) coveredBins += bins[i];
+    if (arcCount >= Math.max(14, radius * 0.30) && coveredBins >= 4) return true;
+
+    // Secondary check: crisp perpendicular door leaf anchored at hinge + partial quarter-arc (>=3 bins)
+    let leafHits = 0;
+    const leafSamples = 14;
+    for (let k = 2; k < leafSamples; k++) {
+      const d = (k / leafSamples) * radius * 0.9;
+      let hit = false;
+      for (let jitter = -2; jitter <= 2 && !hit; jitter++) {
+        const aPx = Math.round(hingeAlong + jitter);
+        const cPx = Math.round(bandCenterPx + side * d);
+        const x = axis === 'horizontal' ? aPx : cPx;
+        const y = axis === 'horizontal' ? cPx : aPx;
+        if (x >= 0 && x < width && y >= 0 && y < height && arcMask[y * width + x]) hit = true;
+      }
+      if (hit) leafHits++;
+    }
+    return leafHits >= Math.round((leafSamples - 2) * 0.65) && coveredBins >= 3 && arcCount >= Math.max(10, radius * 0.18);
+  };
+
+  return (
+    scoreHinge(true, 1) ||
+    scoreHinge(true, -1) ||
+    scoreHinge(false, 1) ||
+    scoreHinge(false, -1)
+  );
+};
+
+const hasWindowGlazingEvidence = (
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  axis: 'horizontal' | 'vertical',
+  gapStartPx: number,
+  gapEndPx: number,
+  bandCenterPx: number,
+  wallHalfPx: number,
+  bgLum: number,
+) => {
+  const start = Math.max(0, Math.round(gapStartPx) + 4);
+  const end = Math.min((axis === 'horizontal' ? width : height) - 1, Math.round(gapEndPx) - 4);
+  const span = end - start + 1;
+  if (span < 16) return false;
+
+  const half = Math.max(4, Math.min(18, Math.round(wallHalfPx) + 3));
+  const lumCutoff = Math.min(bgLum - 16, 232);
+  let glazingCols = 0;
+  let clearOutsideCols = 0;
+  const outsideOff = half + 6;
+
+  for (let along = start; along <= end; along++) {
+    let hasGlazing = false;
+    for (let off = -half; off <= half; off++) {
+      const c = Math.round(bandCenterPx) + off;
+      const x = axis === 'horizontal' ? along : c;
+      const y = axis === 'horizontal' ? c : along;
+      if (x < 0 || x >= width || y < 0 || y >= height) continue;
+      const i = (y * width + x) * 4;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const blueTint = b - r >= 10 && lum < 238;
+      if (lum < lumCutoff || blueTint) {
+        hasGlazing = true;
+        break;
+      }
+    }
+    if (hasGlazing) glazingCols++;
+
+    // Ensure at least one side outside the wall strip is clear (not a solid filled block)
+    let sideClear = false;
+    for (const dir of [-1, 1]) {
+      const c = Math.round(bandCenterPx) + dir * outsideOff;
+      const x = axis === 'horizontal' ? along : c;
+      const y = axis === 'horizontal' ? c : along;
+      if (x < 0 || x >= width || y < 0 || y >= height) {
+        sideClear = true;
+        break;
+      }
+      const i = (y * width + x) * 4;
+      const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (lum >= bgLum - 28) {
+        sideClear = true;
+        break;
+      }
+    }
+    if (sideClear) clearOutsideCols++;
+  }
+
+  return glazingCols / span >= 0.65 && clearOutsideCols / span >= 0.65;
+};
+
+/**
+ * Joins collinear wall segments (both exterior perimeter and interior partitions) ONLY when
+ * direct pixel evidence confirms a window glazing strip or a door swing arc across the gap,
+ * and bridges short door-jamb stubs to perpendicular walls when a door swing arc spans the break.
+ */
+const joinEvidencedOpeningGaps = (
+  input: EmptySpaceWall[],
+  bounds: EmptySpaceLayout['bounds'],
+  data: Uint8ClampedArray | Uint8Array,
+  arcMask: Uint8Array,
+  width: number,
+  height: number,
+  cmPerPixel: number,
+  centerX: number,
+  centerY: number,
+) => {
+  // Estimate background paper luminance from image borders
+  let borderSum = 0;
+  let borderCount = 0;
+  for (let x = 0; x < width; x += 16) {
+    for (const y of [2, height - 3]) {
+      if (y < 0 || y >= height) continue;
+      const i = (y * width + x) * 4;
+      borderSum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      borderCount++;
+    }
+  }
+  const bgLum = borderCount > 0 ? borderSum / borderCount : 250;
+
+  const walls = input.map(w => ({ ...w }));
+  const openings: EmptySpaceOpening[] = [];
+  const toPxX = (cmX: number) => centerX + cmX / cmPerPixel;
+  const toPxY = (cmY: number) => centerY + cmY / cmPerPixel;
+
+  // Pass A: Collinear wall-to-wall evidenced gaps (iterates until all multi-opening walls merge)
+  let changed = true;
+  while (changed) {
+    changed = false;
+    walls.sort((a, b) => bandToKey(a).from - bandToKey(b).from);
+
+    for (let i = 0; i < walls.length && !changed; i++) {
+      const wall = walls[i];
+      if (wall.controlPoints?.length) continue;
+      const a = bandToKey(wall);
+      const isExtA = getBoundaryDistance(wall, bounds) < 42;
+
+      for (let j = i + 1; j < walls.length; j++) {
+        const next = walls[j];
+        if (next.controlPoints?.length) continue;
+        const b = bandToKey(next);
+        if (a.horizontal !== b.horizontal) continue;
+        if (Math.abs(a.fixed - b.fixed) > 6) continue;
+        const gapCm = b.from - a.to;
+        if (gapCm < 48 || gapCm > 300) continue;
+        if (Math.abs(wall.thicknessCm - next.thicknessCm) > Math.max(6, Math.max(wall.thicknessCm, next.thicknessCm) * 0.4)) {
+          continue;
+        }
+        // Reject if another collinear segment sits between them or a perpendicular wall crosses the gap
+        if (
+          walls.some((other, k) => {
+            if (k === i || k === j) return false;
+            const c = bandToKey(other);
+            if (c.horizontal === a.horizontal) {
+              return Math.abs(c.fixed - a.fixed) <= 6 && c.from >= a.to - 4 && c.to <= b.from + 4;
+            }
+            return c.fixed > a.to + 6 && c.fixed < b.from - 6 && a.fixed >= c.from - 10 && a.fixed <= c.to + 10;
+          })
+        ) {
+          continue;
+        }
+
+        const axis: 'horizontal' | 'vertical' = a.horizontal ? 'horizontal' : 'vertical';
+        const gapStartPx = a.horizontal ? toPxX(a.to) : toPxY(a.to);
+        const gapEndPx = a.horizontal ? toPxX(b.from) : toPxY(b.from);
+        const bandCenterPx = a.horizontal ? toPxY(a.fixed) : toPxX(a.fixed);
+        const wallHalfPx = Math.max(3, ((wall.thicknessCm + next.thicknessCm) * 0.25) / cmPerPixel);
+
+        const isWindow =
+          (isExtA || gapCm >= 75) &&
+          hasWindowGlazingEvidence(data, width, height, axis, gapStartPx, gapEndPx, bandCenterPx, wallHalfPx, bgLum);
+        const isDoor =
+          !isWindow &&
+          gapCm <= 155 &&
+          hasDoorArcEvidence(arcMask, width, height, axis, gapStartPx, gapEndPx, bandCenterPx);
+
+        if (!isDoor && !isWindow) continue;
+
+        const centerCm = (a.to + b.from) / 2;
+        const fixedCm = (a.fixed + b.fixed) / 2;
+        openings.push({
+          id: `${isWindow ? 'win' : 'door'}-ev-${wall.id}-${next.id}`,
+          type: isWindow ? 'window' : 'door',
+          x: a.horizontal ? centerCm : fixedCm,
+          y: a.horizontal ? fixedCm : centerCm,
+          widthCm: gapCm,
+          rotation: a.horizontal ? 0 : Math.PI / 2,
+          confidence: 0.78,
+          reviewStatus: 'pending',
+          pixel: {
+            centerX: a.horizontal ? toPxX(centerCm) : toPxX(fixedCm),
+            centerY: a.horizontal ? toPxY(fixedCm) : toPxY(centerCm),
+            spanPx: gapCm / cmPerPixel,
+          },
+        });
+
+        if (a.horizontal) {
+          wall.x1 = a.from;
+          wall.x2 = b.to;
+          wall.y1 = fixedCm;
+          wall.y2 = fixedCm;
+        } else {
+          wall.y1 = a.from;
+          wall.y2 = b.to;
+          wall.x1 = fixedCm;
+          wall.x2 = fixedCm;
+        }
+        wall.thicknessCm = (wall.thicknessCm + next.thicknessCm) / 2;
+        walls.splice(j, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  // Pass B: Door-arc-evidenced T-junction bridging (when a short jamb stub near a corner was filtered out)
+  for (const wall of walls) {
+    if (wall.controlPoints?.length) continue;
+    const a = bandToKey(wall);
+    if (a.to - a.from < 55) continue;
+    const axis: 'horizontal' | 'vertical' = a.horizontal ? 'horizontal' : 'vertical';
+
+    for (const endDir of [-1, 1] as const) {
+      const endPos = endDir > 0 ? a.to : a.from;
+      // Skip if endpoint already lands on a perpendicular wall
+      const touchesPerp = walls.some(other => {
+        if (other === wall) return false;
+        const c = bandToKey(other);
+        if (c.horizontal === a.horizontal) return false;
+        return Math.abs(c.fixed - endPos) <= 14 && a.fixed >= c.from - 14 && a.fixed <= c.to + 14;
+      });
+      if (touchesPerp) continue;
+
+      let bestDist = Infinity;
+      let targetPos = endPos;
+      for (const other of walls) {
+        if (other === wall) continue;
+        const c = bandToKey(other);
+        if (c.horizontal === a.horizontal) continue;
+        if (a.fixed < c.from - 16 || a.fixed > c.to + 16) continue;
+        const dist = (c.fixed - endPos) * endDir;
+        if (dist >= 55 && dist <= 185 && dist < bestDist) {
+          bestDist = dist;
+          targetPos = c.fixed;
+        }
+      }
+      if (!Number.isFinite(bestDist)) continue;
+
+      // Test door swing arc anchored at the detected wall jamb (for full gap or standard 75–115 cm leaf)
+      const bandCenterPx = a.horizontal ? toPxY(a.fixed) : toPxX(a.fixed);
+      let matchedDoorCm = 0;
+      const probeSpans = bestDist <= 130 ? [bestDist] : [Math.min(100, bestDist * 0.72), bestDist * 0.62, bestDist];
+      for (const spanCm of probeSpans) {
+        const g1 = endDir > 0 ? endPos : endPos - spanCm;
+        const g2 = endDir > 0 ? endPos + spanCm : endPos;
+        const p1 = a.horizontal ? toPxX(g1) : toPxY(g1);
+        const p2 = a.horizontal ? toPxX(g2) : toPxY(g2);
+        if (hasDoorArcEvidence(arcMask, width, height, axis, p1, p2, bandCenterPx)) {
+          matchedDoorCm = spanCm;
+          break;
+        }
+      }
+      if (!matchedDoorCm) continue;
+
+      const doorCenter = endPos + endDir * (matchedDoorCm * 0.5);
+      openings.push({
+        id: `door-tj-${wall.id}-${endDir > 0 ? 'hi' : 'lo'}`,
+        type: 'door',
+        x: a.horizontal ? doorCenter : a.fixed,
+        y: a.horizontal ? a.fixed : doorCenter,
+        widthCm: Math.min(125, matchedDoorCm),
+        rotation: a.horizontal ? 0 : Math.PI / 2,
+        confidence: 0.72,
+        reviewStatus: 'pending',
+        pixel: {
+          centerX: a.horizontal ? toPxX(doorCenter) : toPxX(a.fixed),
+          centerY: a.horizontal ? toPxY(a.fixed) : toPxY(doorCenter),
+          spanPx: Math.min(125, matchedDoorCm) / cmPerPixel,
+        },
+      });
+      if (a.horizontal) {
+        if (endDir > 0) wall.x2 = targetPos;
+        else wall.x1 = targetPos;
+      } else {
+        if (endDir > 0) wall.y2 = targetPos;
+        else wall.y1 = targetPos;
+      }
+    }
+  }
+
+  return { walls, openings };
+};
+
 export const analyzeFloorPlanImageData = (
   data: Uint8ClampedArray | Uint8Array,
   width: number,
@@ -994,6 +1428,8 @@ export const analyzeFloorPlanImageData = (
 ): EmptySpaceLayout => {
   const darkThreshold = getAdaptiveDarkThreshold(data);
   const mask = new Uint8Array(width * height);
+  const arcMask = new Uint8Array(width * height);
+  const arcThreshold = Math.max(darkThreshold + 32, 178);
   let darkCount = 0;
   let minX = width;
   let minY = height;
@@ -1002,13 +1438,12 @@ export const analyzeFloorPlanImageData = (
 
   for (let i = 0; i < width * height; i++) {
     const offset = i * 4;
-    const dark = isDarkPixel(
-      data[offset],
-      data[offset + 1],
-      data[offset + 2],
-      data[offset + 3],
-      darkThreshold,
-    );
+    const r = data[offset], g = data[offset + 1], b = data[offset + 2], a = data[offset + 3];
+    if (a >= 40) {
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (lum < arcThreshold) arcMask[i] = 1;
+    }
+    const dark = isDarkPixel(r, g, b, a, darkThreshold);
     if (!dark) continue;
     mask[i] = 1;
     darkCount++;
@@ -1022,12 +1457,29 @@ export const analyzeFloorPlanImageData = (
 
   if (darkCount === 0) throw new Error('沒有偵測到可用的牆線');
 
+  const cadMask = new Uint8Array(width * height);
+  for (let i = 0; i < cadMask.length; i++) cadMask[i] = Number(data[i * 4] < 150);
+
   const { horizontalWallMask, verticalWallMask, structuralMask } = buildDirectionalWallMasks(mask, width, height);
   const structuralPixelCount = countMaskPixels(structuralMask);
   const useStructuralMasks = structuralPixelCount >= Math.max(120, darkCount * 0.08);
-  const wallMask = useStructuralMasks ? structuralMask : mask;
-  const hSourceMask = useStructuralMasks ? horizontalWallMask : mask;
-  const vSourceMask = useStructuralMasks ? verticalWallMask : mask;
+
+  let wallMask = useStructuralMasks ? structuralMask : mask;
+  let hSourceMask = useStructuralMasks ? horizontalWallMask : mask;
+  let vSourceMask = useStructuralMasks ? verticalWallMask : mask;
+  let jambMask = mask;
+
+  // Fallback for hollow double-line CAD drawings where walls are drawn as thin parallel skins
+  if (!useStructuralMasks) {
+    const paired = buildDoubleLineWallMasks(mask, width, height);
+    const pairedPixels = countMaskPixels(paired.combined);
+    if (paired.pairCount >= 3 && pairedPixels >= Math.max(400, darkCount * 0.25)) {
+      wallMask = paired.combined;
+      hSourceMask = paired.hMask;
+      vSourceMask = paired.vMask;
+      jambMask = paired.combined;
+    }
+  }
 
   const denseBounds = getDenseBounds(wallMask, width, height);
   const horizontalDenseBounds = getDenseBounds(hSourceMask, width, height);
@@ -1050,21 +1502,19 @@ export const analyzeFloorPlanImageData = (
 
   const drawingW = Math.max(1, maxX - minX);
   const drawingH = Math.max(1, maxY - minY);
-  const cadMask = new Uint8Array(width*height);
-  for (let i=0; i<cadMask.length; i++) cadMask[i] = Number(data[i*4]<150);
   const runs = collectRuns(cadMask,width,height,Math.max(24,Math.round(Math.max(drawingW,drawingH)*0.054)));
   const dimensionHint = findDimensionHint(runs,cadMask,width,minY,maxY,minX,maxX);
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
   const scan = (cpp:number) => detectOpeningsInBands(
-    mask,hSourceMask,vSourceMask,width,height,horizontalBands,verticalBands,cpp,centerX,centerY,
+    arcMask,hSourceMask,vSourceMask,width,height,horizontalBands,verticalBands,cpp,centerX,centerY,
     {minX,minY,maxX,maxY},
   );
   // Bootstrap before cm-based wall filters can discard smaller openings.
   const longPx = Math.max(drawingW,drawingH);
   const drawingBounds = { minX, minY, maxX, maxY };
   const probe = dimensionHint ? undefined :
-    scaleFromJambs(mask, width, height, drawingBounds) ?? scaleFromGaps(drawingBounds, scan(1300 / longPx));
+    scaleFromJambs(jambMask, width, height, drawingBounds) ?? scaleFromGaps(drawingBounds, scan(1300 / longPx));
   const cmPerPixel = dimensionHint
     ? dimensionHint.lengths.reduce((a,b)=>a+b)/(dimensionHint.ticks.at(-1)!-dimensionHint.ticks[0])
     : probe ?? ASSUMED_LONG_SIDE_CM / longPx;
@@ -1102,8 +1552,21 @@ export const analyzeFloorPlanImageData = (
 
   const structuralCandidates = snapWallEndpoints(mergeWalls([...horizontalWalls, ...verticalWalls]))
     .filter(wall => getWallLengthCm(wall) >= 45);
-  const joined = joinInteriorDoorGaps(snapWallEndpoints(filterStructuralWalls(structuralCandidates, bounds, cmPerPixel)), bounds);
-  const walls = joined.walls
+  const filteredWalls = snapWallEndpoints(filterStructuralWalls(structuralCandidates, bounds, cmPerPixel));
+  const interiorJoined = joinInteriorDoorGaps(filteredWalls, bounds);
+  const evidenced = joinEvidencedOpeningGaps(
+    interiorJoined.walls,
+    bounds,
+    data,
+    arcMask,
+    width,
+    height,
+    cmPerPixel,
+    centerX,
+    centerY,
+  );
+  const finalJoinedWalls = snapWallEndpoints(evidenced.walls);
+  const walls = finalJoinedWalls
     .sort((a, b) => getWallLengthCm(b) - getWallLengthCm(a))
     .slice(0, 90)
     .map((wall, index) => ({
@@ -1124,13 +1587,16 @@ export const analyzeFloorPlanImageData = (
     }));
   const averageWallConfidence = walls.reduce((sum, wall) => sum + (wall.confidence ?? 0), 0) / Math.max(1, walls.length);
   const openings = scan(cmPerPixel);
-  for (const door of joined.doors) {
-    if (openings.some(o => Math.hypot(o.x-door.x, o.y-door.y) < 42)) continue;
-    openings.push({ ...door, pixel: {
-      centerX: centerX + door.x / cmPerPixel,
-      centerY: centerY + door.y / cmPerPixel,
-      spanPx: door.widthCm / cmPerPixel,
-    } });
+  for (const op of [...evidenced.openings, ...interiorJoined.doors]) {
+    if (openings.some(o => Math.hypot(o.x - op.x, o.y - op.y) < 42)) continue;
+    openings.push({
+      ...op,
+      pixel: op.pixel ?? {
+        centerX: centerX + op.x / cmPerPixel,
+        centerY: centerY + op.y / cmPerPixel,
+        spanPx: op.widthCm / cmPerPixel,
+      },
+    });
   }
   const baseLayout: EmptySpaceLayout = {
     dimensionHint,

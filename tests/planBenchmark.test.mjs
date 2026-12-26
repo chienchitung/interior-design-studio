@@ -159,3 +159,78 @@ test('analyzeFloorPlanImageData parses headless RGBA synthetic floor plan and su
   assert.ok(md.includes('cad_clean'));
   assert.ok(md.includes('apt_1br'));
 });
+
+test('analyzeFloorPlanImageData joins exterior window glazing gaps and closes rooms without inventing openings on blank gaps', () => {
+  const w = 640;
+  const h = 480;
+  const makeCanvas = () => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    data.fill(255);
+    const fillRect = (x1, y1, x2, y2, r, g, b) => {
+      for (let y = Math.max(0, y1); y < Math.min(h, y2); y++) {
+        for (let x = Math.max(0, x1); x < Math.min(w, x2); x++) {
+          const i = (y * w + x) * 4;
+          data[i] = r;
+          data[i + 1] = g;
+          data[i + 2] = b;
+          data[i + 3] = 255;
+        }
+      }
+    };
+    // Perimeter walls with a 120px gap along top wall (x = 260..380)
+    fillRect(73, 73, 260, 87, 16, 16, 18);
+    fillRect(380, 73, 567, 87, 16, 16, 18);
+    fillRect(73, 393, 567, 407, 16, 16, 18);
+    fillRect(73, 73, 87, 407, 16, 16, 18);
+    fillRect(553, 73, 567, 407, 16, 16, 18);
+    return { data, fillRect };
+  };
+
+  // Case 1: Real window glazing strip in top gap -> joined host wall + detected window + closed room
+  const withWindow = makeCanvas();
+  withWindow.fillRect(260, 74, 380, 86, 182, 208, 224); // light blue glass tint
+  withWindow.fillRect(260, 79, 380, 81, 68, 86, 102); // glazing mullion line
+  const winLayout = analyzeFloorPlanImageData(withWindow.data, w, h, 'window_case.png');
+  assert.ok(winLayout.openings.some((o) => o.type === 'window'), 'Expected exterior window to be detected');
+  assert.equal(winLayout.rooms.length, 1, 'Expected room to close across evidenced window wall');
+
+  // Case 2: Completely blank gap with no glazing and no swing arc -> never hallucinate a window or door
+  const blankGap = makeCanvas();
+  const blankLayout = analyzeFloorPlanImageData(blankGap.data, w, h, 'blank_gap_case.png');
+  assert.equal(
+    blankLayout.openings.filter((o) => o.type === 'window').length,
+    0,
+    'Blank gap without glazing evidence must not hallucinate a window',
+  );
+});
+
+test('analyzeFloorPlanImageData pairs hollow double-line CAD wall skins into closed structural rooms', () => {
+  const w = 640;
+  const h = 480;
+  const data = new Uint8ClampedArray(w * h * 4);
+  data.fill(255);
+  const strokeRect = (x1, y1, x2, y2, thickness = 2) => {
+    for (let t = 0; t < thickness; t++) {
+      for (let x = x1; x <= x2; x++) {
+        for (const y of [y1 + t, y2 - t]) {
+          const i = (y * w + x) * 4;
+          data[i] = 18; data[i + 1] = 18; data[i + 2] = 20; data[i + 3] = 255;
+        }
+      }
+      for (let y = y1; y <= y2; y++) {
+        for (const x of [x1 + t, x2 - t]) {
+          const i = (y * w + x) * 4;
+          data[i] = 18; data[i + 1] = 18; data[i + 2] = 20; data[i + 3] = 255;
+        }
+      }
+    }
+  };
+  // Hollow double-line outer shell (16px thick) + interior vertical divider (12px thick)
+  strokeRect(80, 80, 560, 400, 2);
+  strokeRect(96, 96, 544, 384, 2);
+  strokeRect(314, 96, 326, 384, 2);
+
+  const layout = analyzeFloorPlanImageData(data, w, h, 'hollow_cad.png');
+  assert.ok(layout.walls.length >= 5, `Expected >=5 paired double-line walls, got ${layout.walls.length}`);
+  assert.equal(layout.rooms.length, 2, `Expected 2 closed rooms from hollow double-line CAD, got ${layout.rooms.length}`);
+});
