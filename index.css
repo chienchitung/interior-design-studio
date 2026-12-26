@@ -2,25 +2,84 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Space-separated RGB lets the same colors work with Tailwind opacity modifiers. */
 :root {
-  --studio-bg: #0e0e10;
-  --studio-panel: #151517;
-  --studio-surface: #1c1c1f;
-  --studio-control: rgba(255, 255, 255, 0.055);
-  --studio-control-hover: rgba(255, 255, 255, 0.095);
-  --studio-hairline: rgba(255, 255, 255, 0.07);
-  --studio-alabaster: #f4f1ea;
-  --studio-ink: #141413;
-  --studio-sage: #96a585;
-  --studio-sage-soft: rgba(150, 165, 133, 0.16);
+  color-scheme: light;
+  --canvas: 243 241 236;
+  --panel: 255 255 255;
+  --surface: 249 248 245;
+  --control: 239 237 232;
+  --control-hover: 227 225 218;
+  --line: 229 227 222;
+  --edge: 202 200 193;
+  --ink: 36 36 36;
+  --body: 62 62 57;
+  --muted: 87 87 81;
+  --subtle: 101 100 94;
+  --tint: 48 54 42;
+  --primary: 53 72 59;
+  --primary-hover: 39 57 45;
+  --on-primary: 255 255 255;
+  --accent: 65 95 65;
+  --warning: 132 77 13;
+  --viewer: 223 219 211;
+  --shadow: 48 39 24 / 0.14;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: 14 14 16;
+  --panel: 21 21 23;
+  --surface: 28 28 31;
+  --control: 38 38 38;
+  --control-hover: 64 64 64;
+  --line: 38 38 38;
+  --edge: 64 64 64;
+  --ink: 244 241 234;
+  --body: 212 212 212;
+  --muted: 163 163 163;
+  --subtle: 145 145 145;
+  --tint: 255 255 255;
+  --primary: 244 241 234;
+  --primary-hover: 255 255 255;
+  --on-primary: 20 20 19;
+  --accent: 183 204 164;
+  --warning: 240 203 139;
+  --viewer: 34 33 31;
+  --shadow: 0 0 0 / 0.5;
 }
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Noto Sans TC', sans-serif;
-  background-color: var(--studio-bg);
-  color: #f4f1ea;
+  background-color: rgb(var(--canvas));
+  color: rgb(var(--ink));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* The workspace width changes as the sidebar opens or the font size increases. */
+.studio-toolbar {
+  container: toolbar / inline-size;
+}
+
+.toolbar-save, .toolbar-scale, .toolbar-assistant {
+  display: none;
+}
+
+@container toolbar (min-width: 36rem) {
+  .toolbar-assistant { display: inline-flex; }
+}
+
+@container toolbar (min-width: 44rem) {
+  .toolbar-scale { display: inline-flex; }
+}
+
+@container toolbar (min-width: 53rem) {
+  .toolbar-save { display: inline-flex; }
+}
+
+@media (max-width: 1023px) {
+  .brand-logo.brand-logo--sidebar { --brand-logo-width: 9rem; }
 }
 
 /* Clean numeric inputs inside compact toolbar pills without native white spin arrows */
@@ -39,7 +98,7 @@ input[type='range'].studio-slider {
   appearance: none;
   height: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--tint) / 0.16);
   outline: none;
   cursor: pointer;
 }
@@ -50,24 +109,24 @@ input[type='range'].studio-slider::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #f4f1ea;
+  background: rgb(var(--primary));
   border: 2px solid #96a585;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 8px rgb(var(--shadow));
   transition: transform 120ms ease, background-color 120ms ease;
 }
 
 input[type='range'].studio-slider::-webkit-slider-thumb:hover {
   transform: scale(1.14);
-  background: #ffffff;
+  background: rgb(var(--primary-hover));
 }
 
 input[type='range'].studio-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #f4f1ea;
+  background: rgb(var(--primary));
   border: 2px solid #96a585;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 8px rgb(var(--shadow));
   transition: transform 120ms ease, background-color 120ms ease;
 }
 
@@ -173,20 +232,20 @@ input[type='range'].studio-slider::-moz-range-thumb {
 
 .brand-room {
   font-weight: 800;
-  color: #faf8f2;
+  color: rgb(var(--ink));
 }
 
 .brand-wise {
   margin-left: 0.015em;
   font-weight: 900;
-  color: #96a585;
+  color: rgb(var(--accent));
 }
 
 .brand-subtitle {
   font-family: 'Poppins', 'Inter', sans-serif;
   font-size: 0.875rem;
   font-weight: 400;
-  color: #837c72;
+  color: rgb(var(--subtle));
   letter-spacing: 0.36em;
   line-height: 1.7;
   margin-top: 0.55rem;
@@ -195,7 +254,7 @@ input[type='range'].studio-slider::-moz-range-thumb {
 
 .brand-tagline {
   font-family: 'Poppins', 'Inter', sans-serif;
-  color: #837c72;
+  color: rgb(var(--subtle));
   font-size: var(--brand-tagline-size);
   font-weight: 400;
   letter-spacing: 0.08em;
@@ -224,10 +283,10 @@ input[type='range'].studio-slider::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgb(var(--tint) / 0.14);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(var(--tint) / 0.28);
 }

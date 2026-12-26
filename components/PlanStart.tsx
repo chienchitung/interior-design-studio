@@ -9,7 +9,7 @@ const choices = [
     name: '還原原始設計',
     action: '快速建模 · 本機免費',
     detail: '圖上已有家具？核對尺寸、門窗和家具位置，再放進模型。',
-    color: 'text-[#b8c9a5]',
+    color: 'text-accent',
     panel: 'bg-[#e3eadc] text-[#2e432c]',
   },
   {
@@ -17,7 +17,7 @@ const choices = [
     name: '重新設計空間',
     action: '產生配置提案',
     detail: '保留格局，依居住人數和預算，比較三套家具配置。',
-    color: 'text-amber-200',
+    color: 'text-amber-200 light:text-amber-900',
     panel: 'bg-[#f3e4c8] text-[#795134]',
   },
   {
@@ -25,7 +25,7 @@ const choices = [
     name: '自己動手設計',
     action: '從空屋開始',
     detail: '只建立牆面與門窗，自己挑選家具、調整尺寸和位置。',
-    color: 'text-sky-200',
+    color: 'text-sky-200 light:text-sky-900',
     panel: 'bg-[#dbe6f6] text-[#375478]',
   },
 ] as const;
@@ -108,7 +108,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
       ref={ref}
       aria-labelledby="plan-start-title"
       onCancel={close}
-      className="m-auto max-h-[94dvh] w-[880px] max-w-[94vw] overflow-y-auto rounded-3xl border border-white/15 bg-[#17181b] p-0 text-left text-white shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+      className="m-auto max-h-[94dvh] w-[880px] max-w-[94vw] overflow-y-auto rounded-3xl border border-tint/15 bg-panel p-0 text-left text-ink shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-sm"
     >
       <div className="p-4 sm:p-7">
         <header className="flex items-center gap-3 sm:gap-4">
@@ -118,10 +118,10 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
             className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1 sm:h-16 sm:w-16"
           />
           <div className="min-w-0 flex-1">
-            <p className="mb-1 truncate text-xs text-neutral-400" title={file.name}>
+            <p className="mb-1 truncate text-xs text-muted" title={file.name}>
               {file.name}
             </p>
-            <h2 id="plan-start-title" className="text-base font-semibold text-[#f4f1ea] sm:text-2xl">
+            <h2 id="plan-start-title" className="text-base font-semibold text-ink sm:text-2xl">
               你想如何使用這張平面圖？
             </h2>
           </div>
@@ -129,7 +129,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
             type="button"
             aria-label="關閉設計方式"
             onClick={close}
-            className="self-start rounded-full p-2 text-neutral-300 hover:bg-white/10"
+            className="self-start rounded-full p-2 text-body hover:bg-tint/10"
           >
             <X size={18} />
           </button>
@@ -138,13 +138,13 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
           {choices.map((c) => {
             const edit = c.id === 'manual' && existing;
             return (
-              <div key={c.id} className="flex flex-col rounded-2xl border border-white/10 bg-[#232428]">
+              <div key={c.id} className="flex flex-col rounded-2xl border border-line bg-surface">
                 <button
                   type="button"
                   onClick={() => choose(c.id)}
                   aria-labelledby={'intent-' + c.id}
                   aria-describedby={'detail-' + c.id}
-                  className="group flex flex-1 items-center gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-[#2a2c31] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f4f1ea] md:flex-col md:items-stretch md:gap-4"
+                  className="group flex flex-1 items-center gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink md:flex-col md:items-stretch md:gap-4"
                 >
                   <span
                     className={
@@ -159,7 +159,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
                     </strong>
                     <span
                       id={'detail-' + c.id}
-                      className="mt-1 text-xs leading-5 md:min-h-12 text-neutral-300 md:mt-2 md:text-sm md:leading-6"
+                      className="mt-1 text-xs leading-5 md:min-h-12 text-body md:mt-2 md:text-sm md:leading-6"
                     >
                       {edit ? '保留現有配置，繼續新增、移動或調整家具。' : c.detail}
                     </span>
@@ -175,17 +175,17 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
                   </span>
                 </button>
                 {c.id === 'restore' && (
-                  <div className="mx-3 border-t border-white/10 py-3 md:mx-4">
+                  <div className="mx-3 border-t border-line py-3 md:mx-4">
                     <button
                       type="button"
                       aria-describedby="ai-transfer"
                       onClick={() => (hasAI() ? choose('restore', true) : settings())}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#96a585]/15 px-2 py-2.5 text-sm font-semibold text-[#d5e0c8] hover:bg-[#96a585]/25"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-sage/15 px-2 py-2.5 text-sm font-semibold text-accent hover:bg-sage/25"
                     >
                       <Sparkles size={14} aria-hidden />
                       {hasAI() ? 'AI 精準建模' : 'AI 精準建模 · 設定金鑰'}
                     </button>
-                    <p aria-hidden="true" className="mt-2 text-xs leading-5 text-neutral-300 md:hidden">
+                    <p aria-hidden="true" className="mt-2 text-xs leading-5 text-body md:hidden">
                       {aiNotice}
                     </p>
                   </div>
@@ -194,9 +194,9 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
             );
           })}
         </div>
-        <footer className="mt-4 flex items-center justify-between gap-3 text-xs leading-5 text-neutral-400 md:mt-6">
+        <footer className="mt-4 flex items-center justify-between gap-3 text-xs leading-5 text-muted md:mt-6">
           <div className="space-y-1">
-            <p id="ai-transfer" className="hidden text-neutral-300 md:block">
+            <p id="ai-transfer" className="hidden text-body md:block">
               {aiNotice}
             </p>
             {existing && <p>現有家具會保留，重新配置前可先預覽。</p>}
@@ -204,7 +204,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
           <button
             type="button"
             onClick={close}
-            className="shrink-0 rounded-lg px-2 py-1 text-neutral-200 hover:bg-white/10"
+            className="shrink-0 rounded-lg px-2 py-1 text-ink hover:bg-tint/10"
           >
             {inStudio ? '返回工作區' : '留在 2D'}
           </button>

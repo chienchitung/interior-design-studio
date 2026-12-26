@@ -26,19 +26,19 @@ const VERDICT_META: Record<
 > = {
   optimal: {
     label: '黃金動線',
-    className: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
+    className: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300 light:text-emerald-900',
   },
   compact: {
     label: '緊湊動線',
-    className: 'border-amber-500/35 bg-amber-500/15 text-amber-200',
+    className: 'border-amber-500/35 bg-amber-500/15 text-amber-200 light:text-amber-900',
   },
   stretched: {
     label: '動線偏長',
-    className: 'border-amber-500/35 bg-amber-500/15 text-amber-200',
+    className: 'border-amber-500/35 bg-amber-500/15 text-amber-200 light:text-amber-900',
   },
   partial: {
     label: '尚待補齊',
-    className: 'border-neutral-700 bg-neutral-800 text-neutral-300',
+    className: 'border-edge bg-control text-body',
   },
 };
 
@@ -249,17 +249,17 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#151517] text-[#f4f1ea] shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-line bg-panel text-ink shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between gap-4 border-b border-white/10 px-6 py-4">
+        <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-[#96a585]/30 bg-[#96a585]/15 text-[#b8c9a5]">
+            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-sage/30 bg-sage/15 text-accent">
               <Ruler size={18} />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-bold text-[#f4f1ea]">裝修預算與家具清單</h2>
-              <p className="truncate text-xs text-neutral-400">
+              <h2 className="truncate text-sm font-bold text-ink">裝修預算與家具清單</h2>
+              <p className="truncate text-xs text-muted">
                 {projectName} · 可直接列印 PDF 提案書，或匯出給設計師、木工與系統櫃廠比對
               </p>
             </div>
@@ -268,7 +268,7 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="關閉規格表"
-            className="rounded-lg p-1.5 text-neutral-400 hover:bg-white/10 hover:text-[#f4f1ea]"
+            className="rounded-lg p-1.5 text-muted hover:bg-tint/10 hover:text-ink"
           >
             <X size={18} />
           </button>
@@ -277,35 +277,35 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5 text-xs">
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <p className="text-xs text-neutral-400">室內預估面積</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[#f4f1ea]">
-                {report.totalAreaPing.toFixed(1)} <span className="text-xs font-normal text-neutral-400">坪</span>
+            <div className="rounded-xl border border-line bg-tint/[0.03] p-3">
+              <p className="text-xs text-muted">室內預估面積</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-ink">
+                {report.totalAreaPing.toFixed(1)} <span className="text-xs font-normal text-muted">坪</span>
               </p>
-              <p className="text-xs tabular-nums text-neutral-500">{report.totalAreaSqM.toFixed(1)} m²</p>
+              <p className="text-xs tabular-nums text-subtle">{report.totalAreaSqM.toFixed(1)} m²</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <p className="text-xs text-neutral-400">比例狀態</p>
-              <p className={`mt-1 text-sm font-bold ${report.calibrated ? 'text-[#b8c9a5]' : 'text-[#e5ad60]'}`}>
+            <div className="rounded-xl border border-line bg-tint/[0.03] p-3">
+              <p className="text-xs text-muted">比例狀態</p>
+              <p className={`mt-1 text-sm font-bold ${report.calibrated ? 'text-accent' : 'text-warning'}`}>
                 {report.calibrated ? '已實測校正' : '草稿估算'}
               </p>
-              <p className="mt-0.5 text-xs text-neutral-500">牆高 {report.heightCm} cm</p>
+              <p className="mt-0.5 text-xs text-subtle">牆高 {report.heightCm} cm</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <p className="text-xs text-neutral-400">空間分區</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[#f4f1ea]">
-                {report.rooms.length} <span className="text-xs font-normal text-neutral-400">區</span>
+            <div className="rounded-xl border border-line bg-tint/[0.03] p-3">
+              <p className="text-xs text-muted">空間分區</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-ink">
+                {report.rooms.length} <span className="text-xs font-normal text-muted">區</span>
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-subtle">
                 牆 {report.wallCount} 段 · 開口 {report.openingCount} 處
               </p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <p className="text-xs text-neutral-400">已配置家具</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[#f4f1ea]">
-                {report.furnitureRows.length} <span className="text-xs font-normal text-neutral-400">件</span>
+            <div className="rounded-xl border border-line bg-tint/[0.03] p-3">
+              <p className="text-xs text-muted">已配置家具</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-ink">
+                {report.furnitureRows.length} <span className="text-xs font-normal text-muted">件</span>
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-subtle">
                 含 {report.furnitureRows.filter((r) => r.source === 'custom_glb').length} 件外部 GLB
               </p>
             </div>
@@ -315,11 +315,11 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
           <section>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Wallet size={14} className="text-[#96a585]" />
-                <h3 className="text-xs font-bold text-neutral-300">台灣裝修參考預算區間（TWD）</h3>
+                <Wallet size={14} className="text-accent" />
+                <h3 className="text-xs font-bold text-body">台灣裝修參考預算區間（TWD）</h3>
               </div>
               {report.budgetEstimate.cabinetLinearMeters > 0 && (
-                <span className="text-xs text-neutral-400">
+                <span className="text-xs text-muted">
                   已計入系統櫃／廚具約 {report.budgetEstimate.cabinetLinearMeters} 米
                 </span>
               )}
@@ -330,23 +330,23 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
                   key={tier.id}
                   className={`rounded-xl p-3.5 ${
                     tier.id === 'standard'
-                      ? 'bg-[#96a585]/15 ring-1 ring-[#96a585]/35'
-                      : 'bg-white/[0.04]'
+                      ? 'bg-sage/15 ring-1 ring-sage/35'
+                      : 'bg-tint/[0.04]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#f4f1ea]">{tier.label}</span>
+                    <span className="text-xs font-semibold text-ink">{tier.label}</span>
                     {tier.id === 'standard' && (
-                      <span className="whitespace-nowrap flex-shrink-0 rounded-full bg-[#96a585]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#d5e0c8]">
+                      <span className="whitespace-nowrap flex-shrink-0 rounded-full bg-sage/20 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
                         多數屋主
                       </span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-base font-bold tabular-nums text-white">
+                  <p className="mt-1.5 text-base font-bold tabular-nums text-ink">
                     {tier.minWan}–{tier.maxWan}{' '}
-                    <span className="text-xs font-normal text-neutral-400">萬</span>
+                    <span className="text-xs font-normal text-muted">萬</span>
                   </p>
-                  <p className="mt-1 leading-relaxed text-xs text-neutral-400">{tier.desc}</p>
+                  <p className="mt-1 leading-relaxed text-xs text-muted">{tier.desc}</p>
                 </div>
               ))}
             </div>
@@ -354,11 +354,11 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
 
           {/* Kitchen Work Triangle & Counter Check */}
           {report.kitchenErgonomics && (
-            <section className="rounded-xl border border-neutral-800 bg-neutral-900/55 p-4">
+            <section className="rounded-xl border border-line bg-panel/55 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Flame size={15} className="text-amber-300" />
-                  <h3 className="text-xs font-bold text-white">
+                  <Flame size={15} className="text-amber-300 light:text-amber-900" />
+                  <h3 className="text-xs font-bold text-ink">
                     廚房工作三角與檯面檢核（{report.kitchenErgonomics.roomName}）
                   </h3>
                 </div>
@@ -371,38 +371,38 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
                 </span>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="rounded-lg border border-neutral-800/80 bg-neutral-950/70 px-3 py-2">
-                  <p className="text-xs text-neutral-400">廚具總長</p>
-                  <p className="mt-0.5 text-sm font-bold tabular-nums text-white">
+                <div className="rounded-lg border border-line/80 bg-canvas/70 px-3 py-2">
+                  <p className="text-xs text-muted">廚具總長</p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">
                     {report.kitchenErgonomics.totalCabinetRunCm} cm
                   </p>
                 </div>
-                <div className="rounded-lg border border-neutral-800/80 bg-neutral-950/70 px-3 py-2">
-                  <p className="text-xs text-neutral-400">備料檯面</p>
+                <div className="rounded-lg border border-line/80 bg-canvas/70 px-3 py-2">
+                  <p className="text-xs text-muted">備料檯面</p>
                   <p
                     className={`mt-0.5 text-sm font-bold tabular-nums ${
-                      report.kitchenErgonomics.prepCounterCm >= 60 ? 'text-emerald-300' : 'text-amber-300'
+                      report.kitchenErgonomics.prepCounterCm >= 60 ? 'text-emerald-300 light:text-emerald-900' : 'text-amber-300 light:text-amber-900'
                     }`}
                   >
                     {report.kitchenErgonomics.prepCounterCm} cm
                   </p>
                 </div>
-                <div className="rounded-lg border border-neutral-800/80 bg-neutral-950/70 px-3 py-2">
-                  <p className="text-xs text-neutral-400">冰箱 → 水槽 → 爐台</p>
-                  <p className="mt-0.5 text-sm font-bold tabular-nums text-neutral-100">
+                <div className="rounded-lg border border-line/80 bg-canvas/70 px-3 py-2">
+                  <p className="text-xs text-muted">冰箱 → 水槽 → 爐台</p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">
                     {report.kitchenErgonomics.hasTriangle
                       ? `${report.kitchenErgonomics.fridgeToSinkCm} / ${report.kitchenErgonomics.sinkToHobCm} cm`
                       : '待補齊'}
                   </p>
                 </div>
-                <div className="rounded-lg border border-white/10 bg-[#121215] px-3 py-2">
-                  <p className="text-xs text-neutral-400">工作三角周長</p>
-                  <p className="mt-0.5 text-sm font-bold tabular-nums text-[#f4f1ea]">
+                <div className="rounded-lg border border-line bg-canvas px-3 py-2">
+                  <p className="text-xs text-muted">工作三角周長</p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">
                     {report.kitchenErgonomics.perimeterCm ? `${report.kitchenErgonomics.perimeterCm} cm` : '—'}
                   </p>
                 </div>
               </div>
-              <p className="mt-2.5 leading-relaxed text-xs text-neutral-300">
+              <p className="mt-2.5 leading-relaxed text-xs text-body">
                 {report.kitchenErgonomics.summary}
               </p>
             </section>
@@ -411,10 +411,10 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
           {/* Room breakdown */}
           {report.rooms.length > 0 && (
             <section>
-              <h3 className="mb-2 text-xs font-bold text-neutral-300">分區面積明細</h3>
-              <div className="overflow-hidden rounded-xl border border-white/10">
+              <h3 className="mb-2 text-xs font-bold text-body">分區面積明細</h3>
+              <div className="overflow-hidden rounded-xl border border-line">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-white/[0.04] text-neutral-400">
+                  <thead className="bg-tint/[0.04] text-muted">
                     <tr>
                       <th className="px-3 py-2 font-semibold">空間名稱</th>
                       <th className="px-3 py-2 text-right font-semibold">坪數</th>
@@ -422,13 +422,13 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
                       <th className="px-3 py-2 text-right font-semibold">家具件數</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
+                  <tbody className="divide-y divide-tint/[0.06]">
                     {report.rooms.map((room) => (
-                      <tr key={room.id} className="hover:bg-white/[0.03]">
-                        <td className="px-3 py-2 font-medium text-[#f4f1ea]">{room.name}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-neutral-200">{room.areaPing.toFixed(1)} 坪</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-neutral-400">{room.areaSqM.toFixed(1)} m²</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-neutral-300">{room.furnitureCount}</td>
+                      <tr key={room.id} className="hover:bg-tint/[0.03]">
+                        <td className="px-3 py-2 font-medium text-ink">{room.name}</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-ink">{room.areaPing.toFixed(1)} 坪</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-muted">{room.areaSqM.toFixed(1)} m²</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-body">{room.furnitureCount}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -439,15 +439,15 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
 
           {/* Furniture BOM table */}
           <section>
-            <h3 className="mb-2 text-xs font-bold text-neutral-300">家具與模型尺寸清單（公分）</h3>
+            <h3 className="mb-2 text-xs font-bold text-body">家具與模型尺寸清單（公分）</h3>
             {report.furnitureRows.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-white/15 p-6 text-center text-neutral-500">
+              <p className="rounded-xl border border-dashed border-tint/15 p-6 text-center text-subtle">
                 尚未在 3D 空間放置家具，請點選「配置家具」或匯入 `.glb` 模型。
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-white/10">
+              <div className="overflow-x-auto rounded-xl border border-line">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-white/[0.04] text-neutral-400">
+                  <thead className="bg-tint/[0.04] text-muted">
                     <tr>
                       <th className="px-3 py-2 font-semibold">空間</th>
                       <th className="px-3 py-2 font-semibold">項目名稱</th>
@@ -456,21 +456,21 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
                       <th className="px-3 py-2 text-right font-semibold">來源</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
+                  <tbody className="divide-y divide-tint/[0.06]">
                     {report.furnitureRows.map((row, idx) => (
-                      <tr key={`${row.roomName}-${row.key}-${idx}`} className="hover:bg-white/[0.03]">
-                        <td className="px-3 py-2 text-neutral-400">{row.roomName}</td>
-                        <td className="px-3 py-2 font-medium text-[#f4f1ea]">{row.label}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-[#d5e0c8]">
+                      <tr key={`${row.roomName}-${row.key}-${idx}`} className="hover:bg-tint/[0.03]">
+                        <td className="px-3 py-2 text-muted">{row.roomName}</td>
+                        <td className="px-3 py-2 font-medium text-ink">{row.label}</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-accent">
                           {row.widthCm} × {row.depthCm} × {row.heightCm}
                         </td>
-                        {showElevation && <td className="px-3 py-2 text-right tabular-nums text-[#d5e0c8]">{row.elevationCm ?? '—'}</td>}
+                        {showElevation && <td className="px-3 py-2 text-right tabular-nums text-accent">{row.elevationCm ?? '—'}</td>}
                         <td className="px-3 py-2 text-right">
                           <span
                             className={`inline-block rounded px-1.5 py-0.5 text-xs font-semibold ${
                               row.source === 'custom_glb'
-                                ? 'bg-[#96a585]/20 text-[#d5e0c8]'
-                                : 'bg-white/[0.06] text-neutral-400'
+                                ? 'bg-sage/20 text-accent'
+                                : 'bg-tint/[0.06] text-muted'
                             }`}
                           >
                             {row.source === 'custom_glb' ? '寫實 GLB' : '參數模型'}
@@ -485,19 +485,19 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
           </section>
 
           {!report.calibrated && (
-            <p className="rounded-lg border border-[#e5ad60]/30 bg-[#e5ad60]/10 px-3 py-2 text-xs text-[#f0cb8b]">
+            <p className="rounded-lg border border-[#e5ad60]/30 bg-[#e5ad60]/10 px-3 py-2 text-xs text-warning">
               提示：目前格局仍為估算比例，建議先點選任一已知長度的直牆輸入實測公分數，清單面積與尺寸才會與現場一致。
             </p>
           )}
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121215] px-6 py-3.5 text-xs">
-          <span className="text-xs text-neutral-400">尺寸與預算僅供前期規劃參考，施工前請以現場丈量為準。</span>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas px-6 py-3.5 text-xs">
+          <span className="text-xs text-muted">尺寸與預算僅供前期規劃參考，施工前請以現場丈量為準。</span>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handlePrintProposal}
-              className="flex items-center gap-1.5 rounded-lg border border-[#96a585]/40 bg-[#96a585]/15 px-3 py-2 font-bold text-[#d5e0c8] hover:bg-[#96a585]/25"
+              className="flex items-center gap-1.5 rounded-lg border border-sage/40 bg-sage/15 px-3 py-2 font-bold text-accent hover:bg-sage/25"
             >
               <Printer size={14} />
               列印 / PDF 提案書
@@ -505,15 +505,15 @@ export const SpaceSpecModal: React.FC<SpaceSpecModalProps> = ({
             <button
               type="button"
               onClick={handleCopyMarkdown}
-              className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 font-bold text-neutral-200 hover:bg-white/10"
+              className="flex items-center gap-1.5 rounded-lg border border-line bg-tint/[0.05] px-3 py-2 font-bold text-ink hover:bg-tint/10"
             >
-              {copied ? <Check size={14} className="text-[#96a585]" /> : <ClipboardCopy size={14} />}
+              {copied ? <Check size={14} className="text-accent" /> : <ClipboardCopy size={14} />}
               {copied ? '已複製 Markdown' : '複製 Markdown'}
             </button>
             <button
               type="button"
               onClick={handleDownloadCsv}
-              className="flex items-center gap-1.5 rounded-lg bg-[#f4f1ea] px-3 py-2 font-bold text-[#141413] hover:bg-[#e5e0d5]"
+              className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-bold text-on-primary hover:bg-primary-hover"
             >
               <FileSpreadsheet size={14} />
               <Download size={13} />

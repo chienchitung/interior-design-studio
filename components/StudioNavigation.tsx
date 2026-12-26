@@ -116,20 +116,20 @@ export function StudioNavigation({
                 onClick={() => setMenu(menu === 'home' ? null : 'home')}
                 className={`flex max-w-[170px] sm:max-w-[220px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                   menu === 'home'
-                    ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
-                    : 'bg-white/[0.05] text-[#f4f1ea] hover:bg-white/[0.1]'
+                    ? 'bg-primary text-on-primary shadow-sm'
+                    : 'bg-tint/[0.05] text-ink hover:bg-tint/[0.1]'
                 }`}
                 title={`${cleanName} — 調整格局、上傳平面圖、更換來源或匯入 GLB`}
               >
-                <Home size={13} className="flex-shrink-0 text-[#96a585]" />
+                <Home size={13} className="flex-shrink-0 text-accent" />
                 <span className="truncate">{cleanName}</span>
                 <ChevronDown
                   size={13}
-                  className={`flex-shrink-0 transition-transform ${menu === 'home' ? 'rotate-180 text-[#141413]' : 'text-neutral-400'}`}
+                  className={`flex-shrink-0 transition-transform ${menu === 'home' ? 'rotate-180 text-on-primary' : 'text-muted'}`}
                 />
               </button>
               {menu === 'home' && (
-                <div className="absolute left-0 top-full z-40 mt-2 max-h-[min(70dvh,34rem)] w-72 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.1] bg-[#191a1e] p-3.5 text-left text-xs text-neutral-100 shadow-2xl">
+                <div className="absolute left-0 top-full z-40 mt-2 max-h-[min(70dvh,34rem)] w-72 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-3.5 text-left text-xs text-ink shadow-2xl">
                   {homeMenuContent}
                 </div>
               )}
@@ -138,7 +138,7 @@ export function StudioNavigation({
             {/* Center: Direct 1-Click Camera Views + Low Walls + Hero Walkthrough */}
             <div className="flex flex-wrap items-center gap-1.5">
               <div
-                className="flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5"
+                className="flex items-center gap-0.5 rounded-full bg-tint/[0.05] p-0.5"
                 role="group"
                 aria-label="視角切換"
               >
@@ -156,8 +156,8 @@ export function StudioNavigation({
                     onClick={() => onCameraViewChange(view.key)}
                     className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition-all ${
                       cameraView === view.key
-                        ? 'bg-[#f4f1ea] text-[#141413] shadow-sm'
-                        : 'text-neutral-400 hover:text-white'
+                        ? 'bg-primary text-on-primary shadow-sm'
+                        : 'text-muted hover:text-ink'
                     }`}
                   >
                     {view.label}
@@ -173,8 +173,8 @@ export function StudioNavigation({
                   title={lowWalls ? '目前為低牆透視（點擊恢復完整牆高）' : '降低牆面高度以減少遮擋'}
                   className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors ${
                     lowWalls
-                      ? 'bg-[#96a585]/20 text-[#d5e0c8]'
-                      : 'text-neutral-400 hover:bg-white/[0.07] hover:text-[#f4f1ea]'
+                      ? 'bg-sage/20 text-accent'
+                      : 'text-muted hover:bg-tint/[0.07] hover:text-ink'
                   }`}
                 >
                   <Layers size={13} />
@@ -190,7 +190,7 @@ export function StudioNavigation({
                   onWalk();
                 }}
                 title={canWalk ? '進入第一人稱室內漫遊' : '請先建立牆面，且牆高需至少 180 cm'}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f4f1ea] px-3.5 py-1.5 text-xs font-semibold text-[#141413] shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-35"
               >
                 <Eye size={13} />
                 <span>走進室內</span>
@@ -205,16 +205,16 @@ export function StudioNavigation({
                 onClick={() => setMenu(menu === 'export' ? null : 'export')}
                 className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   menu === 'export'
-                    ? 'bg-[#f4f1ea] text-[#141413]'
-                    : 'bg-white/[0.05] text-neutral-200 hover:bg-white/[0.1] hover:text-white'
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-tint/[0.05] text-ink hover:bg-tint/[0.1] hover:text-ink'
                 }`}
               >
                 <Download size={13} />
                 <span className="hidden sm:inline">匯出</span>
-                <ChevronDown size={12} className={menu === 'export' ? 'rotate-180 text-[#141413]' : 'text-neutral-400'} />
+                <ChevronDown size={12} className={menu === 'export' ? 'rotate-180 text-on-primary' : 'text-muted'} />
               </button>
               {menu === 'export' && (
-                <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-white/[0.1] bg-[#191a1e] p-2.5 text-left text-xs text-neutral-100 shadow-2xl">
+                <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-line bg-panel p-2.5 text-left text-xs text-ink shadow-2xl">
                   {exportMenuContent}
                 </div>
               )}
@@ -229,7 +229,7 @@ export function StudioNavigation({
           <nav
             ref={railRef}
             aria-label="3D 工作室工具列"
-            className="flex w-full flex-row items-center justify-around gap-1 rounded-2xl bg-[#151517] p-1.5 sm:h-full sm:w-[64px] sm:flex-col sm:justify-start sm:gap-1.5 sm:py-2"
+            className="flex w-full flex-row items-center justify-around gap-1 rounded-2xl bg-panel p-1.5 sm:h-full sm:w-[64px] sm:flex-col sm:justify-start sm:gap-1.5 sm:py-2"
           >
             {RAIL_ACTIONS.map(([key, label, Icon]) => {
               const active =
@@ -259,8 +259,8 @@ export function StudioNavigation({
                   }}
                   className={`flex flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-medium transition-colors sm:w-full sm:flex-none sm:py-2.5 ${
                     active
-                      ? 'bg-[#f4f1ea] font-semibold text-[#141413] shadow-sm'
-                      : 'text-neutral-400 hover:bg-white/[0.07] hover:text-[#f4f1ea]'
+                      ? 'bg-primary font-semibold text-on-primary shadow-sm'
+                      : 'text-muted hover:bg-tint/[0.07] hover:text-ink'
                   }`}
                 >
                   <Icon size={16} strokeWidth={active ? 2 : 1.75} aria-hidden />
@@ -275,7 +275,7 @@ export function StudioNavigation({
       {/* 3. Bottom Unified Status Strip (Ping | Wall Height | Snap | Circulation | Budget) */}
       {controls.bottomHost &&
         createPortal(
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-2xl bg-[#151517] px-3 py-1.5 text-xs text-neutral-300">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-2xl bg-panel px-3 py-1.5 text-xs text-body">
             {bottomBarContent}
           </div>,
           controls.bottomHost,

@@ -1,10 +1,11 @@
 import React from 'react';
+import { useStudioTheme } from './StudioTheme';
 
 const BRAND_TAGLINE = 'AI INTERIOR DESIGN STUDIO';
 
 export const BrandLogo = ({ className = '' }: { className?: string }) => (
   <img
-    src="/logo-full-dark.svg"
+    src={useStudioTheme().theme === 'dark' ? '/logo-full-dark.svg' : '/logo-full-light.svg'}
     alt="RoomWise AI Interior Design Studio"
     className={`brand-logo ${className}`.trim()}
   />

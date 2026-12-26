@@ -29,8 +29,8 @@ export function SlidingAccess({
 }) {
   const { room, neighbor, vertical, balcony, passage } = review;
   return (
-    <section className="mb-3 rounded-xl border border-[#e5ad60]/30 bg-[#e5ad60]/[0.07] p-3 text-xs leading-relaxed text-neutral-200">
-      <h3 className="font-semibold text-[#f0cfa0]">
+    <section className="mb-3 rounded-xl border border-[#e5ad60]/30 bg-[#e5ad60]/[0.07] p-3 text-xs leading-relaxed text-ink">
+      <h3 className="font-semibold text-warning">
         {room.name} · {balcony ? '疑似陽台推拉門' : '疑似玻璃推拉門'}
       </h3>
       <p className="mt-1">
@@ -47,8 +47,8 @@ export function SlidingAccess({
             className={
               'flex-1 whitespace-nowrap rounded-lg px-2 py-2 font-medium transition-colors ' +
               (side === value
-                ? 'bg-[#f4f1ea] font-semibold text-[#141413]'
-                : 'bg-white/[0.06] text-neutral-200 hover:bg-white/[0.12]')
+                ? 'bg-primary font-semibold text-on-primary'
+                : 'bg-tint/[0.06] text-ink hover:bg-tint/[0.12]')
             }
           >
             {i === 0
@@ -57,7 +57,7 @@ export function SlidingAccess({
           </button>
         ))}
       </div>
-      <p className="mt-2 text-neutral-300">
+      <p className="mt-2 text-body">
         {mode === 'edit'
           ? '選擇通行側會立即更新，可復原。'
           : mode === 'design'

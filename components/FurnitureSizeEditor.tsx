@@ -46,7 +46,7 @@ function Dimension({
       <div className="flex items-center gap-2">
         <span
           title={edited ? '已指定尺寸' : undefined}
-          className={edited ? 'shrink-0 text-[#96a585]' : 'shrink-0 text-neutral-400'}
+          className={edited ? 'shrink-0 text-accent' : 'shrink-0 text-muted'}
         >
           {label}
         </span>
@@ -105,11 +105,11 @@ function Dimension({
               setError('');
             }
           }}
-          className="w-[64px] rounded-lg bg-[#0e0e10]/80 px-2 py-1.5 text-right tabular-nums text-[#f4f1ea] outline-none focus:ring-1 focus:ring-[#96a585] disabled:opacity-50"
+          className="w-[64px] rounded-lg bg-canvas/80 px-2 py-1.5 text-right tabular-nums text-ink outline-none focus:ring-1 focus:ring-sage disabled:opacity-50"
         />
       </div>
       {error && (
-        <p role="alert" className="text-[#d9b166]">
+        <p role="alert" className="text-warning">
           {error}
         </p>
       )}
@@ -139,7 +139,7 @@ export function FurnitureSizeEditor({ id, base, transform, update, preview, dupl
       : '模型預設';
   return (
     <div className="space-y-2 text-xs">
-      <div className="flex items-center justify-between text-neutral-400">
+      <div className="flex items-center justify-between text-muted">
         <span>
           尺寸（公分） ·{' '}
           {Object.keys(transform.dimensions ?? {}).length === Object.values(size).filter((n) => n > 0).length
@@ -148,7 +148,7 @@ export function FurnitureSizeEditor({ id, base, transform, update, preview, dupl
         </span>
         <button
           aria-pressed={locked}
-          className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[#96a585] hover:bg-white/[0.06] transition-colors"
+          className="flex items-center gap-1 rounded-full px-2 py-0.5 text-accent hover:bg-tint/[0.06] transition-colors"
           onClick={() => update({ sizeLocked: !locked })}
         >
           {locked ? <Lock size={12} /> : <Unlock size={12} />}
@@ -179,22 +179,22 @@ export function FurnitureSizeEditor({ id, base, transform, update, preview, dupl
         />
       )}
       {kindOf(id) === 'wardrobe' && (
-        <p className="text-[#96a585]">依櫃寬配置 {doorCount(size.width)} 扇櫃門</p>
+        <p className="text-accent">依櫃寬配置 {doorCount(size.width)} 扇櫃門</p>
       )}
-      <div className="flex items-center justify-between border-t border-white/[0.06] pt-2 text-neutral-400">
+      <div className="flex items-center justify-between border-t border-line pt-2 text-muted">
         <button
-          className="flex items-center gap-1 hover:text-white disabled:opacity-35 transition-colors"
+          className="flex items-center gap-1 hover:text-ink disabled:opacity-35 transition-colors"
           disabled={locked || (!transform.dimensions && transform.elevationCm === undefined)}
           onClick={() => update({ dimensions: undefined, elevationCm: undefined })}
         >
           <RotateCcw size={12} />
           還原尺寸
         </button>
-        <button className="flex items-center gap-1 hover:text-white transition-colors" onClick={duplicate}>
+        <button className="flex items-center gap-1 hover:text-ink transition-colors" onClick={duplicate}>
           <Copy size={12} />
           複製一件
         </button>
-        <button className="flex items-center gap-1 text-red-300/80 hover:text-red-300 transition-colors" onClick={remove}>
+        <button className="flex items-center gap-1 text-red-300 light:text-red-900 hover:text-red-300 light:hover:text-red-900 transition-colors" onClick={remove}>
           <Trash2 size={12} />
           移除
         </button>
