@@ -304,12 +304,12 @@ export function ProposalViewer({ image, label, sources, compare, onClose, onDown
                   <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2" size={16} />
                   <select
                     aria-label="選擇對比來源"
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [color-scheme:dark]"
                     value={index}
                     onChange={(e) => setIndex(Number(e.target.value))}
                   >
                     {sources.map((item, i) => (
-                      <option key={i} value={i}>
+                      <option key={i} value={i} className="bg-[#1c1c1f] text-[#f4f1ea]">
                         {item.label}
                       </option>
                     ))}

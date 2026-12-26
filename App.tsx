@@ -3018,7 +3018,11 @@ const App: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setShowLightbox('compare')}
-                          className="absolute left-2 top-2 z-10 inline-flex min-h-10 items-center gap-2 rounded-full bg-black/75 px-3.5 text-sm font-medium text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md hover:bg-black/90 focus-visible:ring-2 sm:left-3 sm:top-3"
+                          className={`absolute z-10 inline-flex min-h-10 items-center gap-2 rounded-full bg-black/75 px-3.5 text-sm font-medium text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md hover:bg-black/90 focus-visible:ring-2 ${
+                            compareVersionIndex !== null && compareVersionIndex !== historyIndex
+                              ? 'bottom-3 left-1/2 -translate-x-1/2'
+                              : 'left-2 top-2 sm:left-3 sm:top-3'
+                          }`}
                         >
                           <SplitSquareHorizontal size={16} />
                           前後對比
