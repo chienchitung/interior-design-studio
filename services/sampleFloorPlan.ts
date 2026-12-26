@@ -211,7 +211,7 @@ export function createSampleApartmentData(): {
         kitchen_upper: { originCm: { x: -392, y: 143 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
         'kitchen_upper#2': { originCm: { x: -392, y: 216 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1, dimensions: { width: 65 } },
         kitchen_hood: { originCm: { x: -388, y: 286 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 90, scale: 1 },
-        floor_lamp: { originCm: { x: -105, y: -280 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
+        floor_lamp: { originCm: { x: -88, y: -260 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 135, scale: 1 },
         plant: { originCm: { x: -365, y: -285 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
         wall_art: { originCm: { x: -115, y: 334 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 180, scale: 1 },
       },
@@ -256,7 +256,7 @@ export function createSampleApartmentData(): {
         // Desk faces East window (rot 270); Bookcase against North partition wall (rot 0 => faces South)
         office_desk: { originCm: { x: 335, y: 230 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 270, scale: 1 },
         bookcase: { originCm: { x: 175, y: 136 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
-        floor_lamp: { originCm: { x: 365, y: 305 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 0, scale: 1 },
+        floor_lamp: { originCm: { x: 372, y: 314 }, offsetXcm: 0, offsetZcm: 0, rotationDeg: 45, scale: 1 },
       },
     },
   };

@@ -191,7 +191,7 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
         living_sofa: t(sofaX, -10, 90, 1),
         living_coffee_table: t(midX, -10, 0, 1),
         living_tv_console: t(tvX, -10, 90, 1),
-        floor_lamp: t(innerHalfW - 40, -innerHalfL + 42, 0, 1),
+        floor_lamp: t(Math.min(innerHalfW - 32, sofaX + 22), Math.max(-innerHalfL + 36, -134), 135, 1),
         plant: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
         wall_art: t(innerHalfW - 8, -10, 270, 1),
       };
@@ -230,7 +230,7 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
         dining_set: t(0, -10, 0, 1),
         bookcase: t(innerHalfW - 22, -10, 270, 1),
         plant: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
-        floor_lamp: t(innerHalfW - 40, -innerHalfL + 42, 0, 1),
+        floor_lamp: t(innerHalfW - 40, -innerHalfL + 42, 135, 1),
       };
       break;
     case 'Home Office':
@@ -238,7 +238,7 @@ export function createSingleRoomLayout(spec: SingleRoomSpec): {
       transforms = {
         office_desk: t(0, -innerHalfL + 72, 0, 1),
         bookcase: t(innerHalfW - 22, 15, 270, 1),
-        floor_lamp: t(-innerHalfW + 40, -innerHalfL + 42, 0, 1),
+        floor_lamp: t(-innerHalfW + 40, -innerHalfL + 42, 225, 1),
         plant: t(innerHalfW - 42, innerHalfL - 44, 0, 1),
       };
       break;
