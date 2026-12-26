@@ -13,10 +13,12 @@ function sample(ink: Ink, x: number, y: number, w: number, h: number) {
 
 // Match isolated digit glyphs only. Never infer a scale from a single reading.
 function digitTemplates() {
+  if (typeof document === 'undefined') return [];
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 64;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d');
+  if (!ctx) return [];
   return ['Arial', 'Helvetica', 'sans-serif', 'monospace'].flatMap((font) =>
     Array.from({ length: 10 }, (_, digit) => {
       ctx.clearRect(0, 0, 64, 64);

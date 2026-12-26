@@ -44,7 +44,7 @@ const isDarkPixel = (r: number, g: number, b: number, a: number, threshold = 95)
   return luminance < threshold;
 };
 
-const getAdaptiveDarkThreshold = (data: Uint8ClampedArray) => {
+const getAdaptiveDarkThreshold = (data: Uint8ClampedArray | Uint8Array) => {
   const histogram = new Uint32Array(256);
   let count = 0;
   let total = 0;
@@ -986,24 +986,13 @@ export function joinInteriorDoorGaps(input: EmptySpaceWall[], bounds: EmptySpace
   return { walls, doors };
 }
 
-export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySpaceLayout> => {
-  const image = await loadImage(file);
-  const scaleToCanvas = Math.min(1, MAX_ANALYSIS_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
-  const width = Math.max(1, Math.round(image.naturalWidth * scaleToCanvas));
-  const height = Math.max(1, Math.round(image.naturalHeight * scaleToCanvas));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('瀏覽器不支援平面圖解析');
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(image, 0, 0, width, height);
-
-  const imageData = ctx.getImageData(0, 0, width, height);
-  const darkThreshold = getAdaptiveDarkThreshold(imageData.data);
+export const analyzeFloorPlanImageData = (
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  imageName = 'floor-plan.png',
+): EmptySpaceLayout => {
+  const darkThreshold = getAdaptiveDarkThreshold(data);
   const mask = new Uint8Array(width * height);
   let darkCount = 0;
   let minX = width;
@@ -1014,10 +1003,10 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
   for (let i = 0; i < width * height; i++) {
     const offset = i * 4;
     const dark = isDarkPixel(
-      imageData.data[offset],
-      imageData.data[offset + 1],
-      imageData.data[offset + 2],
-      imageData.data[offset + 3],
+      data[offset],
+      data[offset + 1],
+      data[offset + 2],
+      data[offset + 3],
       darkThreshold,
     );
     if (!dark) continue;
@@ -1062,7 +1051,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
   const drawingW = Math.max(1, maxX - minX);
   const drawingH = Math.max(1, maxY - minY);
   const cadMask = new Uint8Array(width*height);
-  for (let i=0; i<cadMask.length; i++) cadMask[i] = Number(imageData.data[i*4]<150);
+  for (let i=0; i<cadMask.length; i++) cadMask[i] = Number(data[i*4]<150);
   const runs = collectRuns(cadMask,width,height,Math.max(24,Math.round(Math.max(drawingW,drawingH)*0.054)));
   const dimensionHint = findDimensionHint(runs,cadMask,width,minY,maxY,minX,maxX);
   const centerX = (minX + maxX) / 2;
@@ -1146,7 +1135,7 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
   const baseLayout: EmptySpaceLayout = {
     dimensionHint,
     source: 'floor_plan',
-    imageName: file.name,
+    imageName,
     generatedAt: Date.now(),
     scale: {
       cmPerPixel,
@@ -1206,4 +1195,24 @@ export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySp
     issues: [...issues,...resized.issues.filter(i=>i.id.startsWith('opening-scale-'))],
     diagnostics:{...resized.diagnostics, scaleFromDoors:true},
   };
+};
+
+export const analyzeFloorPlanForEmptySpace = async (file: File): Promise<EmptySpaceLayout> => {
+  const image = await loadImage(file);
+  const scaleToCanvas = Math.min(1, MAX_ANALYSIS_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
+  const width = Math.max(1, Math.round(image.naturalWidth * scaleToCanvas));
+  const height = Math.max(1, Math.round(image.naturalHeight * scaleToCanvas));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('瀏覽器不支援平面圖解析');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(image, 0, 0, width, height);
+
+  const imageData = ctx.getImageData(0, 0, width, height);
+  return analyzeFloorPlanImageData(imageData.data, width, height, file.name);
 };
