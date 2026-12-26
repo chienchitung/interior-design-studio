@@ -90,3 +90,31 @@ test('applySceneActionsToState resolves Chinese room aliases, adds indexed dupli
   // Original state stays untouched (pure for Undo/Redo)
   assert.deepEqual(initialFurniture['sample-living'].items, ['living_sofa', 'plant']);
 });
+
+test('parseLocalSceneActions and applySceneActionsToState handle P2 Taiwanese-home furniture kinds accurately', () => {
+  const parsed = parseLocalSceneActions('客廳加一張 L 型沙發、單人休閒椅和龜背芋，主臥放梳妝台，玄關加鞋櫃，餐廳放餐邊櫃');
+  assert.equal(parsed.isDirectCommand, true);
+  const kinds = parsed.actions.map((a) => a.type === 'add_furniture' && a.kind);
+  assert.ok(kinds.includes('living_sofa_l'), 'Expected living_sofa_l');
+  assert.ok(kinds.includes('lounge_chair'), 'Expected lounge_chair');
+  assert.ok(kinds.includes('plant_monstera'), 'Expected plant_monstera');
+  assert.ok(kinds.includes('vanity_desk'), 'Expected vanity_desk');
+  assert.ok(kinds.includes('shoe_cabinet'), 'Expected shoe_cabinet');
+  assert.ok(kinds.includes('sideboard'), 'Expected sideboard');
+
+  const applied = applySceneActionsToState(parsed.actions, {
+    layout: MOCK_LAYOUT,
+    roomFurniture: {
+      'sample-living': { items: [], transforms: {} },
+      'sample-master': { items: [], transforms: {} },
+    },
+    scenePrefs: DEFAULT_SCENE_PREFS,
+    selectedRoomId: 'sample-living',
+  });
+  assert.ok(applied.nextRoomFurniture['sample-living'].items.includes('living_sofa_l'));
+  assert.ok(applied.nextRoomFurniture['sample-living'].items.includes('lounge_chair'));
+  assert.ok(applied.nextRoomFurniture['sample-living'].items.includes('plant_monstera'));
+  assert.ok(applied.nextRoomFurniture['sample-living'].items.includes('shoe_cabinet'));
+  assert.ok(applied.nextRoomFurniture['sample-living'].items.includes('sideboard'));
+  assert.ok(applied.nextRoomFurniture['sample-master'].items.includes('vanity_desk'));
+});

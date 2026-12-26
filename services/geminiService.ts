@@ -745,7 +745,7 @@ ${ctx?.sceneSummary ? `【目前 3D 空間現況】\n${ctx.sceneSummary}\n
 【直接操控 3D 空間指令格式】
 當屋主明確要求在 3D 空間裡新增家具、移除家具、改變某件家具顏色／材質、或更換地板／牆色／櫃體／光線時，請在親切回覆的末尾附上合法 JSON 陣列標籤：
 [空間指令: [{"type":"add_furniture","kind":"floor_lamp","roomQuery":"客廳"},{"type":"update_furniture_finish","kind":"living_sofa","customColorHex":"#5f768c","customSurface":"fabric"},{"type":"update_scene_materials","floorFinish":"parquet_square","wallFinish":"warm_white","lightingPreset":"warm"}]]
-合法 kind：living_sofa, living_coffee_table, living_tv_console, bedroom_bed, bedroom_stands, dining_set, office_desk, wardrobe, bookcase, area_rug, curtains, floor_lamp, table_lamp, plant, wall_art, mirror, vase, diffuser, bath_tub, bath_toilet, bath_vanity, kitchen_island。
+合法 kind：living_sofa, living_sofa_l, lounge_chair, living_coffee_table, living_tv_console, bedroom_bed, bedroom_stands, vanity_desk, dining_set, sideboard, office_desk, wardrobe, shoe_cabinet, bookcase, area_rug, curtains, floor_lamp, table_lamp, plant, plant_monstera, wall_art, mirror, vase, diffuser, bath_tub, bath_toilet, bath_vanity, kitchen_island。
 合法 floorFinish：oak, parquet_square, ash, herringbone, walnut, terrazzo, marble；wallFinish：warm_white, wabi_beige, sage_green, slate_gray；cabinetFinish：nordic_oak, cream_white, sage_green, charcoal, style；lightingPreset：daylight, warm, evening；customSurface：fabric, leather, wood, matte。
 僅在屋主明確要求修改 3D 物件或材質時才輸出 [空間指令: ...]，一般聊天或討論階段不要輸出。
 
@@ -897,8 +897,8 @@ export const extractSceneSyncFromDesignImage = async (
 1. 更新空間大材質：
    {"type":"update_scene_materials","floorFinish":"oak|parquet_square|ash|herringbone|walnut|terrazzo|marble","wallFinish":"warm_white|wabi_beige|sage_green|slate_gray","cabinetFinish":"nordic_oak|cream_white|sage_green|charcoal|style","lightingPreset":"daylight|warm|evening"}
 2. 更新現有家具顏色與質感（從圖中精準取樣 #rrggbb 色碼與材質）：
-   {"type":"update_furniture_finish","kind":"living_sofa|living_coffee_table|living_tv_console|bedroom_bed|dining_set|office_desk|wardrobe|bookcase|area_rug|curtains|bath_vanity","roomQuery":"房間名稱","customColorHex":"#rrggbb","customSurface":"fabric|leather|wood|matte"}
-3. 若圖中有明顯出現、但「現有家具 kind」尚未放置的軟裝品項（最多補 3 件，如 floor_lamp, plant, area_rug, curtains, wall_art, pendant_light, bookcase）：
+   {"type":"update_furniture_finish","kind":"living_sofa|living_sofa_l|lounge_chair|living_coffee_table|living_tv_console|bedroom_bed|vanity_desk|dining_set|sideboard|office_desk|wardrobe|shoe_cabinet|bookcase|area_rug|curtains|bath_vanity|kitchen_island","roomQuery":"房間名稱","customColorHex":"#rrggbb","customSurface":"fabric|leather|wood|matte"}
+3. 若圖中有明顯出現、但「現有家具 kind」尚未放置的軟裝或重點家具（最多補 3 件，如 lounge_chair, living_sofa_l, sideboard, shoe_cabinet, vanity_desk, floor_lamp, plant, plant_monstera, area_rug, curtains, wall_art, bookcase）：
    {"type":"add_furniture","kind":"...","roomQuery":"房間名稱","customColorHex":"#rrggbb","customSurface":"fabric|leather|wood|matte"}
 
 請只輸出兩行：

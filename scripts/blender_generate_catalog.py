@@ -1944,6 +1944,564 @@ def build_bath_vanity(mats: Dict[str, bpy.types.Material]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# P2 Asset Builders (7 High-Frequency Taiwanese-Home Furniture & Decor Assets)
+# ---------------------------------------------------------------------------
+
+def build_living_sofa_l(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian L-shaped right-chaise sectional sofa (~2.64m x 1.66m x 0.85m)
+    with tailored piped seat/back cushions, asymmetric pinched throw pillows,
+    and a Blender Cloth-simulated throw blanket draped across the chaise edge.
+    Backrest at Blender -Y (= glTF +Z), seats & chaise face/extend toward Blender +Y (= glTF -Z).
+    """
+    # L-shaped solid oak recessed plinth frame
+    add_beveled_box("LPlinthMain", (2.46, 0.78, 0.072), (0.0, -0.36, 0.145), mats["wood"], bevel=0.014)
+    add_beveled_box("LPlinthChaise", (0.80, 0.86, 0.072), (0.83, 0.34, 0.145), mats["wood"], bevel=0.014)
+
+    # 7 splayed tapered oak legs supporting main run + chaise extension
+    leg_specs = [
+        (-1.14, -0.68, 0.09, 0.09),
+        (-1.14, -0.04, -0.09, 0.09),
+        (0.00, -0.68, 0.08, 0.0),
+        (0.00, -0.04, -0.08, 0.0),
+        (1.14, -0.68, 0.09, -0.09),
+        (0.50, 0.68, -0.09, 0.08),
+        (1.14, 0.68, -0.09, -0.09),
+    ]
+    for i, (lx, ly, rx, ry) in enumerate(leg_specs):
+        add_tapered_cylinder(f"LSofaLeg_{i}", 0.018, 0.029, 0.145, (lx, ly, 0.070), mats["wood"], rot=(rx, ry, 0.0))
+
+    # Upholstered L-shaped base decks
+    deck_main = add_beveled_box("LDeckMain", (2.48, 0.82, 0.13), (0.0, -0.36, 0.24), mats["fabric"], bevel=0.028, subsurf=1)
+    deck_chaise = add_beveled_box("LDeckChaise", (0.84, 0.90, 0.13), (0.82, 0.34, 0.24), mats["fabric"], bevel=0.028, subsurf=1)
+
+    # Tailored contoured left & right armrests
+    add_tailored_cushion(
+        "LSofaArm_L", (0.19, 0.86, 0.44), (-1.21, -0.36, 0.44), mats["fabric"],
+        puff=0.08, seam_pinch=0.04, wrinkle_amp=0.004, subdiv_cuts=4, piping=False,
+    )
+    add_tailored_cushion(
+        "LSofaArm_R", (0.19, 0.94, 0.44), (1.21, -0.32, 0.44), mats["fabric"],
+        puff=0.08, seam_pinch=0.04, wrinkle_amp=0.004, subdiv_cuts=4, piping=False,
+    )
+
+    # Full-width upholstered back shell at -Y
+    add_beveled_box("LSofaBackShell", (2.52, 0.15, 0.56), (0.0, -0.71, 0.52), mats["fabric"], bevel=0.036, subsurf=1)
+
+    # 2 standard tailored seat cushions + 1 long tailored chaise cushion
+    for idx, cx in enumerate((-0.73, 0.02)):
+        add_tailored_cushion(
+            f"LSeatCushion_{idx}", (0.73, 0.74, 0.165), (cx, -0.28, 0.388), mats["fabric"],
+            puff=0.14, seam_pinch=0.06, wrinkle_amp=0.006, subdiv_cuts=5, piping=True, piping_radius=0.0085,
+        )
+    chaise_seat = add_tailored_cushion(
+        "LChaiseCushion", (0.76, 1.48, 0.165), (0.77, 0.09, 0.388), mats["fabric"],
+        puff=0.13, seam_pinch=0.06, wrinkle_amp=0.006, subdiv_cuts=5, piping=True, piping_radius=0.0085,
+    )
+
+    # 3 tailored angled backrest cushions leaning back toward -Y (+X rot tilts +Z toward -Y)
+    for idx, (cx, w) in enumerate(((-0.73, 0.72), (0.02, 0.72), (0.77, 0.74))):
+        add_tailored_cushion(
+            f"LBackCushion_{idx}", (w, 0.19, 0.44), (cx, -0.595, 0.625), mats["fabric"],
+            rot=(0.15, 0.0, 0.0), puff=0.16, seam_pinch=0.07, wrinkle_amp=0.008,
+            subdiv_cuts=5, piping=True, piping_radius=0.008, piping_axis="y",
+        )
+
+    # Interior-stylist asymmetric 3-pillow arrangement leaning cleanly into -Y backrest
+    add_pinched_pillow(
+        "LThrowPillow_L", (0.44, 0.145, 0.41), (-0.88, -0.43, 0.625), mats["accent"],
+        rot=(0.28, 0.05, -0.42), karate_chop=0.13, wrinkle_amp=0.011, piping=True, flat_axis="y",
+    )
+    add_pinched_pillow(
+        "LThrowPillow_Mid", (0.42, 0.125, 0.28), (-0.56, -0.32, 0.565), mats["linen_warm"],
+        rot=(0.34, 0.04, -0.18), karate_chop=0.08, wrinkle_amp=0.009, piping=True, flat_axis="y",
+    )
+    add_pinched_pillow(
+        "LThrowPillow_Chaise", (0.44, 0.14, 0.41), (0.86, -0.43, 0.625), mats["accent"],
+        rot=(0.27, -0.05, 0.36), karate_chop=0.12, wrinkle_amp=0.011, piping=True, flat_axis="y",
+    )
+
+    # Blender Cloth-simulated throw blanket casually draped across the front-left corner of the chaise
+    simulate_cloth_drape(
+        name="LChaiseBlanket",
+        colliders=[chaise_seat, deck_chaise, deck_main],
+        mat=mats["accent"],
+        grid_nx=22,
+        grid_ny=18,
+        size_x=0.68,
+        size_y=0.72,
+        start_loc=(0.58, 0.56, 0.56),
+        start_rot=(0.06, -0.14, -0.12),
+        frames=22,
+        thickness=0.010,
+        bending=1.2,
+        floor_stop_z=0.16,
+    )
+
+
+def build_lounge_chair(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Iconic Scandinavian bentwood & upholstered accent lounge chair with matching angled ottoman
+    (~0.82m x 1.16m x 0.84m). Backrest at Blender -Y (= glTF +Z), seat & ottoman face Blender +Y (= glTF -Z).
+    """
+    chair_y = -0.22
+    # Sculpted curved oak left & right side frames (armrest -> back post -> splayed legs)
+    for side in (-1, 1):
+        sx = side * 0.34
+        # Sweeping bentwood armrest & front/back leg arch
+        add_curve_tube(
+            f"LoungeSideArch_{side}",
+            [
+                (sx, chair_y + 0.28, 0.02),
+                (sx, chair_y + 0.26, 0.34),
+                (sx, chair_y + 0.24, 0.56),
+                (sx, chair_y + 0.02, 0.57),
+                (sx, chair_y - 0.24, 0.53),
+                (sx, chair_y - 0.31, 0.32),
+                (sx, chair_y - 0.34, 0.02),
+            ],
+            radius=0.022,
+            mat=mats["wood"],
+            resolution=12,
+            bevel_res=6,
+            radii=[0.80, 1.0, 1.08, 1.12, 1.04, 0.96, 0.80],
+        )
+        # Side seat support rail
+        add_beveled_box(
+            f"LoungeRail_{side}", (0.032, 0.56, 0.044), (sx, chair_y - 0.02, 0.30),
+            mats["wood"], bevel=0.008, rot=(-0.09, 0.0, 0.0),
+        )
+    # Cross stretchers
+    add_tapered_cylinder("LoungeCrossFront", 0.016, 0.016, 0.66, (0.0, chair_y + 0.22, 0.27), mats["wood"], rot=(0.0, math.pi * 0.5, 0.0), verts=14)
+    add_tapered_cylinder("LoungeCrossBack", 0.016, 0.016, 0.66, (0.0, chair_y - 0.25, 0.22), mats["wood"], rot=(0.0, math.pi * 0.5, 0.0), verts=14)
+    # Curved oak rear backrest slats
+    for sz in (0.48, 0.64, 0.78):
+        add_beveled_box(
+            f"LoungeBackSlat_{sz:.2f}", (0.64, 0.022, 0.055), (0.0, chair_y - 0.29 - (sz - 0.48) * 0.22, sz),
+            mats["wood"], bevel=0.006, rot=(0.24, 0.0, 0.0),
+        )
+
+    # Tailored reclined seat cushion (-X rot raises front +Y edge slightly for ergonomic lounge pitch)
+    add_tailored_cushion(
+        "LoungeSeat", (0.64, 0.60, 0.145), (0.0, chair_y + 0.01, 0.385), mats["fabric"],
+        rot=(-0.09, 0.0, 0.0), puff=0.16, seam_pinch=0.07, wrinkle_amp=0.007,
+        subdiv_cuts=5, piping=True, piping_radius=0.008,
+    )
+    # Tailored reclined backrest cushion leaning back toward -Y (+X rot tilts +Z toward -Y)
+    add_tailored_cushion(
+        "LoungeBack", (0.63, 0.155, 0.50), (0.0, chair_y - 0.225, 0.62), mats["fabric"],
+        rot=(0.24, 0.0, 0.0), puff=0.17, seam_pinch=0.07, wrinkle_amp=0.008,
+        subdiv_cuts=5, piping=True, piping_radius=0.008, piping_axis="y",
+    )
+    # Accent lumbar pillow nestled cleanly in seat crease
+    add_pinched_pillow(
+        "LoungeLumbar", (0.42, 0.115, 0.24), (0.0, chair_y - 0.10, 0.515), mats["accent"],
+        rot=(0.35, 0.0, 0.04), karate_chop=0.07, wrinkle_amp=0.009, piping=True, flat_axis="y",
+    )
+
+    # Matching angled oak-framed ottoman footrest in front (+Y)
+    ott_y = 0.36
+    add_beveled_box("OttomanFrame", (0.54, 0.40, 0.042), (0.0, ott_y, 0.275), mats["wood"], bevel=0.009, rot=(0.08, 0.0, 0.0))
+    for i, (lx, ly, rx, ry) in enumerate((
+        (-0.23, ott_y - 0.15, 0.08, 0.08),
+        (0.23, ott_y - 0.15, 0.08, -0.08),
+        (-0.23, ott_y + 0.15, -0.08, 0.08),
+        (0.23, ott_y + 0.15, -0.08, -0.08),
+    )):
+        add_tapered_cylinder(f"OttomanLeg_{i}", 0.013, 0.021, 0.275, (lx, ly, 0.135), mats["wood"], rot=(rx, ry, 0.0), verts=14)
+    add_tailored_cushion(
+        "OttomanCushion", (0.56, 0.43, 0.125), (0.0, ott_y, 0.355), mats["fabric"],
+        rot=(0.08, 0.0, 0.0), puff=0.16, seam_pinch=0.06, wrinkle_amp=0.006,
+        subdiv_cuts=4, piping=True, piping_radius=0.007,
+    )
+
+
+def build_shoe_cabinet(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Taiwanese architectural floating entryway shoe cabinet with integrated bench & coat-hook niche
+    (1.60m x 0.38m x 2.10m). Back against Blender +Y (= glTF -Z), front doors/bench face Blender -Y (= glTF +Z).
+    """
+    # Subtle recessed rear support riser (keeps bottom visually floating 18 cm off floor)
+    add_beveled_box("EntryFloatSupport", (1.52, 0.10, 0.18), (0.0, 0.13, 0.09), mats["dark"], bevel=0.004)
+    # Warm LED indirect floor-wash glow strip beneath floating shoe cabinet
+    add_beveled_box("EntryUnderLed", (1.02, 0.024, 0.010), (-0.25, -0.04, 0.182), mats["mirror_glow"], bevel=0.002)
+
+    # Left & center tall floating cabinet (x = -0.80 .. +0.28)
+    # Lower shoe cabinet carcass (z = 0.185..0.92)
+    add_beveled_box("EntryLowerBody", (1.08, 0.355, 0.735), (-0.26, 0.012, 0.5525), mats["cabinet"], bevel=0.008)
+    # 2 lower fluted oak doors facing -Y
+    for idx, cx in enumerate((-0.525, 0.005)):
+        add_beveled_box(f"EntryLowerDoor_{idx}", (0.520, 0.016, 0.705), (cx, -0.172, 0.5525), mats["cabinet"], bevel=0.004)
+        for s in range(9):
+            sx = cx - 0.22 + s * 0.055
+            add_beveled_box(f"EntrySlat_{idx}_{s}", (0.026, 0.009, 0.685), (sx, -0.183, 0.5525), mats["wood"], bevel=0.0025)
+        add_tapered_cylinder(f"EntryLowerPull_{idx}", 0.006, 0.006, 0.16, (cx + (0.19 if idx == 0 else -0.19), -0.196, 0.74), mats["metal"], verts=12)
+
+    # Warm oak recessed mid display niche (z = 0.92..1.34)
+    add_beveled_box("EntryNicheBack", (1.06, 0.020, 0.42), (-0.26, 0.170, 1.13), mats["wood"], bevel=0.003)
+    add_beveled_box("EntryNicheFloor", (1.08, 0.365, 0.028), (-0.26, 0.008, 0.926), mats["wood"], bevel=0.005)
+    add_beveled_box("EntryNicheLeft", (0.028, 0.365, 0.42), (-0.786, 0.008, 1.13), mats["cabinet"], bevel=0.005)
+    add_beveled_box("EntryNicheRight", (0.028, 0.365, 0.42), (0.266, 0.008, 1.13), mats["cabinet"], bevel=0.005)
+    add_beveled_box("EntryNicheLed", (0.98, 0.018, 0.010), (-0.26, 0.06, 1.330), mats["mirror_glow"], bevel=0.002)
+    # Key tray + ceramic reed diffuser inside mid niche
+    add_lathe_object(
+        "EntryKeyTray",
+        [(0.07, 0.0), (0.095, 0.008), (0.100, 0.020), (0.092, 0.022), (0.080, 0.010), (0.0, 0.008)],
+        (-0.52, -0.02, 0.940), mats["ceramic"], segments=24,
+    )
+    add_lathe_object(
+        "EntryDiffuser",
+        [(0.028, 0.0), (0.040, 0.042), (0.036, 0.095), (0.016, 0.118), (0.018, 0.125), (0.012, 0.120)],
+        (0.04, 0.02, 0.940), mats["ceramic"], segments=20,
+    )
+    for r_idx, (dx, dy) in enumerate(((-0.02, 0.01), (0.0, -0.015), (0.022, 0.012))):
+        add_curve_tube(
+            f"EntryReed_{r_idx}",
+            [(0.04, 0.02, 1.04), (0.04 + dx * 1.4, 0.02 + dy * 1.4, 1.18)],
+            radius=0.0025, mat=mats["wood_dark"], resolution=4, bevel_res=3,
+        )
+
+    # Upper closed cabinet (z = 1.34..2.10) with clean handleless bevel doors
+    add_beveled_box("EntryUpperBody", (1.08, 0.355, 0.76), (-0.26, 0.012, 1.72), mats["cabinet"], bevel=0.008)
+    for idx, cx in enumerate((-0.525, 0.005)):
+        add_beveled_box(f"EntryUpperDoor_{idx}", (0.522, 0.016, 0.745), (cx, -0.172, 1.72), mats["cabinet"], bevel=0.004)
+
+    # Right integrated dressing bench & slatted coat-hook wall (x = +0.28 .. +0.80)
+    add_beveled_box("EntryBenchBack", (0.52, 0.022, 1.915), (0.54, 0.172, 1.142), mats["wood"], bevel=0.004)
+    for s in range(9):
+        sx = 0.31 + s * 0.056
+        add_beveled_box(f"EntryCoatSlat_{s}", (0.028, 0.016, 1.48), (sx, 0.155, 1.24), mats["wood"], bevel=0.003)
+    # Bench cabinet box + tailored upholstered bench seat cushion
+    add_beveled_box("EntryBenchBox", (0.52, 0.36, 0.22), (0.54, 0.010, 0.295), mats["cabinet"], bevel=0.007)
+    add_beveled_box("EntryBenchNiche", (0.46, 0.32, 0.14), (0.54, -0.015, 0.295), mats["dark"], bevel=0.004)
+    add_tailored_cushion(
+        "EntryBenchSeat", (0.50, 0.35, 0.075), (0.54, 0.005, 0.445), mats["fabric"],
+        puff=0.14, seam_pinch=0.05, wrinkle_amp=0.004, subdiv_cuts=4, piping=True, piping_radius=0.006,
+    )
+    # 3 brushed brass coat pegs + upper hat shelf
+    for px in (0.38, 0.54, 0.70):
+        add_tapered_cylinder(f"EntryPeg_{px:.2f}", 0.012, 0.016, 0.065, (px, 0.118, 1.56), mats["metal"], rot=(math.pi * 0.5, 0.0, 0.0), verts=14)
+    add_beveled_box("EntryTopShelf", (0.52, 0.34, 0.032), (0.54, 0.015, 2.084), mats["cabinet"], bevel=0.006)
+    add_beveled_box("EntryRightSide", (0.028, 0.365, 1.915), (0.786, 0.008, 1.142), mats["cabinet"], bevel=0.005)
+
+
+def build_sideboard(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian fluted-oak credenza / dining sideboard (1.56m x 0.42m x 0.84m)
+    with splayed oak legs, slatted sliding doors, center matte drawers, and curated tabletop decor.
+    Back against Blender +Y (= glTF -Z), doors & drawers face Blender -Y (= glTF +Z).
+    """
+    # 4 splayed tapered oak legs + center support leg + brass ferrules
+    for i, (lx, ly, rx, ry) in enumerate((
+        (-0.68, -0.14, 0.07, 0.07),
+        (0.68, -0.14, 0.07, -0.07),
+        (-0.68, 0.14, -0.07, 0.07),
+        (0.68, 0.14, -0.07, -0.07),
+    )):
+        add_tapered_cylinder(f"SideboardLeg_{i}", 0.014, 0.024, 0.19, (lx, ly, 0.095), mats["wood"], rot=(rx, ry, 0.0), verts=16)
+        add_tapered_cylinder(f"SideboardFerrule_{i}", 0.015, 0.017, 0.038, (lx, ly, 0.019), mats["metal"], rot=(rx, ry, 0.0), verts=14)
+    add_tapered_cylinder("SideboardLegCenter", 0.013, 0.018, 0.18, (0.0, 0.0, 0.09), mats["wood"], verts=14)
+
+    # Main beveled carcass (z = 0.19..0.82)
+    add_beveled_box("SideboardCarcass", (1.56, 0.40, 0.62), (0.0, 0.008, 0.50), mats["cabinet"], bevel=0.012, bevel_segs=3)
+    # Solid oak overhanging beveled top lip
+    add_beveled_box("SideboardTop", (1.58, 0.425, 0.028), (0.0, 0.0, 0.824), mats["wood"], bevel=0.008, bevel_segs=3)
+
+    # Left & right fluted vertical oak doors facing -Y
+    for side in (-1, 1):
+        cx = side * 0.515
+        add_beveled_box(f"SideboardDoor_{side}", (0.485, 0.016, 0.575), (cx, -0.196, 0.50), mats["cabinet"], bevel=0.004)
+        for s in range(9):
+            sx = cx - 0.21 + s * 0.0525
+            add_beveled_box(f"SideboardSlat_{side}_{s}", (0.026, 0.010, 0.556), (sx, -0.207, 0.50), mats["wood"], bevel=0.003)
+        add_tapered_cylinder(f"SideboardDoorPull_{side}", 0.006, 0.006, 0.16, (cx - side * 0.17, -0.220, 0.56), mats["metal"], verts=12)
+
+    # Center 3 smooth matte drawers with slim horizontal brushed-brass pulls
+    for di, dz in enumerate((0.312, 0.500, 0.688)):
+        add_beveled_box(f"SideboardDrawer_{di}", (0.505, 0.016, 0.176), (0.0, -0.196, dz), mats["cabinet"], bevel=0.005)
+        add_beveled_box(f"SideboardPull_{di}", (0.12, 0.012, 0.014), (0.0, -0.210, dz), mats["metal"], bevel=0.004)
+
+    # Curated dining-credenza tabletop styling (z = 0.838)
+    add_lathe_object(
+        "SideboardPitcher",
+        [(0.048, 0.0), (0.076, 0.06), (0.072, 0.15), (0.044, 0.22), (0.052, 0.255), (0.042, 0.252), (0.036, 0.18)],
+        (-0.54, 0.02, 0.838), mats["ceramic"], segments=28, flutes=12, flute_depth=0.035,
+    )
+    add_beveled_box("SideboardBook1", (0.28, 0.21, 0.026), (-0.06, -0.02, 0.851), mats["linen_warm"], bevel=0.004, rot=(0.0, 0.0, -0.06))
+    add_beveled_box("SideboardBook2", (0.24, 0.18, 0.022), (-0.05, -0.02, 0.875), mats["accent"], bevel=0.004, rot=(0.0, 0.0, 0.05))
+    add_lathe_object(
+        "SideboardTray",
+        [(0.11, 0.0), (0.135, 0.007), (0.140, 0.018), (0.132, 0.020), (0.120, 0.009), (0.0, 0.008)],
+        (0.46, -0.01, 0.838), mats["metal"], segments=30,
+    )
+    add_lathe_object(
+        "SideboardCandle",
+        [(0.034, 0.0), (0.040, 0.05), (0.039, 0.095), (0.034, 0.095), (0.030, 0.012)],
+        (0.42, -0.02, 0.846), mats["ceramic"], segments=22,
+    )
+    add_lathe_object(
+        "SideboardBudVase",
+        [(0.022, 0.0), (0.038, 0.045), (0.032, 0.098), (0.016, 0.135), (0.019, 0.145), (0.014, 0.142)],
+        (0.51, 0.02, 0.846), mats["accent"], segments=20,
+    )
+
+
+def build_vanity_desk(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian solid-oak bedroom dressing vanity with circular backlit brass mirror,
+    fluted double drawers, tabletop styling, and a tucked round boucle pouf stool (~1.06m x 0.56m x 1.32m).
+    Back against Blender +Y (= glTF -Z), drawers & pouf stool face Blender -Y (= glTF +Z).
+    """
+    # 4 splayed tapered solid-oak legs with brass ferrules
+    for i, (lx, ly, rx, ry) in enumerate((
+        (-0.46, 0.20, 0.07, -0.07),
+        (0.46, 0.20, 0.07, 0.07),
+        (-0.46, -0.14, -0.07, -0.07),
+        (0.46, -0.14, -0.07, 0.07),
+    )):
+        add_tapered_cylinder(f"VanityLeg_{i}", 0.014, 0.023, 0.72, (lx, ly, 0.36), mats["wood"], rot=(rx, ry, 0.0), verts=16)
+        add_tapered_cylinder(f"VanityFerrule_{i}", 0.015, 0.017, 0.038, (lx, ly, 0.019), mats["metal"], rot=(rx, ry, 0.0), verts=14)
+
+    # Beveled oak tabletop + apron carcass + 2 fluted drawers facing -Y
+    add_beveled_box("VanityTop", (1.06, 0.46, 0.032), (0.0, 0.03, 0.745), mats["wood"], bevel=0.012, bevel_segs=3)
+    add_beveled_box("VanityApron", (0.98, 0.40, 0.115), (0.0, 0.03, 0.672), mats["cabinet"], bevel=0.008)
+    for side in (-1, 1):
+        cx = side * 0.235
+        add_beveled_box(f"VanityDrawer_{side}", (0.455, 0.016, 0.098), (cx, -0.175, 0.672), mats["cabinet"], bevel=0.004)
+        for s in range(7):
+            sx = cx - 0.18 + s * 0.06
+            add_beveled_box(f"VanityFlute_{side}_{s}", (0.024, 0.007, 0.088), (sx, -0.185, 0.672), mats["wood"], bevel=0.002)
+        add_tapered_cylinder(f"VanityKnob_{side}", 0.013, 0.013, 0.018, (cx, -0.196, 0.672), mats["metal"], rot=(math.pi * 0.5, 0.0, 0.0), verts=16)
+
+    # Circular brushed-brass vanity mirror with subtle warm backlit halo
+    mirror_y = 0.19
+    mirror_z = 1.07
+    add_beveled_box("VanityMirrorBase", (0.24, 0.075, 0.016), (0.0, mirror_y, 0.769), mats["metal"], bevel=0.005)
+    for side in (-1, 1):
+        add_tapered_cylinder(f"VanityMirrorPost_{side}", 0.008, 0.008, 0.095, (side * 0.08, mirror_y, 0.815), mats["metal"], verts=12)
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.250, minor_radius=0.010, major_segments=48, minor_segments=12,
+        location=(0.0, mirror_y + 0.010, mirror_z), rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    halo = bpy.context.active_object
+    halo.name = "VanityDeskHalo"
+    shade_smooth(halo)
+    assign_mat(halo, mats["mirror_glow"])
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.248, minor_radius=0.011, major_segments=48, minor_segments=12,
+        location=(0.0, mirror_y - 0.004, mirror_z), rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    rim = bpy.context.active_object
+    rim.name = "VanityDeskMirrorRim"
+    shade_smooth(rim)
+    assign_mat(rim, mats["metal"])
+
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=48, radius=0.242, depth=0.012,
+        location=(0.0, mirror_y, mirror_z), rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    glass = bpy.context.active_object
+    glass.name = "VanityDeskMirrorGlass"
+    shade_smooth(glass)
+    assign_mat(glass, mats["mirror"])
+
+    # Ceramic skincare tray + 2 miniature perfume bottles
+    add_lathe_object(
+        "VanityCosmeticTray",
+        [(0.075, 0.0), (0.098, 0.006), (0.102, 0.016), (0.094, 0.018), (0.082, 0.008), (0.0, 0.007)],
+        (-0.34, 0.02, 0.761), mats["ceramic"], segments=24,
+    )
+    add_tapered_cylinder("VanityPerfume_1", 0.020, 0.020, 0.078, (-0.37, 0.01, 0.808), mats["ceramic"], verts=18)
+    add_tapered_cylinder("VanityPerfumeCap_1", 0.011, 0.011, 0.024, (-0.37, 0.01, 0.858), mats["metal"], verts=14)
+    add_tapered_cylinder("VanityPerfume_2", 0.016, 0.018, 0.062, (-0.31, 0.04, 0.800), mats["accent"], verts=18)
+    add_tapered_cylinder("VanityPerfumeCap_2", 0.009, 0.009, 0.020, (-0.31, 0.04, 0.840), mats["metal"], verts=14)
+
+    # Plush round Scandinavian boucle pouf stool tucked slightly off-center at front (-Y)
+    sx, sy = 0.05, -0.14
+    add_tapered_cylinder("PoufOakPlinth", 0.165, 0.172, 0.055, (sx, sy, 0.0275), mats["wood"], verts=32)
+    add_lathe_object(
+        "PoufBody",
+        [
+            (0.175, 0.052),
+            (0.195, 0.115),
+            (0.200, 0.240),
+            (0.192, 0.360),
+            (0.180, 0.405),
+            (0.145, 0.425),
+            (0.0, 0.432),
+        ],
+        (sx, sy, 0.0), mats["fabric"], segments=36,
+    )
+    # Subtle middle upholstery piping band on pouf
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.196, minor_radius=0.007, major_segments=36, minor_segments=10,
+        location=(sx, sy, 0.325),
+    )
+    band = bpy.context.active_object
+    band.name = "PoufPiping"
+    shade_smooth(band)
+    assign_mat(band, mats["fabric"])
+
+
+def build_plant_monstera(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Lush Scandinavian Monstera Deliciosa (龜背芋) in a ribbed stoneware pot on a crossed oak stand
+    (~0.72m x 0.72m x 1.18m).
+    """
+    # Mid-century crossed solid-oak wooden plant stand
+    for i in range(4):
+        a = i * (math.pi * 0.5) + math.pi * 0.25
+        ca, sa = math.cos(a), math.sin(a)
+        add_tapered_cylinder(f"StandPost_{i}", 0.015, 0.017, 0.34, (ca * 0.175, sa * 0.175, 0.17), mats["wood"], verts=14)
+    add_beveled_box("StandCross_A", (0.35, 0.026, 0.028), (0.0, 0.0, 0.13), mats["wood"], bevel=0.005, rot=(0.0, 0.0, math.pi * 0.25))
+    add_beveled_box("StandCross_B", (0.35, 0.026, 0.028), (0.0, 0.0, 0.13), mats["wood"], bevel=0.005, rot=(0.0, 0.0, -math.pi * 0.25))
+
+    # Ribbed stoneware cylinder planter resting on crossed stand (z = 0.14..0.46)
+    add_lathe_object(
+        "MonsteraPot",
+        [
+            (0.145, 0.142),
+            (0.162, 0.200),
+            (0.168, 0.380),
+            (0.165, 0.458),
+            (0.150, 0.458),
+            (0.146, 0.390),
+        ],
+        (0.0, 0.0, 0.0), mats["ceramic"], segments=40, flutes=24, flute_depth=0.022,
+    )
+    add_tapered_cylinder("MonsteraSoil", 0.148, 0.142, 0.035, (0.0, 0.0, 0.425), mats["soil"], verts=24)
+
+    # 11 arching botanical stems + sculpted broad fenestrated-silhouette Monstera leaves
+    golden_angle = 2.399963
+    leaf_specs = [
+        (0.0, 0.22, 0.78, 0.24, 0.34),
+        (1.0, 0.26, 0.90, 0.27, 0.30),
+        (2.0, 0.24, 0.84, 0.26, 0.38),
+        (3.0, 0.28, 1.02, 0.29, 0.26),
+        (4.0, 0.25, 0.95, 0.27, 0.32),
+        (5.0, 0.20, 1.12, 0.26, 0.20),
+        (6.0, 0.30, 0.72, 0.25, 0.46),
+        (7.0, 0.27, 0.88, 0.28, 0.36),
+        (8.0, 0.22, 1.06, 0.27, 0.24),
+        (9.0, 0.29, 0.76, 0.25, 0.44),
+        (10.0, 0.16, 1.15, 0.23, 0.18),
+    ]
+    for idx, (slot, spread, tip_z, leaf_len, droop) in enumerate(leaf_specs):
+        yaw = slot * golden_angle + 0.3
+        ca, sa = math.cos(yaw), math.sin(yaw)
+        p0 = (ca * 0.02, sa * 0.02, 0.43)
+        p1 = (ca * (spread * 0.45), sa * (spread * 0.45), 0.43 + (tip_z - 0.43) * 0.62)
+        p2 = (ca * spread, sa * spread, tip_z)
+        add_curve_tube(
+            f"MonsteraStem_{idx}", [p0, p1, p2], radius=0.0085, mat=mats["foliage"],
+            resolution=7, bevel_res=4, radii=[1.2, 0.9, 0.65],
+        )
+
+        # Build broad heart-shaped Monstera leaf with marginal fenestration notches & midrib fold
+        bm = bmesh.new()
+        u_segs, v_segs = 8, 9
+        grid: List[List[bmesh.types.BMVert]] = []
+        leaf_w = leaf_len * 0.88
+        for iv in range(v_segs + 1):
+            v_t = iv / float(v_segs)
+            # Heart-shaped Monstera envelope + 3 distinct lobe notches along each margin
+            heart = math.sin(v_t * math.pi) ** 0.72 * (1.18 - 0.36 * v_t)
+            notch = 1.0
+            for nv in (0.30, 0.54, 0.74):
+                dv = abs(v_t - nv)
+                if dv < 0.065:
+                    notch = min(notch, 0.58 + 0.42 * (dv / 0.065))
+            half_w = leaf_w * 0.5 * max(0.06, heart * notch)
+            row: List[bmesh.types.BMVert] = []
+            for iu in range(u_segs + 1):
+                u_t = (iu / float(u_segs)) * 2.0 - 1.0
+                ly = v_t * leaf_len
+                lx = u_t * half_w
+                # Gentle downward tip arch + natural V-shaped midrib crease + slight lobe cup
+                lz = (
+                    math.sin(v_t * math.pi) * 0.026
+                    - (v_t ** 2) * leaf_len * droop
+                    + abs(u_t) * 0.018 * math.sin(v_t * math.pi)
+                    - (u_t ** 2) * 0.012
+                )
+                row.append(bm.verts.new((lx, ly, lz)))
+            grid.append(row)
+        for iv in range(v_segs):
+            for iu in range(u_segs):
+                bm.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        mesh = bpy.data.meshes.new(f"MonsteraLeaf_{idx}")
+        bm.to_mesh(mesh)
+        bm.free()
+        leaf_obj = bpy.data.objects.new(f"MonsteraLeaf_{idx}", mesh)
+        bpy.context.collection.objects.link(leaf_obj)
+        leaf_obj.location = p2
+        leaf_obj.rotation_euler = (-0.22 - droop * 0.45, 0.0, yaw - math.pi * 0.5)
+        sol = leaf_obj.modifiers.new("Solidify", "SOLIDIFY")
+        sol.thickness = 0.004
+        apply_modifiers(leaf_obj)
+        shade_smooth(leaf_obj)
+        assign_mat(leaf_obj, mats["foliage"])
+
+
+def build_kitchen_island(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Scandinavian waterfall-stone kitchen island with fluted oak bar front, chef-side matte drawers,
+    styled oak cutting board & fruit bowl, and 2 tucked oak-and-linen counter stools (1.50m x 0.80m x 0.88m).
+    Chef drawers face Blender -Y (= glTF +Z); breakfast-bar knee overhang & stools are at Blender +Y (= glTF -Z).
+    """
+    # Waterfall white ceramic/stone countertop & side cheeks (1.50 x 0.80 x 0.88)
+    add_beveled_box("IslandTopSlab", (1.50, 0.80, 0.044), (0.0, 0.0, 0.858), mats["ceramic"], bevel=0.008, bevel_segs=3)
+    for side in (-1, 1):
+        add_beveled_box(f"IslandWaterfall_{side}", (0.044, 0.80, 0.86), (side * 0.728, 0.0, 0.43), mats["ceramic"], bevel=0.007, bevel_segs=3)
+
+    # Recessed dark toe-kick & main cabinet body shifted toward chef side (-Y), reserving 24 cm knee overhang at +Y
+    add_beveled_box("IslandToeKick", (1.40, 0.48, 0.095), (0.0, -0.10, 0.0475), mats["dark"], bevel=0.004)
+    add_beveled_box("IslandCarcass", (1.415, 0.54, 0.745), (0.0, -0.115, 0.4675), mats["cabinet"], bevel=0.006)
+
+    # Chef-side (-Y) 3 bays x 2 deep drawers with slim horizontal brushed-brass pulls
+    for bx in (-0.46, 0.0, 0.46):
+        for dz, dh in ((0.295, 0.345), (0.655, 0.335)):
+            add_beveled_box(f"IslandDrawer_{bx:.2f}_{dz:.2f}", (0.445, 0.016, dh), (bx, -0.390, dz), mats["cabinet"], bevel=0.004)
+            add_beveled_box(f"IslandPull_{bx:.2f}_{dz:.2f}", (0.14, 0.012, 0.013), (bx, -0.404, dz + dh * 0.30), mats["metal"], bevel=0.003)
+
+    # Breakfast-bar side (+Y) fluted oak architectural slat panel beneath overhang
+    add_beveled_box("IslandBarBack", (1.41, 0.018, 0.74), (0.0, 0.160, 0.465), mats["wood"], bevel=0.004)
+    for s in range(25):
+        sx = -0.66 + s * 0.055
+        add_beveled_box(f"IslandBarSlat_{s}", (0.026, 0.012, 0.73), (sx, 0.174, 0.465), mats["wood"], bevel=0.0025)
+
+    # 2 compact Scandinavian oak-and-linen counter stools neatly tucked under the +Y overhang
+    for idx, sx in enumerate((-0.34, 0.34)):
+        sy = 0.255
+        for li, (dx, dy, rx, ry) in enumerate((
+            (-0.11, -0.10, 0.06, 0.06),
+            (0.11, -0.10, 0.06, -0.06),
+            (-0.11, 0.10, -0.06, 0.06),
+            (0.11, 0.10, -0.06, -0.06),
+        )):
+            add_tapered_cylinder(f"StoolLeg_{idx}_{li}", 0.012, 0.017, 0.58, (sx + dx, sy + dy, 0.29), mats["wood"], rot=(rx, ry, 0.0), verts=14)
+        # Footrest brass ring/bars
+        add_tapered_cylinder(f"StoolBarF_{idx}", 0.007, 0.007, 0.22, (sx, sy + 0.10, 0.20), mats["metal"], rot=(0.0, math.pi * 0.5, 0.0), verts=12)
+        add_tapered_cylinder(f"StoolBarB_{idx}", 0.007, 0.007, 0.22, (sx, sy - 0.10, 0.20), mats["metal"], rot=(0.0, math.pi * 0.5, 0.0), verts=12)
+        # Contoured round upholstered linen stool cushion
+        add_lathe_object(
+            f"StoolSeat_{idx}",
+            [(0.155, 0.575), (0.172, 0.595), (0.170, 0.630), (0.145, 0.648), (0.0, 0.652)],
+            (sx, sy, 0.0), mats["fabric"], segments=28,
+        )
+
+    # Styled solid-oak cutting board + matte ceramic fruit bowl on countertop (z = 0.88)
+    add_beveled_box("IslandBoard", (0.38, 0.25, 0.022), (-0.36, -0.06, 0.891), mats["wood"], bevel=0.006, rot=(0.0, 0.0, 0.06))
+    add_lathe_object(
+        "IslandFruitBowl",
+        [(0.06, 0.0), (0.125, 0.028), (0.148, 0.078), (0.138, 0.086), (0.115, 0.036), (0.052, 0.014)],
+        (0.32, 0.02, 0.880), mats["ceramic"], segments=28,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Normalization, Baked Crease Vertex AO, Dual-LOD Export & Manifest Registration
 # ---------------------------------------------------------------------------
 
@@ -1966,6 +2524,13 @@ CATALOG_SPECS: List[Tuple[str, str, str, Callable[[Dict[str, bpy.types.Material]
     ("p1", "floor_lamp", "北歐弧形落地燈", build_floor_lamp, 14000, 3800),
     ("p1", "table_lamp", "北歐褶皺陶瓷檯燈", build_table_lamp, 12000, 3200),
     ("p1", "pendant_light", "北歐 PH5 多層吊燈", build_pendant_light, 12000, 3500),
+    ("p2", "living_sofa_l", "北歐 L 型轉角沙發組", build_living_sofa_l, 32000, 7200),
+    ("p2", "lounge_chair", "北歐單人休閒椅組", build_lounge_chair, 22000, 5800),
+    ("p2", "shoe_cabinet", "玄關懸浮鞋櫃穿鞋椅", build_shoe_cabinet, 20000, 5600),
+    ("p2", "sideboard", "北歐格柵餐邊櫃", build_sideboard, 18000, 5000),
+    ("p2", "vanity_desk", "北歐實木梳妝台組", build_vanity_desk, 18000, 5200),
+    ("p2", "plant_monstera", "北歐龜背芋陶盆綠植", build_plant_monstera, 18000, 5000),
+    ("p2", "kitchen_island", "北歐石紋中島吧台組", build_kitchen_island, 20000, 5600),
 ]
 
 AO_EXEMPT_MATERIALS = {
@@ -2182,7 +2747,7 @@ def export_glb(filepath: Path) -> bool:
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tier", choices=["all", "p0", "p1"], default="all")
+    parser.add_argument("--tier", choices=["all", "p0", "p1", "p2"], default="all")
     parser.add_argument("--only", default="", help="Optional comma-separated furniture kinds to regenerate")
     parser.add_argument("--out", default="public/models/furniture")
     args = parser.parse_args(argv)

@@ -94,7 +94,7 @@ test('computeAssetFitScale fits Blender asset envelope to target parametric dime
   assert.ok(Math.abs(fit.sz - 1.0) < 1e-6);
 });
 
-test('published P0+P1 Blender furniture manifest has all 17 valid dual-LOD GLB assets with baked vertex AO', () => {
+test('published P0+P1+P2 Blender furniture manifest has all 24 valid dual-LOD GLB assets with baked vertex AO', () => {
   const modelsDir = path.resolve(process.cwd(), 'public/models/furniture');
   const raw = JSON.parse(fs.readFileSync(path.join(modelsDir, 'manifest.json'), 'utf8'));
   const manifest = parseFurnitureManifest(raw);
@@ -119,6 +119,14 @@ test('published P0+P1 Blender furniture manifest has all 17 valid dual-LOD GLB a
     'floor_lamp',
     'table_lamp',
     'pendant_light',
+    // P2 high-frequency Taiwanese-home furniture & decor expansion
+    'living_sofa_l',
+    'lounge_chair',
+    'shoe_cabinet',
+    'sideboard',
+    'vanity_desk',
+    'plant_monstera',
+    'kitchen_island',
   ];
 
   for (const kind of expectedKinds) {

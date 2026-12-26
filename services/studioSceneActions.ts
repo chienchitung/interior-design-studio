@@ -64,19 +64,25 @@ export interface ApplySceneActionsResult {
 
 const VALID_FURNITURE_KINDS = new Set<string>([
   'living_sofa',
+  'living_sofa_l',
+  'lounge_chair',
   'living_coffee_table',
   'living_tv_console',
   'bedroom_bed',
   'bedroom_stands',
+  'vanity_desk',
   'dining_set',
+  'sideboard',
   'office_desk',
   'wardrobe',
+  'shoe_cabinet',
   'bookcase',
   'area_rug',
   'curtains',
   'floor_lamp',
   'table_lamp',
   'plant',
+  'plant_monstera',
   'wall_art',
   'mirror',
   'vase',
@@ -97,19 +103,25 @@ const VALID_FURNITURE_KINDS = new Set<string>([
 
 const FURNITURE_LABELS: Record<string, string> = {
   living_sofa: '沙發',
+  living_sofa_l: 'L 型轉角沙發',
+  lounge_chair: '單人休閒椅組',
   living_coffee_table: '茶几',
   living_tv_console: '電視櫃',
   bedroom_bed: '雙人床',
   bedroom_stands: '床頭櫃',
+  vanity_desk: '實木梳妝台',
   dining_set: '餐桌椅組',
+  sideboard: '格柵餐邊櫃',
   office_desk: '書桌椅組',
   wardrobe: '衣櫃',
+  shoe_cabinet: '玄關鞋櫃穿鞋椅',
   bookcase: '書櫃',
   area_rug: '地毯',
   curtains: '窗簾',
   floor_lamp: '落地燈',
   table_lamp: '檯燈',
   plant: '琴葉榕盆栽',
+  plant_monstera: '龜背芋盆栽',
   wall_art: '掛畫',
   mirror: '全身鏡',
   vase: '花瓶',
@@ -120,23 +132,36 @@ const FURNITURE_LABELS: Record<string, string> = {
   kitchen_island: '廚房中島',
 };
 
-const UPHOLSTERY_KINDS = new Set(['living_sofa', 'bedroom_bed', 'area_rug', 'curtains']);
+const UPHOLSTERY_KINDS = new Set([
+  'living_sofa',
+  'living_sofa_l',
+  'lounge_chair',
+  'bedroom_bed',
+  'area_rug',
+  'curtains',
+]);
 
 const KIND_SYNONYMS: Array<{ kind: EmptyRoomFurnishingKey; re: RegExp }> = [
   { kind: 'living_coffee_table', re: /茶几|咖啡桌/i },
   { kind: 'living_tv_console', re: /電視櫃|电视柜|視聽櫃|视听柜|電視牆櫃/i },
+  { kind: 'living_sofa_l', re: /L\s*型沙發|L\s*型沙发|轉角沙發|转角沙发|貴妃沙發|贵妃沙发|L\s*沙發|L\s*沙发/i },
+  { kind: 'lounge_chair', re: /單人休閒椅|单人休闲椅|休閒椅|休闲椅|單人沙發|单人沙发|單椅|单椅|主人椅|腳凳|脚凳/i },
   { kind: 'living_sofa', re: /沙發|沙发|三人座|布藝沙發|皮沙發/i },
   { kind: 'bedroom_stands', re: /床頭櫃|床头柜|床邊櫃|床边柜/i },
+  { kind: 'vanity_desk', re: /梳妝台|梳妆台|梳妝檯|梳妆台|化妝台|化妆台|化妝桌|化妆桌/i },
   { kind: 'bedroom_bed', re: /雙人床|双人床|大床|睡床|床組|床组|床鋪|床铺/i },
+  { kind: 'sideboard', re: /餐邊櫃|餐边柜|備餐櫃|备餐柜|邊櫃|边柜|斗櫃|斗柜/i },
   { kind: 'dining_set', re: /餐桌椅|餐桌|飯桌|饭桌/i },
   { kind: 'office_desk', re: /書桌|书桌|辦公桌|办公桌|電腦桌|电脑桌|工作桌/i },
+  { kind: 'shoe_cabinet', re: /鞋櫃|鞋柜|玄關櫃|玄关柜|穿鞋椅/i },
   { kind: 'wardrobe', re: /衣櫃|衣柜|衣櫥|衣橱|系統櫃|系统柜/i },
   { kind: 'bookcase', re: /書櫃|书柜|書架|书架|展示櫃|展示柜|層架|层架/i },
   { kind: 'area_rug', re: /地毯|地墊|地垫/i },
   { kind: 'curtains', re: /窗簾|窗帘|紗簾|纱帘/i },
   { kind: 'floor_lamp', re: /落地燈|落地灯|立燈|立灯/i },
   { kind: 'table_lamp', re: /檯燈|台灯|桌燈|桌灯|床頭燈|床头灯/i },
-  { kind: 'plant', re: /盆栽|琴葉榕|琴叶榕|植栽|植物|綠植|绿植|龜背芋|龟背芋/i },
+  { kind: 'plant_monstera', re: /龜背芋|龟背芋|龜背竹|龟背竹/i },
+  { kind: 'plant', re: /盆栽|琴葉榕|琴叶榕|植栽|植物|綠植|绿植/i },
   { kind: 'wall_art', re: /掛畫|挂画|畫框|画框|裝飾畫|装饰画/i },
   { kind: 'mirror', re: /全身鏡|全身镜|穿衣鏡|穿衣镜|鏡子|镜子/i },
   { kind: 'vase', re: /花瓶|花器/i },
@@ -389,15 +414,20 @@ export function parseLocalSceneActions(text: string): { actions: SceneEditAction
 
     // 2. Check furniture add / remove / finish change within the clause
     const matchedKinds: EmptyRoomFurnishingKey[] = [];
+    let remainingClause = clause;
     for (const entry of KIND_SYNONYMS) {
-      if (entry.re.test(clause) && !matchedKinds.includes(entry.kind)) {
+      if (entry.re.test(remainingClause) && !matchedKinds.includes(entry.kind)) {
         matchedKinds.push(entry.kind);
+        remainingClause = remainingClause.replace(new RegExp(entry.re.source, 'gi'), ' ');
       }
     }
     if (matchedKinds.length === 0) continue;
 
     const isRemove = /移除|刪除|删除|拿掉|去掉|不要/.test(clause);
-    const isAdd = /新增|加上|加一|加張|加张|加座|加盞|加盏|加盆|加個|加个|放入|放一|放張|放张|放盞|放盏|擺放|摆放|擺一|摆一|補一|补一|添購|添购/.test(clause);
+    const isAdd =
+      /新增|加上|加入|放入|擺放|摆放|添購|添购|補一|补一|(?:加|放|擺|摆)(?=[一兩二三張张座盞盏盆個个組组套台檯把L\u4e00-\u9fff])/.test(
+        clause,
+      );
     const isChange = /換成|换成|改成|改為|改为|換為|换为|變成|变成|調成|调成|設成|设成/.test(clause);
 
     // Optional inline width dimension (e.g. "180cm", "220 公分")
@@ -439,11 +469,12 @@ export function parseLocalSceneActions(text: string): { actions: SceneEditAction
 
 function defaultRoomKeywordsForKind(kind: EmptyRoomFurnishingKey): RegExp {
   const base = kindOf(kind);
-  if (['bedroom_bed', 'bedroom_stands', 'wardrobe'].includes(base)) return /主臥|臥室|卧|bed/i;
+  if (['bedroom_bed', 'bedroom_stands', 'wardrobe', 'vanity_desk'].includes(base)) return /主臥|臥室|卧|bed/i;
   if (['bath_tub', 'bath_toilet', 'bath_vanity'].includes(base)) return /浴|衛|卫|bath/i;
   if (base.startsWith('kitchen_')) return /廚|厨|餐|kitchen/i;
   if (base === 'office_desk') return /書房|书房|辦公|办公|study|office|客/i;
-  if (base === 'dining_set') return /餐|客|dining|living/i;
+  if (base === 'dining_set' || base === 'sideboard') return /餐|客|dining|living/i;
+  if (base === 'shoe_cabinet') return /玄關|玄关|入口|客|entry|living/i;
   return /客|起居|living/i;
 }
 

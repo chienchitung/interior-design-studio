@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-26",
   "assets": {
     "living_sofa": {
       "kind": "living_sofa",
@@ -287,6 +287,125 @@
       "triangles": {
         "high": 11152,
         "mobile": 4989
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "living_sofa_l": {
+      "kind": "living_sofa_l",
+      "label": "北歐 L 型轉角沙發組",
+      "lodHighUrl": "living_sofa_l.high.glb",
+      "lodMobileUrl": "living_sofa_l.mobile.glb",
+      "dimensionsCm": {
+        "width": 260.9,
+        "depth": 169.0,
+        "height": 85.7
+      },
+      "triangles": {
+        "high": 32122,
+        "mobile": 7578
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "lounge_chair": {
+      "kind": "lounge_chair",
+      "label": "北歐單人休閒椅組",
+      "lodHighUrl": "lounge_chair.high.glb",
+      "lodMobileUrl": "lounge_chair.mobile.glb",
+      "dimensionsCm": {
+        "width": 72.8,
+        "depth": 116.7,
+        "height": 87.8
+      },
+      "triangles": {
+        "high": 20968,
+        "mobile": 6008
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "shoe_cabinet": {
+      "kind": "shoe_cabinet",
+      "label": "玄關懸浮鞋櫃穿鞋椅",
+      "lodHighUrl": "shoe_cabinet.high.glb",
+      "lodMobileUrl": "shoe_cabinet.mobile.glb",
+      "dimensionsCm": {
+        "width": 160.0,
+        "depth": 39.2,
+        "height": 210.0
+      },
+      "triangles": {
+        "high": 12532,
+        "mobile": 5728
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "sideboard": {
+      "kind": "sideboard",
+      "label": "北歐格柵餐邊櫃",
+      "lodHighUrl": "sideboard.high.glb",
+      "lodMobileUrl": "sideboard.mobile.glb",
+      "dimensionsCm": {
+        "width": 158.0,
+        "depth": 43.8,
+        "height": 109.4
+      },
+      "triangles": {
+        "high": 7332,
+        "mobile": 5177
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "vanity_desk": {
+      "kind": "vanity_desk",
+      "label": "北歐實木梳妝台組",
+      "lodHighUrl": "vanity_desk.high.glb",
+      "lodMobileUrl": "vanity_desk.mobile.glb",
+      "dimensionsCm": {
+        "width": 106.0,
+        "depth": 60.3,
+        "height": 133.1
+      },
+      "triangles": {
+        "high": 8532,
+        "mobile": 5584
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "plant_monstera": {
+      "kind": "plant_monstera",
+      "label": "北歐龜背芋陶盆綠植",
+      "lodHighUrl": "plant_monstera.high.glb",
+      "lodMobileUrl": "plant_monstera.mobile.glb",
+      "dimensionsCm": {
+        "width": 88.9,
+        "depth": 98.1,
+        "height": 115.2
+      },
+      "triangles": {
+        "high": 8682,
+        "mobile": 5111
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "kitchen_island": {
+      "kind": "kitchen_island",
+      "label": "北歐石紋中島吧台組",
+      "lodHighUrl": "kitchen_island.high.glb",
+      "lodMobileUrl": "kitchen_island.mobile.glb",
+      "dimensionsCm": {
+        "width": 150.0,
+        "depth": 83.7,
+        "height": 96.6
+      },
+      "triangles": {
+        "high": 9670,
+        "mobile": 5808
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"

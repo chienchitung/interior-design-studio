@@ -56,14 +56,21 @@ export interface FurnitureCatalogManifest {
 
 export const HERO_GLB_CANDIDATE_KINDS = [
   'living_sofa',
+  'living_sofa_l',
+  'lounge_chair',
   'living_coffee_table',
   'bedroom_bed',
+  'vanity_desk',
   'dining_set',
+  'sideboard',
+  'shoe_cabinet',
+  'kitchen_island',
   'office_desk',
   'bath_tub',
   'bath_toilet',
   'floor_lamp',
   'plant',
+  'plant_monstera',
 ] as const;
 
 const SLOT_MATCHERS: Array<{ slot: BlenderMaterialSlot; pattern: RegExp }> = [

@@ -1020,13 +1020,23 @@ export const FURNITURE_FINISH_PRESETS: Record<import('../types').FurnitureFinish
   },
 };
 
-const UPHOLSTERY_KINDS = new Set(['living_sofa', 'bedroom_bed', 'area_rug', 'curtains']);
+const UPHOLSTERY_KINDS = new Set([
+  'living_sofa',
+  'living_sofa_l',
+  'lounge_chair',
+  'bedroom_bed',
+  'area_rug',
+  'curtains',
+]);
 const CASEWORK_KINDS = new Set([
   'living_coffee_table',
   'living_tv_console',
   'dining_set',
+  'sideboard',
   'office_desk',
+  'vanity_desk',
   'wardrobe',
+  'shoe_cabinet',
   'bookcase',
   'bedroom_stands',
   'bath_vanity',

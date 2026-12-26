@@ -302,6 +302,84 @@ const addFurnitureToScene = (
     }
   }
 
+  if (has('living_sofa_l')) {
+    // L-shaped right-chaise sofa (261 x 169 x 86 cm). Backrest at +Z, chaise extends toward -Z.
+    const x = xAt(0.66), z = zAt(0.70);
+    addBox(group, [2.56, 0.28, 0.84], [x, 0.24, z + 0.40], fabricMat, 0, 0.04);
+    addBox(group, [0.84, 0.28, 1.66], [x + 0.84, 0.24, z], fabricMat, 0, 0.04);
+    addBox(group, [2.58, 0.56, 0.18], [x, 0.58, z + 0.74], fabricMat, 0, 0.05);
+    addBox(group, [0.18, 0.44, 0.86], [x - 1.21, 0.44, z + 0.38], fabricMat, 0, 0.04);
+    addBox(group, [0.18, 0.44, 0.94], [x + 1.21, 0.44, z + 0.34], fabricMat, 0, 0.04);
+    for (const [dx, dz] of [[-1.12, 0.72], [1.12, 0.72], [-1.12, 0.04], [0.50, -0.74], [1.12, -0.74]]) {
+      addCylinder(group, 0.026, 0.018, 0.12, [x + dx, 0.06, z + dz], woodMat, 12);
+    }
+  }
+
+  if (has('lounge_chair')) {
+    // Bentwood lounge chair + angled ottoman (74 x 116 x 86 cm). Backrest at +Z, ottoman at -Z.
+    const x = xAt(0.28), z = zAt(0.74);
+    addBox(group, [0.68, 0.22, 0.62], [x, 0.36, z + 0.24], fabricMat, 0, 0.05);
+    addBox(group, [0.66, 0.48, 0.16], [x, 0.62, z + 0.48], fabricMat, 0, 0.05);
+    addBox(group, [0.56, 0.18, 0.44], [x, 0.32, z - 0.36], fabricMat, 0, 0.04);
+    for (const dx of [-0.33, 0.33]) {
+      addBox(group, [0.04, 0.54, 0.60], [x + dx, 0.28, z + 0.22], woodMat, 0, 0.01);
+    }
+    for (const [dx, dz] of [[-0.22, -0.50], [0.22, -0.50], [-0.22, -0.22], [0.22, -0.22]]) {
+      addCylinder(group, 0.018, 0.013, 0.24, [x + dx, 0.12, z + dz], woodMat, 12);
+    }
+  }
+
+  if (has('shoe_cabinet')) {
+    // Floating entryway shoe cabinet + bench (160 x 39 x 210 cm). Back at -Z, front faces +Z.
+    const x = xAt(0.18), z = zAt(0.14);
+    addBox(group, [1.52, 0.18, 0.12], [x, 0.09, z - 0.12], darkMat, 0, 0.005);
+    addBox(group, [1.08, 0.74, 0.38], [x - 0.26, 0.55, z], cabinetMat, 0, 0.01);
+    addBox(group, [1.08, 0.42, 0.36], [x - 0.26, 1.13, z - 0.01], woodMat, 0, 0.008);
+    addBox(group, [1.08, 0.76, 0.38], [x - 0.26, 1.72, z], cabinetMat, 0, 0.01);
+    addBox(group, [0.52, 0.28, 0.38], [x + 0.54, 0.32, z], cabinetMat, 0, 0.01);
+    addBox(group, [0.50, 0.07, 0.36], [x + 0.54, 0.48, z], fabricMat, 0, 0.02);
+    addBox(group, [0.52, 1.92, 0.04], [x + 0.54, 1.14, z - 0.17], woodMat, 0, 0.006);
+  }
+
+  if (has('sideboard')) {
+    // Scandinavian fluted sideboard / credenza (158 x 44 x 84 cm). Back at -Z, doors face +Z.
+    const x = xAt(0.82), z = zAt(0.18);
+    addBox(group, [1.56, 0.64, 0.42], [x, 0.51, z], cabinetMat, 0, 0.014);
+    addBox(group, [1.58, 0.03, 0.44], [x, 0.835, z], woodMat, 0, 0.008);
+    for (const [dx, dz] of [[-0.68, -0.14], [0.68, -0.14], [-0.68, 0.14], [0.68, 0.14]]) {
+      addCylinder(group, 0.022, 0.014, 0.19, [x + dx, 0.095, z + dz], woodMat, 12);
+    }
+  }
+
+  if (has('vanity_desk')) {
+    // Bedroom dressing vanity + circular mirror + pouf stool (106 x 60 x 133 cm). Back at -Z, front faces +Z.
+    const x = xAt(0.24), z = zAt(0.18);
+    addBox(group, [1.06, 0.14, 0.46], [x, 0.69, z - 0.04], woodMat, 0, 0.012);
+    for (const [dx, dz] of [[-0.46, -0.20], [0.46, -0.20], [-0.46, 0.14], [0.46, 0.14]]) {
+      addCylinder(group, 0.02, 0.014, 0.72, [x + dx, 0.36, z + dz], woodMat, 12);
+    }
+    const vMirror = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.018, 32), metalMat);
+    vMirror.rotation.x = Math.PI / 2;
+    vMirror.position.set(x, 1.07, z - 0.19);
+    group.add(vMirror);
+    addCylinder(group, 0.19, 0.18, 0.43, [x + 0.05, 0.215, z + 0.14], fabricMat, 24);
+  }
+
+  if (has('plant_monstera')) {
+    // Lush Monstera deliciosa on crossed oak stand (82 x 82 x 115 cm)
+    const x = xAt(0.84), z = zAt(0.82);
+    addCylinder(group, 0.165, 0.15, 0.34, [x, 0.30, z], ceramicMat, 24);
+    for (const [dx, dz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
+      addCylinder(group, 0.016, 0.014, 0.34, [x + dx, 0.17, z + dz], woodMat, 10);
+    }
+    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x3f6438, roughness: 0.68 });
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 14), foliageMat);
+    canopy.scale.set(1.12, 0.95, 1.12);
+    canopy.position.set(x, 0.82, z);
+    canopy.castShadow = true;
+    group.add(canopy);
+  }
+
   const profile = transform?.planProfile;
   if (has('living_coffee_table') && profile?.kind === 'coffee') {
     const width = THREE.MathUtils.clamp(transform.dimensions?.width ?? 100, 60, 165);
@@ -2084,7 +2162,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
         const customSurface = group.userData.customSurface as FloorPlanFurnitureTransform['customSurface'];
         let itemPalette: StyleSlotPalette = slotPalette;
         if (parsedCustomHex !== null) {
-          const isUpholsteryKind = ['living_sofa', 'bedroom_bed', 'area_rug', 'curtains'].includes(kind);
+          const isUpholsteryKind = ['living_sofa', 'living_sofa_l', 'lounge_chair', 'bedroom_bed', 'area_rug', 'curtains'].includes(kind);
           const effectiveSurface = customSurface ?? (isUpholsteryKind ? 'fabric' : 'wood');
           if (effectiveSurface === 'fabric' || effectiveSurface === 'leather') {
             itemPalette = {
