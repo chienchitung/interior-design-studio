@@ -14,6 +14,7 @@ export interface SceneMaterialPrefs {
   floorFinish: FloorFinishPreset;
   roomFloorFinishes: Record<string, FloorFinishPreset>;
   wallFinish: WallFinishPreset;
+  roomWallFinishes?: Record<string, WallFinishPreset>;
   cabinetFinish: CabinetFinishPreset;
   renderQuality?: RenderQualityPreset;
 }
@@ -30,6 +31,7 @@ export const DEFAULT_SCENE_PREFS: SceneMaterialPrefs = {
   floorFinish: 'oak',
   roomFloorFinishes: {},
   wallFinish: 'warm_white',
+  roomWallFinishes: {},
   cabinetFinish: 'style',
   renderQuality: detectDefaultRenderQuality(),
 };
@@ -101,6 +103,19 @@ export function resolveRoomFloorFinish(
   if (override && Object.hasOwn(FLOOR_FINISH_PRESETS, override)) return override;
   if (roomType === 'Bathroom' || roomType === 'laundry') return 'terrazzo';
   return wholeFloor;
+}
+
+/**
+ * Resolves a room's effective wall paint finish (explicit per-room override or whole-home default).
+ */
+export function resolveRoomWallFinish(
+  roomId: string,
+  wholeWall: WallFinishPreset,
+  roomOverrides: Record<string, WallFinishPreset> = {},
+): WallFinishPreset {
+  const override = roomOverrides[roomId];
+  if (override && Object.hasOwn(WALL_FINISH_PRESETS, override)) return override;
+  return wholeWall;
 }
 
 export interface WallFinishConfig {
@@ -1025,6 +1040,7 @@ const UPHOLSTERY_KINDS = new Set([
   'living_sofa_l',
   'lounge_chair',
   'bedroom_bed',
+  'single_bed',
   'area_rug',
   'curtains',
 ]);
@@ -1037,6 +1053,7 @@ const CASEWORK_KINDS = new Set([
   'vanity_desk',
   'wardrobe',
   'shoe_cabinet',
+  'entry_bench',
   'bookcase',
   'bedroom_stands',
   'bath_vanity',

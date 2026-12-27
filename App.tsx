@@ -32,7 +32,19 @@ import { DESIGN_STYLES, ROOM_TYPES } from './constants';
 import { generateDesign, editDesignImage, extractSpatialContextForRendering, evaluateDesignChecklist, detectFloorPlanOpenings, extractFloorPlanLayoutAI, extractSceneSyncFromDesignImage } from './services/geminiService';
 import { applySceneActionsToState, type SceneEditAction } from './services/studioSceneActions';
 import { analyzeFloorPlanForEmptySpace, refineEmptySpaceOpenings, rescaleEmptySpaceLayout } from './services/floorPlanLayoutService';
-import { loadProjectSnapshot, saveProjectSnapshot } from './services/projectStorage';
+import {
+  deleteSavedProject,
+  duplicateSavedProject,
+  exportProjectToJson,
+  listSavedProjects,
+  loadProjectById,
+  loadProjectSnapshot,
+  parseImportedProjectJson,
+  renameSavedProject,
+  saveProjectSnapshot,
+  type RestoredProject,
+  type SavedProjectMeta,
+} from './services/projectStorage';
 import { createSampleApartmentData, createSampleApartmentFloorPlanFile } from './services/sampleFloorPlan';
 import { createSingleRoomLayout } from './services/singleRoomLayout';
 import type { PersistedCustomGlb } from './services/customGlbLoader';
@@ -342,6 +354,10 @@ const App: React.FC = () => {
   const [activeWorkflowStep, setActiveWorkflowStep] = useState<1 | 2 | 3 | 4>(1);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const capture3DSnapshotRef = useRef<(() => Promise<File | null>) | null>(null);
+  const [focusedFloorPlanRoomId, setFocusedFloorPlanRoomId] = useState<string | null>(null);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectMeta[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>('default-plan-a');
+  const [activeProjectName, setActiveProjectName] = useState<string>('方案 A · 我的住宅');
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [showResultDetails, setShowResultDetails] = useState(false);
   const [resultInfoTab, setResultInfoTab] = useState<'version' | 'check'>('check');
@@ -719,6 +735,63 @@ const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, [showApiKeyModal, showLightbox]);
 
+  const applyRestoredProject = useCallback((restored: RestoredProject) => {
+    restored.history.forEach(url => blobUrlsRef.current.add(url));
+    const normalizedDims = normalizeDimensionsToCm(restored.roomDimensions);
+    const restoredFurniture = restored.roomFurniture ?? {
+      [restored.selectedFloorPlanRoomId ?? 'whole']: {
+        items: restored.floorPlanFurnishings,
+        transforms: restored.floorPlanFurnitureTransforms,
+      },
+    };
+    const restoredScenePrefs: SceneMaterialPrefs = restored.scenePrefs
+      ? {
+          ...DEFAULT_SCENE_PREFS,
+          ...restored.scenePrefs,
+          roomFloorFinishes: { ...(restored.scenePrefs.roomFloorFinishes ?? {}) },
+          roomWallFinishes: { ...(restored.scenePrefs.roomWallFinishes ?? {}) },
+        }
+      : { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {}, roomWallFinishes: {} };
+    setConfig(restored.config);
+    setHistory(restored.history);
+    setVersionRecords(restored.versionRecords);
+    setHistoryIndex(restored.historyIndex);
+    setCurrentProjectBrief(restored.currentProjectBrief);
+    setRoomDimensions(normalizedDims);
+    setLightingTime(restored.lightingTime);
+    if (restored.floorPlanLayout) {
+      resetFloorPlanHistory({
+        layout: restored.floorPlanLayout,
+        furniture: restoredFurniture,
+        scenePrefs: restoredScenePrefs,
+        heightCm: normalizedDims.height,
+      });
+    }
+    setFloorPlanLayout(restored.floorPlanLayout);
+    setRoomFurniture(restoredFurniture);
+    setCustomGlbs(restored.customGlbs ?? []);
+    setScenePrefs(restoredScenePrefs);
+    setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
+    setSelectedFloorPlanFurnitureKey(null);
+    setFocusedFloorPlanRoomId(null);
+    if (restored.projectId) setActiveProjectId(restored.projectId);
+    if (restored.projectName) setActiveProjectName(restored.projectName);
+  }, []);
+
+  const refreshSavedProjectsList = useCallback(async () => {
+    try {
+      const list = await listSavedProjects();
+      setSavedProjects(list.items);
+      if (list.activeId) {
+        setActiveProjectId(list.activeId);
+        const current = list.items.find((item) => item.id === list.activeId);
+        if (current) setActiveProjectName(current.name);
+      }
+    } catch {
+      // Ignore IndexedDB listing errors on restricted browsers
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     const restoreProject = async () => {
@@ -726,42 +799,9 @@ const App: React.FC = () => {
         const restored = await loadProjectSnapshot();
         if (!active) return;
         if (restored) {
-          restored.history.forEach(url => blobUrlsRef.current.add(url));
-          const normalizedDims = normalizeDimensionsToCm(restored.roomDimensions);
-          const restoredFurniture = restored.roomFurniture ?? {
-            [restored.selectedFloorPlanRoomId ?? 'whole']: {
-              items: restored.floorPlanFurnishings,
-              transforms: restored.floorPlanFurnitureTransforms,
-            },
-          };
-          const restoredScenePrefs: SceneMaterialPrefs = restored.scenePrefs
-            ? {
-                ...DEFAULT_SCENE_PREFS,
-                ...restored.scenePrefs,
-                roomFloorFinishes: { ...(restored.scenePrefs.roomFloorFinishes ?? {}) },
-              }
-            : { ...DEFAULT_SCENE_PREFS, roomFloorFinishes: {} };
-          setConfig(restored.config);
-          setHistory(restored.history);
-          setVersionRecords(restored.versionRecords);
-          setHistoryIndex(restored.historyIndex);
-          setCurrentProjectBrief(restored.currentProjectBrief);
-          setRoomDimensions(normalizedDims);
-          setLightingTime(restored.lightingTime);
-          if (restored.floorPlanLayout) {
-            resetFloorPlanHistory({
-              layout: restored.floorPlanLayout,
-              furniture: restoredFurniture,
-              scenePrefs: restoredScenePrefs,
-              heightCm: normalizedDims.height,
-            });
-          }
-          setFloorPlanLayout(restored.floorPlanLayout);
-          setRoomFurniture(restoredFurniture);
-          setCustomGlbs(restored.customGlbs ?? []);
-          setScenePrefs(restoredScenePrefs);
-          setSelectedFloorPlanRoomId(restored.selectedFloorPlanRoomId);
+          applyRestoredProject(restored);
         }
+        await refreshSavedProjectsList();
         projectHydratedRef.current = true;
         setProjectSaveStatus('saved');
         setLastSavedAt(new Date());
@@ -773,7 +813,7 @@ const App: React.FC = () => {
     };
     restoreProject();
     return () => { active = false; };
-  }, []);
+  }, [applyRestoredProject, refreshSavedProjectsList]);
 
   useEffect(() => {
     if (!projectHydratedRef.current || !projectStorageAvailableRef.current) return;
@@ -796,8 +836,9 @@ const App: React.FC = () => {
       };
       saveQueueRef.current = saveQueueRef.current
         .catch(() => undefined)
-        .then(() => saveProjectSnapshot(snapshot))
-        .then(() => {
+        .then(() => saveProjectSnapshot(snapshot, { projectId: activeProjectId, projectName: activeProjectName }))
+        .then(async () => {
+          await refreshSavedProjectsList();
           setProjectSaveStatus('saved');
           setLastSavedAt(new Date());
         })
@@ -807,7 +848,127 @@ const App: React.FC = () => {
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs, scenePrefs]);
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs, scenePrefs, activeProjectId, activeProjectName, refreshSavedProjectsList]);
+
+  const handleSwitchProject = useCallback(async (projectId: string) => {
+    try {
+      const restored = await loadProjectById(projectId);
+      if (!restored) return;
+      applyRestoredProject(restored);
+      await refreshSavedProjectsList();
+      setSceneSyncNotice(`已切換至「${restored.projectName || '設計方案'}」`);
+    } catch {
+      setError('切換方案失敗，請稍後再試。');
+    }
+  }, [applyRestoredProject, refreshSavedProjectsList]);
+
+  const handleDuplicateProject = useCallback(async () => {
+    try {
+      // Flush current state first so the copy reflects every latest edit
+      await saveProjectSnapshot(
+        {
+          config,
+          versionRecords,
+          historyIndex,
+          currentProjectBrief,
+          roomDimensions,
+          lightingTime,
+          floorPlanLayout,
+          roomFurniture,
+          floorPlanFurnishings,
+          floorPlanFurnitureTransforms,
+          selectedFloorPlanRoomId,
+          customGlbs,
+          scenePrefs,
+        },
+        { projectId: activeProjectId, projectName: activeProjectName },
+      );
+      const res = await duplicateSavedProject(activeProjectId);
+      if (!res) return;
+      applyRestoredProject(res.restored);
+      await refreshSavedProjectsList();
+      setSceneSyncNotice(`已複製為「${res.meta.name}」，可安心嘗試不同風格與擺設`);
+    } catch {
+      setError('複製方案失敗，請稍後再試。');
+    }
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs, scenePrefs, activeProjectId, activeProjectName, applyRestoredProject, refreshSavedProjectsList]);
+
+  const handleRenameProject = useCallback(async (projectId: string, name: string) => {
+    try {
+      const items = await renameSavedProject(projectId, name);
+      setSavedProjects(items);
+      if (projectId === activeProjectId) setActiveProjectName(name.trim() || activeProjectName);
+    } catch {
+      // Ignore rename error
+    }
+  }, [activeProjectId, activeProjectName]);
+
+  const handleDeleteProject = useCallback(async (projectId: string) => {
+    try {
+      const res = await deleteSavedProject(projectId);
+      setSavedProjects(res.items);
+      setActiveProjectId(res.activeId);
+      if (res.switchedProject) {
+        applyRestoredProject(res.switchedProject);
+      }
+      const nextCurrent = res.items.find((i) => i.id === res.activeId);
+      if (nextCurrent) setActiveProjectName(nextCurrent.name);
+      setSceneSyncNotice('已刪除舊方案');
+    } catch {
+      setError('刪除方案失敗。');
+    }
+  }, [applyRestoredProject]);
+
+  const handleExportProjectJson = useCallback(async () => {
+    try {
+      const json = await exportProjectToJson(
+        {
+          config,
+          versionRecords,
+          historyIndex,
+          currentProjectBrief,
+          roomDimensions,
+          lightingTime,
+          floorPlanLayout,
+          roomFurniture,
+          floorPlanFurnishings,
+          floorPlanFurnitureTransforms,
+          selectedFloorPlanRoomId,
+          customGlbs,
+          scenePrefs,
+        },
+        activeProjectName,
+      );
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeName = (activeProjectName || floorPlanLayout?.imageName || 'roomwise-project')
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^\w\u4e00-\u9fff-]+/g, '_');
+      a.href = url;
+      a.download = `${safeName}.roomwise.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      setSceneSyncNotice(`已匯出「${safeName}.roomwise.json」備份檔`);
+    } catch {
+      setError('匯出專案備份失敗，請重試。');
+    }
+  }, [config, versionRecords, historyIndex, currentProjectBrief, roomDimensions, lightingTime, floorPlanLayout, roomFurniture, floorPlanFurnishings, floorPlanFurnitureTransforms, selectedFloorPlanRoomId, customGlbs, scenePrefs, activeProjectName]);
+
+  const handleImportProjectJson = useCallback(async (file: File) => {
+    try {
+      const text = await file.text();
+      const { name, project } = parseImportedProjectJson(text);
+      applyRestoredProject(project);
+      await saveProjectSnapshot(project, { projectId: project.projectId, projectName: name });
+      await refreshSavedProjectsList();
+      setViewMode('3d');
+      setThreeDSpaceSource('floor_plan');
+      setSceneSyncNotice(`已匯入「${name}」專案備份`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '匯入專案備份失敗。');
+    }
+  }, [applyRestoredProject, refreshSavedProjectsList]);
 
   const hasSpaceReference = Boolean(config.floorPlan || config.realScenes.length > 0);
   const hasBrief = Boolean(currentProjectBrief?.summary || config.prompt.trim());
@@ -1598,13 +1759,18 @@ const App: React.FC = () => {
     }
   };
 
+  const focusedRoomName = focusedFloorPlanRoomId
+    ? floorPlanLayout?.rooms.find((r) => r.id === focusedFloorPlanRoomId)?.name ?? null
+    : null;
+
   const live3DSceneSummary = floorPlanLayout
-    ? floorPlanLayout.rooms
-        .map((room) => {
+    ? [
+        ...(focusedRoomName ? [`【目前單房專注模式】：${focusedRoomName}（未指定其他房間時，請預設套用於此空間）`] : []),
+        ...floorPlanLayout.rooms.map((room) => {
           const items = roomFurniture[room.id]?.items ?? [];
           return `${room.name}：${items.length > 0 ? items.map((k) => kindOf(k)).join(', ') : '尚無家具'}`;
-        })
-        .join('\n')
+        }),
+      ].join('\n')
     : undefined;
 
   const handleApplySceneActions = useCallback(
@@ -1615,6 +1781,7 @@ const App: React.FC = () => {
         roomFurniture,
         scenePrefs,
         selectedRoomId: selectedFloorPlanRoomId,
+        focusedRoomId: focusedFloorPlanRoomId,
       });
       if (res.appliedSummaries.length > 0) {
         setRoomFurniture(res.nextRoomFurniture);
@@ -1632,7 +1799,55 @@ const App: React.FC = () => {
       }
       return { appliedSummaries: res.appliedSummaries };
     },
-    [floorPlanLayout, roomFurniture, scenePrefs, selectedFloorPlanRoomId, viewMode],
+    [floorPlanLayout, roomFurniture, scenePrefs, selectedFloorPlanRoomId, focusedFloorPlanRoomId, viewMode],
+  );
+
+  const handleRenderFocusedRoom = useCallback(
+    async (roomId: string, roomName: string) => {
+      if (!hasAI()) {
+        setSceneSyncNotice(`生成「${roomName}」寫實效果圖需要先設定 Gemini API Key（3D 佈置與方案管理皆免費）`);
+        void handleSelectKey(false);
+        return;
+      }
+      if (generatingRef.current || isGenerating || !floorPlanLayout) return;
+      const roomObj = floorPlanLayout.rooms.find((r) => r.id === roomId);
+      const mappedRoomType =
+        roomObj?.type && roomObj.type in ROOM_TYPE_LABELS ? (roomObj.type as RoomType) : config.roomType;
+      generatingRef.current = true;
+      setIsGenerating(true);
+      setError(null);
+      try {
+        const roomPrompt = `${config.prompt ? `${config.prompt}；` : ''}請忠實依照目前 3D 畫面中的「${roomName}」格局、家具擺設位置與色調，生成自然採光的寫實室內設計效果圖。`;
+        const nextConfig = {
+          ...config,
+          style: scenePrefs.furnitureStyle ?? config.style,
+          roomType: mappedRoomType,
+        };
+        const enrichedConfig = await prepareGenerationConfig(nextConfig, roomPrompt);
+        const resultImage = await generateDesign(enrichedConfig);
+        appendDesignVersion(resultImage, {
+          source: 'manual_generate',
+          references: proposalReferences(enrichedConfig),
+          title: `單房寫實 · ${roomName}`,
+          prompt: enrichedConfig.prompt,
+          style: enrichedConfig.style,
+          roomType: enrichedConfig.roomType,
+          changeReason: `由 3D 單房專注模式「${roomName}」直接生成寫實效果圖。`,
+          aiSummary: currentProjectBrief?.summary,
+          projectBrief: currentProjectBrief,
+        });
+        setViewMode('2d');
+        setEditPrompt('');
+        setIsComparing(false);
+        setAppliedRefinements([]);
+      } catch (err: any) {
+        handleError(err);
+      } finally {
+        generatingRef.current = false;
+        setIsGenerating(false);
+      }
+    },
+    [config, floorPlanLayout, isGenerating, scenePrefs.furnitureStyle, currentProjectBrief],
   );
 
   const handleSyncDesignImageTo3D = async () => {
@@ -2627,13 +2842,14 @@ const App: React.FC = () => {
                               <AutoLayout layout={floorPlanLayout} furniture={roomFurniture} file={config.floorPlan}
                                 height={Number(roomDimensions.height) > 0 ? Number(roomDimensions.height) : 260}
                                 style={scenePrefs.furnitureStyle ?? config.style} custom={customGlbs.length > 0}
+                                focusRoomId={focusedFloorPlanRoomId}
                                 close={() => setPlanFlow(null)} back={() => setPlanFlow('choose')}
                                 apply={(furniture, furnitureStyle, updated) => {
                                   setFloorPlanLayout(updated);
                                   setRoomFurniture(furniture);
                                   setScenePrefs(prev=>({...prev,furnitureStyle}));
                                   setSelectedFloorPlanFurnitureKey(null);
-                                  setSelectedFloorPlanRoomId(null);
+                                  if (!focusedFloorPlanRoomId) setSelectedFloorPlanRoomId(null);
                                   setShowFloorPlanFurnishingPanel(false);
                                   setFloorPlanLayoutError(null);
                                 }}
@@ -2809,6 +3025,19 @@ const App: React.FC = () => {
                                     }}
                                     onSelectRoom={(roomId) => {
                                       setSelectedFloorPlanRoomId(roomId);
+                                    }}
+                                    onFocusRoomChange={setFocusedFloorPlanRoomId}
+                                    onRenderFocusedRoom={handleRenderFocusedRoom}
+                                    projectManager={{
+                                      activeId: activeProjectId,
+                                      activeName: activeProjectName,
+                                      items: savedProjects,
+                                      onSwitch: handleSwitchProject,
+                                      onDuplicate: handleDuplicateProject,
+                                      onRename: handleRenameProject,
+                                      onDelete: handleDeleteProject,
+                                      onExportJson: handleExportProjectJson,
+                                      onImportJson: handleImportProjectJson,
                                     }}
                                     onSelectFurnishing={(key, roomId) => {
                                       if (key === null) {

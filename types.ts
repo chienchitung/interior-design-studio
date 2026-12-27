@@ -241,6 +241,7 @@ export type FurnitureKind =
   | 'living_coffee_table'
   | 'living_tv_console'
   | 'bedroom_bed'
+  | 'single_bed'
   | 'bedroom_stands'
   | 'vanity_desk'
   | 'dining_set'
@@ -248,6 +249,7 @@ export type FurnitureKind =
   | 'office_desk'
   | 'wardrobe'
   | 'shoe_cabinet'
+  | 'entry_bench'
   | 'bookcase'
   | 'area_rug'
   | 'curtains'
@@ -261,7 +263,9 @@ export type FurnitureKind =
   | 'diffuser'
   | 'bath_vanity'
   | 'bath_toilet'
-  | 'bath_tub';
+  | 'bath_tub'
+  | 'shower_screen'
+  | 'washer_dryer';
 
 export type EmptyRoomFurnishingKey = FurnitureKind | `${FurnitureKind}#${number}`;
 export type FurnitureSize = { width: number; depth: number; height: number };

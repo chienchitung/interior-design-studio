@@ -50,6 +50,7 @@ def make_material(
     coat: float = 0.0,
     emission: Tuple[float, float, float] | None = None,
     emission_strength: float = 0.0,
+    alpha: float = 1.0,
 ) -> bpy.types.Material:
     mat = bpy.data.materials.get(name)
     if mat is None:
@@ -67,6 +68,10 @@ def make_material(
         if emission and "Emission Color" in bsdf.inputs:
             bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
             bsdf.inputs["Emission Strength"].default_value = emission_strength
+        if alpha < 0.999 and "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = alpha
+            if hasattr(mat, "blend_method"):
+                mat.blend_method = "BLEND"
     return mat
 
 
@@ -93,6 +98,9 @@ def palette_materials() -> Dict[str, bpy.types.Material]:
         "wood_dark": make_material("studio_trunk_wood", (0.36, 0.27, 0.19, 1.0), roughness=0.82, metallic=0.0),
         "mirror": make_material("studio_mirror_glass", (0.86, 0.90, 0.93, 1.0), roughness=0.04, metallic=0.95),
         "mirror_glow": make_material("studio_mirror_glow", (1.0, 0.94, 0.84, 1.0), roughness=0.35, emission=(1.0, 0.89, 0.70), emission_strength=1.2),
+        "clear_glass": make_material("studio_clear_glass", (0.82, 0.90, 0.93, 1.0), roughness=0.08, metallic=0.05, coat=0.9, alpha=0.28),
+        "amber_glass": make_material("studio_amber_glass", (0.46, 0.25, 0.09, 1.0), roughness=0.12, metallic=0.05, coat=0.85, alpha=0.82),
+        "terracotta": make_material("studio_terracotta", (0.72, 0.43, 0.31, 1.0), roughness=0.72, metallic=0.0),
     }
 
 
@@ -2501,6 +2509,418 @@ def build_kitchen_island(mats: Dict[str, bpy.types.Material]) -> None:
     )
 
 
+def build_single_bed(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Compact Taiwanese 3.5-ft single-plus Nordic bed (1.08m x 1.98m x 0.98m) tailored
+    for 2.2-3.5 ping secondary bedrooms & studies. Headboard at +Y (glTF -Z).
+    """
+    frame = add_beveled_box("SingleBedFrame", (1.04, 1.92, 0.16), (0.0, -0.02, 0.20), mats["wood"], bevel=0.016)
+    for i, (lx, ly) in enumerate(((-0.45, -0.89), (0.45, -0.89), (-0.45, 0.85), (0.45, 0.85))):
+        add_tapered_cylinder(f"SingleBedLeg_{i}", 0.018, 0.028, 0.14, (lx, ly, 0.07), mats["wood"])
+
+    # 2-panel upholstered oak headboard
+    add_beveled_box("SingleHeadboardBase", (1.08, 0.095, 0.90), (0.0, 0.93, 0.53), mats["wood"], bevel=0.020)
+    for idx, hx in enumerate((-0.25, 0.25)):
+        add_tailored_cushion(
+            f"SingleHeadPanel_{idx}",
+            (0.47, 0.075, 0.66),
+            (hx, 0.875, 0.62),
+            mats["fabric"],
+            puff=0.11,
+            seam_pinch=0.045,
+            wrinkle_amp=0.003,
+            subdiv_cuts=4,
+            piping=True,
+            piping_radius=0.0055,
+            piping_axis="y",
+        )
+
+    mattress = add_tailored_cushion(
+        "SingleMattress",
+        (0.98, 1.84, 0.21),
+        (0.0, -0.02, 0.375),
+        mats["linen"],
+        puff=0.045,
+        seam_pinch=0.028,
+        wrinkle_amp=0.003,
+        subdiv_cuts=4,
+        piping=True,
+        piping_radius=0.006,
+    )
+
+    duvet = simulate_cloth_drape(
+        name="SingleDuvet",
+        colliders=[mattress, frame],
+        mat=mats["linen_warm"],
+        grid_nx=26,
+        grid_ny=30,
+        size_x=1.42,
+        size_y=1.54,
+        start_loc=(0.0, -0.24, 0.545),
+        start_rot=(0.0, 0.0, 0.0),
+        frames=22,
+        thickness=0.028,
+        bending=2.1,
+        floor_stop_z=0.16,
+        asymmetry=0.010,
+    )
+    simulate_cloth_drape(
+        name="SingleBedRunner",
+        colliders=[duvet, mattress, frame],
+        mat=mats["accent"],
+        grid_nx=24,
+        grid_ny=14,
+        size_x=1.48,
+        size_y=0.52,
+        start_loc=(0.0, -0.62, 0.605),
+        start_rot=(0.0, 0.0, 0.0),
+        frames=20,
+        thickness=0.014,
+        bending=1.5,
+        floor_stop_z=0.18,
+    )
+    # Single plump sleeping pillow + tailored sage lumbar pillow
+    add_pinched_pillow(
+        "SinglePillowBack",
+        (0.64, 0.16, 0.38),
+        (0.0, 0.69, 0.635),
+        mats["linen"],
+        rot=(0.30, 0.0, 0.0),
+        karate_chop=0.07,
+        wrinkle_amp=0.008,
+        piping=True,
+        flat_axis="y",
+    )
+    add_pinched_pillow(
+        "SingleLumbarPillow",
+        (0.46, 0.13, 0.24),
+        (0.0, 0.54, 0.565),
+        mats["accent"],
+        rot=(0.24, 0.02, -0.05),
+        karate_chop=0.05,
+        wrinkle_amp=0.006,
+        piping=True,
+        flat_axis="y",
+    )
+
+
+def build_entry_bench(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Nordic solid-oak entryway shoe bench (0.88m x 0.36m x 0.46m) with slatted
+    lower shoe shelf and tailored linen seat cushion.
+    """
+    # Tapered splayed oak legs
+    for i, (lx, ly, rx, ry) in enumerate((
+        (-0.39, -0.14, -0.04, 0.05),
+        (0.39, -0.14, -0.04, -0.05),
+        (-0.39, 0.14, 0.04, 0.05),
+        (0.39, 0.14, 0.04, -0.05),
+    )):
+        add_tapered_cylinder(f"BenchLeg_{i}", 0.016, 0.022, 0.39, (lx, ly, 0.195), mats["wood"], rot=(rx, ry, 0.0))
+
+    # Perimeter oak rails + solid seat deck
+    add_beveled_box("BenchSeatDeck", (0.88, 0.36, 0.036), (0.0, 0.0, 0.388), mats["wood"], bevel=0.009)
+    for i, ly in enumerate((-0.135, 0.135)):
+        add_beveled_box(f"BenchLowerRail_{i}", (0.78, 0.024, 0.024), (0.0, ly, 0.13), mats["wood"], bevel=0.005)
+    for i, lx in enumerate((-0.385, 0.385)):
+        add_beveled_box(f"BenchSideRail_{i}", (0.024, 0.29, 0.024), (lx, 0.0, 0.13), mats["wood"], bevel=0.005)
+
+    # Slatted oak shoe rack (7 rounded slats)
+    for s in range(7):
+        sx = -0.30 + s * 0.10
+        add_beveled_box(f"ShoeSlat_{s}", (0.042, 0.26, 0.014), (sx, 0.0, 0.144), mats["wood"], bevel=0.003)
+
+    # Tailored piped linen seat cushion
+    add_tailored_cushion(
+        "BenchCushion",
+        (0.84, 0.33, 0.068),
+        (0.0, 0.0, 0.436),
+        mats["fabric"],
+        puff=0.10,
+        seam_pinch=0.04,
+        wrinkle_amp=0.003,
+        subdiv_cuts=4,
+        piping=True,
+        piping_radius=0.0045,
+    )
+
+
+def build_washer_dryer(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Modern Taiwanese front-load washer-dryer unit (0.60m x 0.60m x 0.85m).
+    Front porthole faces Blender -Y (= glTF +Z).
+    """
+    # 4 matte rubber leveling feet
+    for i, (fx, fy) in enumerate(((-0.24, -0.24), (0.24, -0.24), (-0.24, 0.24), (0.24, 0.24))):
+        add_tapered_cylinder(f"WasherFoot_{i}", 0.022, 0.024, 0.025, (fx, fy, 0.0125), mats["dark"], verts=16)
+
+    # Main matte-ceramic appliance body + top worktop lid
+    add_beveled_box("WasherChassis", (0.595, 0.575, 0.81), (0.0, 0.01, 0.43), mats["ceramic"], bevel=0.014)
+    add_beveled_box("WasherTopLid", (0.60, 0.595, 0.028), (0.0, 0.0, 0.836), mats["ceramic"], bevel=0.008)
+
+    # Upper control fascia (z = 0.72..0.82)
+    add_beveled_box("WasherDetergentDrawer", (0.18, 0.018, 0.095), (-0.185, -0.282, 0.76), mats["linen"], bevel=0.004)
+    add_beveled_box("WasherDrawerPull", (0.08, 0.014, 0.012), (-0.185, -0.292, 0.732), mats["chrome"], bevel=0.003)
+    add_beveled_box("WasherDisplayStrip", (0.22, 0.014, 0.068), (0.155, -0.282, 0.76), mats["screen"], bevel=0.004)
+    # Brushed chrome rotary cycle dial in center
+    add_tapered_cylinder(
+        "WasherDialBase", 0.036, 0.038, 0.018, (0.0, -0.285, 0.76), mats["dark"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=28,
+    )
+    add_tapered_cylinder(
+        "WasherDialRing", 0.030, 0.032, 0.026, (0.0, -0.292, 0.76), mats["chrome"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=28,
+    )
+
+    # Recessed drum porthole ring + tinted dark glass door + chrome rim
+    add_tapered_cylinder(
+        "WasherDoorOuterRing", 0.225, 0.232, 0.044, (0.0, -0.282, 0.425), mats["dark"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=40,
+    )
+    add_tapered_cylinder(
+        "WasherDoorChromeTrim", 0.205, 0.205, 0.050, (0.0, -0.286, 0.425), mats["chrome"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=40,
+    )
+    add_tapered_cylinder(
+        "WasherDoorGlass", 0.188, 0.178, 0.056, (0.0, -0.290, 0.425), mats["screen"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=36,
+    )
+    # Recessed inner drum stainless glint visible inside glass
+    add_tapered_cylinder(
+        "WasherDrumInner", 0.145, 0.145, 0.020, (0.0, -0.268, 0.425), mats["chrome"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=32,
+    )
+    # Lower drain service flap
+    add_beveled_box("WasherDrainFlap", (0.11, 0.012, 0.075), (0.205, -0.280, 0.095), mats["linen"], bevel=0.003)
+
+
+def build_shower_screen(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Taiwanese dry-wet bathroom black-frame sliding tempered glass shower screen
+    (1.20m x 0.08m x 2.05m) with water-stopper marble curb and sleek vertical handles.
+    """
+    # Marble water-stopper threshold curb at floor
+    add_beveled_box("ShowerCurb", (1.20, 0.075, 0.048), (0.0, 0.0, 0.024), mats["ceramic"], bevel=0.006)
+    # Top sliding aluminum rail & bottom guide channel
+    add_beveled_box("ShowerTopTrack", (1.20, 0.052, 0.046), (0.0, 0.0, 2.027), mats["dark"], bevel=0.004)
+    add_beveled_box("ShowerBottomRail", (1.18, 0.042, 0.018), (0.0, 0.0, 0.056), mats["dark"], bevel=0.003)
+    # Left, right, and center vertical aluminum stiles
+    for name, px in (("ShowerLeftJamb", -0.585), ("ShowerRightJamb", 0.585), ("ShowerCenterStile", 0.0)):
+        add_beveled_box(name, (0.030, 0.044, 1.98), (px, 0.0, 1.04), mats["dark"], bevel=0.003)
+    # Subtle architectural mid horizontal bar for visual crispness
+    add_beveled_box("ShowerMidBarL", (0.56, 0.022, 0.018), (-0.295, 0.008, 1.04), mats["dark"], bevel=0.002)
+    add_beveled_box("ShowerMidBarR", (0.56, 0.022, 0.018), (0.295, -0.008, 1.04), mats["dark"], bevel=0.002)
+
+    # Fixed glass pane (left) & slightly offset sliding glass door pane (right)
+    add_beveled_box("ShowerGlassFixed", (0.565, 0.008, 1.94), (-0.295, 0.008, 1.04), mats["clear_glass"], bevel=0.001)
+    add_beveled_box("ShowerGlassSlide", (0.565, 0.008, 1.94), (0.295, -0.008, 1.04), mats["clear_glass"], bevel=0.001)
+
+    # Top roller wheels on the sliding door
+    for idx, rx in enumerate((0.12, 0.47)):
+        add_tapered_cylinder(
+            f"ShowerRoller_{idx}", 0.020, 0.020, 0.014, (rx, -0.018, 1.99), mats["chrome"],
+            rot=(math.pi * 0.5, 0.0, 0.0), verts=18,
+        )
+    # Vertical matte-black tubular pull handles on both sides of sliding panel
+    for side, sy in (("Out", -0.046), ("In", 0.030)):
+        add_tapered_cylinder(f"ShowerHandleBar_{side}", 0.008, 0.008, 0.42, (0.095, sy, 1.04), mats["dark"], verts=14)
+        for z_off in (-0.18, 0.18):
+            add_tapered_cylinder(
+                f"ShowerHandlePost_{side}_{z_off}", 0.006, 0.006, 0.036, (0.095, sy * 0.55, 1.04 + z_off),
+                mats["dark"], rot=(math.pi * 0.5, 0.0, 0.0), verts=12,
+            )
+
+
+def build_area_rug(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Woven Nordic bouclé area rug (2.20m x 1.50m x 0.02m) with subtle tactile weave
+    undulation, stitched contrast perimeter border, and knotted end fringes.
+    """
+    # Main plush woven rug body
+    add_beveled_box("RugBody", (2.12, 1.48, 0.016), (0.0, 0.0, 0.008), mats["fabric"], bevel=0.005, bevel_segs=2)
+    # Subtle contrast stitched architectural border frame inset slightly from edge
+    for i, by in enumerate((-0.66, 0.66)):
+        add_beveled_box(f"RugBorderH_{i}", (1.96, 0.042, 0.005), (0.0, by, 0.0165), mats["accent"], bevel=0.0015)
+    for i, bx in enumerate((-0.96, 0.96)):
+        add_beveled_box(f"RugBorderV_{i}", (0.042, 1.36, 0.005), (bx, 0.0, 0.0165), mats["accent"], bevel=0.0015)
+    # Delicate hand-knotted linen fringe tassels along left (-X) and right (+X) ends
+    for side, sx in (("L", -1.095), ("R", 1.095)):
+        for k in range(21):
+            fy = -0.68 + k * 0.068
+            add_tapered_cylinder(
+                f"RugFringe_{side}_{k}", 0.0045, 0.0065, 0.072, (sx, fy, 0.006),
+                mats["linen_warm"], rot=(0.0, math.pi * 0.5, (k % 3 - 1) * 0.04), verts=8,
+            )
+
+
+def build_wall_art(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Nordic diptych framed wall art set (1.08m x 0.045m x 0.72m) with solid oak frames,
+    linen mat board, and minimalist architectural relief composition. Front faces -Y (glTF +Z).
+    """
+    for idx, cx in enumerate((-0.28, 0.28)):
+        # Solid oak perimeter frame rails (50 x 72 cm each)
+        add_beveled_box(f"ArtTop_{idx}", (0.50, 0.042, 0.024), (cx, 0.0, 0.708), mats["wood"], bevel=0.004)
+        add_beveled_box(f"ArtBot_{idx}", (0.50, 0.042, 0.024), (cx, 0.0, 0.012), mats["wood"], bevel=0.004)
+        add_beveled_box(f"ArtLeft_{idx}", (0.024, 0.042, 0.676), (cx - 0.238, 0.0, 0.36), mats["wood"], bevel=0.004)
+        add_beveled_box(f"ArtRight_{idx}", (0.024, 0.042, 0.676), (cx + 0.238, 0.0, 0.36), mats["wood"], bevel=0.004)
+        # Recessed warm-linen canvas mat board
+        add_beveled_box(f"ArtCanvas_{idx}", (0.456, 0.014, 0.676), (cx, 0.006, 0.36), mats["linen"], bevel=0.002)
+
+    # Left panel relief: terracotta sun disc + sage minimalist arch
+    add_tapered_cylinder(
+        "ArtSunL", 0.095, 0.095, 0.010, (-0.21, -0.005, 0.49), mats["terracotta"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=32,
+    )
+    add_beveled_box("ArtArchBaseL", (0.24, 0.012, 0.26), (-0.31, -0.005, 0.24), mats["accent"], bevel=0.005)
+    add_tapered_cylinder(
+        "ArtArchCapL", 0.12, 0.12, 0.012, (-0.31, -0.005, 0.37), mats["accent"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=28,
+    )
+    # Right panel relief: warm-beige organic pillar + charcoal balance line + sage dot
+    add_beveled_box("ArtBlockR", (0.28, 0.010, 0.34), (0.28, -0.005, 0.33), mats["linen_warm"], bevel=0.006)
+    add_beveled_box("ArtLineR", (0.32, 0.012, 0.014), (0.28, -0.008, 0.24), mats["dark"], bevel=0.003)
+    add_tapered_cylinder(
+        "ArtAccentR", 0.068, 0.068, 0.012, (0.33, -0.008, 0.47), mats["accent"],
+        rot=(math.pi * 0.5, 0.0, 0.0), verts=28,
+    )
+
+
+def build_mirror(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Nordic rounded-top full-length solid-oak floor mirror (0.56m x 0.42m x 1.68m)
+    with gentle studio tilt and brass-hinged rear oak easel stand. Mirror faces -Y (glTF +Z).
+    """
+    tilt = 0.095  # subtle ~5.5 deg lean backward
+    # Rounded-corner oak surround frame built from vertical stiles + bottom rail + arched top
+    add_beveled_box("MirrorBackBoard", (0.54, 0.016, 1.44), (0.0, -0.07, 0.72), mats["wood"], bevel=0.006, rot=(tilt, 0.0, 0.0))
+    add_tapered_cylinder(
+        "MirrorArchBack", 0.27, 0.27, 0.016, (0.0, 0.00, 1.41), mats["wood"],
+        rot=(math.pi * 0.5 + tilt, 0.0, 0.0), verts=36,
+    )
+    # Crisp reflective mirror pane slightly proud on the front (-Y) side
+    add_beveled_box("MirrorGlassBody", (0.48, 0.010, 1.39), (0.0, -0.082, 0.72), mats["mirror"], bevel=0.002, rot=(tilt, 0.0, 0.0))
+    add_tapered_cylinder(
+        "MirrorGlassArch", 0.24, 0.24, 0.010, (0.0, -0.012, 1.405), mats["mirror"],
+        rot=(math.pi * 0.5 + tilt, 0.0, 0.0), verts=36,
+    )
+    # Outer beveled rim trim rails on left, right, bottom
+    for side, sx in (("L", -0.255), ("R", 0.255)):
+        add_beveled_box(f"MirrorRim_{side}", (0.032, 0.034, 1.44), (sx, -0.072, 0.72), mats["wood"], bevel=0.007, rot=(tilt, 0.0, 0.0))
+    add_beveled_box("MirrorRimBot", (0.54, 0.034, 0.034), (0.0, -0.140, 0.017), mats["wood"], bevel=0.007, rot=(tilt, 0.0, 0.0))
+
+    # Rear folding oak A-frame easel stand + brass hinge chain
+    for side, sx in (("L", -0.18), ("R", 0.18)):
+        add_beveled_box(f"MirrorEaselLeg_{side}", (0.026, 0.028, 1.24), (sx, 0.145, 0.61), mats["wood"], bevel=0.005, rot=(-0.22, 0.0, 0.0))
+    add_beveled_box("MirrorEaselCrossTop", (0.39, 0.024, 0.028), (0.0, 0.04, 1.18), mats["wood"], bevel=0.004)
+    add_beveled_box("MirrorEaselCrossLow", (0.39, 0.022, 0.024), (0.0, 0.21, 0.34), mats["wood"], bevel=0.004)
+    add_tapered_cylinder("MirrorBrassTie", 0.004, 0.004, 0.28, (0.0, 0.08, 0.42), mats["metal"], rot=(math.pi * 0.5, 0.0, 0.0), verts=10)
+
+
+def build_vase(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Hand-thrown ribbed Nordic matte ceramic vase (0.24m x 0.24m x 0.44m)
+    with 3 curved eucalyptus stems and sculpted oval sage leaves.
+    """
+    add_lathe_object(
+        "CeramicVaseBody",
+        [
+            (0.055, 0.0),
+            (0.088, 0.045),
+            (0.098, 0.105),
+            (0.086, 0.165),
+            (0.052, 0.215),
+            (0.044, 0.255),
+            (0.054, 0.278),
+            (0.046, 0.282),
+            (0.036, 0.250),
+            (0.036, 0.195),
+        ],
+        (0.0, 0.0, 0.0),
+        mats["ceramic"],
+        segments=36,
+    )
+    # 3 organic curved eucalyptus stems rising from neck
+    stems = [
+        ((-0.010, 0.0, 0.25), (0.08, -0.22, 0.18), 0.24),
+        ((0.008, -0.006, 0.25), (-0.18, 0.16, -0.10), 0.22),
+        ((0.0, 0.010, 0.25), (0.14, 0.12, 0.35), 0.20),
+    ]
+    for si, (base, rot, length) in enumerate(stems):
+        bx, by, bz = base
+        rx, ry, rz = rot
+        dx = math.sin(ry) * length * 0.5
+        dy = -math.sin(rx) * length * 0.5
+        dz = math.cos(rx) * math.cos(ry) * length * 0.5
+        add_tapered_cylinder(
+            f"VaseStem_{si}", 0.0025, 0.004, length, (bx + dx, by + dy, bz + dz),
+            mats["wood_dark"], rot=rot, verts=8,
+        )
+        # Sculpted eucalyptus leaves along upper 60% of each stem
+        for li, frac in enumerate((0.48, 0.68, 0.86, 1.0)):
+            lx = bx + dx * 2.0 * frac
+            ly = by + dy * 2.0 * frac
+            lz = bz + dz * 2.0 * frac
+            for side in (-1, 1):
+                if li == 3 and side == -1:
+                    continue
+                add_beveled_box(
+                    f"VaseLeaf_{si}_{li}_{side}",
+                    (0.042, 0.028, 0.004),
+                    (lx + side * 0.022, ly + (li % 2 - 0.5) * 0.018, lz),
+                    mats["foliage"],
+                    bevel=0.002,
+                    bevel_segs=2,
+                    rot=(0.25 * side, 0.35 * side, rz + side * 0.55),
+                )
+
+
+def build_diffuser(mats: Dict[str, bpy.types.Material]) -> None:
+    """
+    Nordic amber apothecary reed diffuser & ceramic candle tray set (0.20m x 0.14m x 0.28m).
+    """
+    # Small beveled oak/ceramic oval-feel styling tray
+    add_beveled_box("DiffuserTray", (0.20, 0.135, 0.012), (0.0, 0.0, 0.006), mats["ceramic"], bevel=0.005)
+    # Amber glass apothecary bottle on left side of tray
+    add_lathe_object(
+        "DiffuserBottle",
+        [
+            (0.036, 0.012),
+            (0.038, 0.088),
+            (0.034, 0.106),
+            (0.017, 0.122),
+            (0.016, 0.142),
+            (0.019, 0.146),
+            (0.013, 0.146),
+            (0.013, 0.118),
+        ],
+        (-0.040, 0.0, 0.0),
+        mats["amber_glass"],
+        segments=28,
+    )
+    # Brushed brass collar ring on bottle neck
+    add_tapered_cylinder("DiffuserBrassCollar", 0.0185, 0.0185, 0.018, (-0.040, 0.0, 0.136), mats["metal"], verts=24)
+    # 6 gracefully splayed rattan diffuser reeds
+    reed_angles = [
+        (0.18, 0.12, 0.0),
+        (-0.20, 0.10, 0.3),
+        (0.10, -0.22, -0.2),
+        (-0.14, -0.16, 0.5),
+        (0.05, 0.24, -0.4),
+        (-0.22, -0.05, 0.1),
+    ]
+    for ri, (rx, ry, rz) in enumerate(reed_angles):
+        add_tapered_cylinder(
+            f"DiffuserReed_{ri}", 0.0020, 0.0024, 0.175,
+            (-0.040 + math.sin(ry) * 0.06, -math.sin(rx) * 0.06, 0.195),
+            mats["wood_dark"], rot=(rx, ry, rz), verts=8,
+        )
+    # Companion matte ceramic scented candle jar on right side of tray
+    add_tapered_cylinder("CandleJar", 0.033, 0.034, 0.072, (0.046, 0.004, 0.048), mats["linen_warm"], verts=28)
+    add_tapered_cylinder("CandleWax", 0.029, 0.029, 0.008, (0.046, 0.004, 0.080), mats["linen"], verts=24)
+    add_tapered_cylinder("CandleLidWood", 0.035, 0.035, 0.010, (0.046, -0.038, 0.017), mats["wood"], verts=24)
+
+
 # ---------------------------------------------------------------------------
 # Normalization, Baked Crease Vertex AO, Dual-LOD Export & Manifest Registration
 # ---------------------------------------------------------------------------
@@ -2531,6 +2951,15 @@ CATALOG_SPECS: List[Tuple[str, str, str, Callable[[Dict[str, bpy.types.Material]
     ("p2", "vanity_desk", "北歐實木梳妝台組", build_vanity_desk, 18000, 5200),
     ("p2", "plant_monstera", "北歐龜背芋陶盆綠植", build_plant_monstera, 18000, 5000),
     ("p2", "kitchen_island", "北歐石紋中島吧台組", build_kitchen_island, 20000, 5600),
+    ("p3", "single_bed", "北歐單人加大床組（3.5 尺）", build_single_bed, 24000, 5800),
+    ("p3", "entry_bench", "北歐實木玄關穿鞋椅", build_entry_bench, 16000, 4400),
+    ("p3", "washer_dryer", "滾筒洗烘衣機", build_washer_dryer, 16000, 4400),
+    ("p3", "shower_screen", "乾濕分離黑框玻璃拉門", build_shower_screen, 12000, 3600),
+    ("p3", "area_rug", "北歐編織流蘇地毯", build_area_rug, 10000, 3200),
+    ("p3", "wall_art", "北歐雙幅實木框掛畫", build_wall_art, 10000, 3200),
+    ("p3", "mirror", "北歐實木圓角全身立鏡", build_mirror, 12000, 3600),
+    ("p3", "vase", "北歐手作陶釉花瓶枝葉", build_vase, 12000, 3600),
+    ("p3", "diffuser", "北歐琥珀玻璃擴香組", build_diffuser, 10000, 3200),
 ]
 
 AO_EXEMPT_MATERIALS = {
@@ -2539,6 +2968,8 @@ AO_EXEMPT_MATERIALS = {
     "studio_mirror_glow",
     "studio_mirror_glass",
     "studio_screen",
+    "studio_clear_glass",
+    "studio_amber_glass",
 }
 
 
@@ -2747,7 +3178,7 @@ def export_glb(filepath: Path) -> bool:
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tier", choices=["all", "p0", "p1", "p2"], default="all")
+    parser.add_argument("--tier", choices=["all", "p0", "p1", "p2", "p3"], default="all")
     parser.add_argument("--only", default="", help="Optional comma-separated furniture kinds to regenerate")
     parser.add_argument("--out", default="public/models/furniture")
     args = parser.parse_args(argv)

@@ -28,11 +28,12 @@ type Props = {
   height: number;
   style: DesignStyle;
   custom: boolean;
+  focusRoomId?: string | null;
   apply: (furniture: RoomFurniture, style: DesignStyle, updated: EmptySpaceLayout) => void;
 };
 const money = (n: number) => 'NT$ ' + n.toLocaleString('zh-TW');
 const field = 'block w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-sage';
-export function AutoLayout({ layout: original, file, furniture, height, style, custom, apply, close, back }: Props) {
+export function AutoLayout({ layout: original, file, furniture, height, style, custom, focusRoomId = null, apply, close, back }: Props) {
   const { reviews, reviewed: layout, panels, choose } = useSlidingAccess(original);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -40,6 +41,9 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
     el.showModal();
     return () => el.close();
   }, []);
+  const [targetRoomId, setTargetRoomId] = useState<string | null>(() =>
+    focusRoomId && original.rooms.some((r) => r.id === focusRoomId) ? focusRoomId : null,
+  );
   const [people, setPeople] = useState(2);
   const [budget, setBudget] = useState('100000');
   const [finish, setFinish] = useState(style);
@@ -64,11 +68,23 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
       alive = false;
     };
   }, [file, original]);
+  const scopedLayout = useMemo<EmptySpaceLayout>(
+    () => (targetRoomId ? { ...layout, rooms: layout.rooms.filter((r) => r.id === targetRoomId) } : layout),
+    [layout, targetRoomId],
+  );
+  const scopedFurniture = useMemo<RoomFurniture>(
+    () => (targetRoomId ? { [targetRoomId]: furniture[targetRoomId] ?? { items: [], transforms: {} } } : furniture),
+    [furniture, targetRoomId],
+  );
   const multipleKitchens = Object.values(uses).filter((role) => role === 'kitchen').length > 1;
-  const occupied = layout.rooms.filter((r) => furniture[r.id]?.items.length);
+  const occupied = scopedLayout.rooms.filter((r) => scopedFurniture[r.id]?.items.length);
   // Allow immediate preview of redesign options even when rooms already have furniture;
   // protect existing layout at Apply time with an explicit confirmation step.
-  const [replace, setReplace] = useState(() => occupied.length > 0 && occupied.length === layout.rooms.length);
+  const [replace, setReplace] = useState(() => occupied.length > 0 && occupied.length === scopedLayout.rooms.length);
+  useEffect(() => {
+    setReplace(occupied.length > 0 && occupied.length === scopedLayout.rooms.length);
+    setConfirmApply(false);
+  }, [targetRoomId]);
   const [confirmApply, setConfirmApply] = useState(false);
   const doors = useMemo(
     () =>
@@ -88,14 +104,15 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
     [people, budget, height, uses, replace, valid],
   );
   const plans = useMemo(
-    () => designOptions(layout, furniture, options, hints),
-    [layout, furniture, options, hints],
+    () => designOptions(scopedLayout, scopedFurniture, options, hints),
+    [scopedLayout, scopedFurniture, options, hints],
   );
   const plan = plans[active];
   const { minX, minY, maxX, maxY } = layout.bounds;
   const unit = Math.max(maxX - minX, maxY - minY) / 42;
-  const previewRooms = layout.rooms.filter((r) => plan.placed.some((p) => p.room === r.id));
-  const changing = previewRooms.filter((r) => furniture[r.id]?.items.length);
+  const previewRooms = scopedLayout.rooms.filter((r) => plan.placed.some((p) => p.room === r.id));
+  const changing = previewRooms.filter((r) => scopedFurniture[r.id]?.items.length);
+  const targetRoomName = targetRoomId ? layout.rooms.find((r) => r.id === targetRoomId)?.name ?? null : null;
   function reset() {
     setFailed(false);
     setHints([]);
@@ -105,17 +122,34 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
     setBusy(true);
     setFailed(false);
     try {
-      setHints(await adviseFurniture(layout, options, finish));
+      setHints(await adviseFurniture(scopedLayout, options, finish));
     } catch {
       setFailed(true);
     } finally {
       setBusy(false);
     }
   }
-  const nothing = occupied.length === layout.rooms.length && !replace;
+  const nothing = occupied.length === scopedLayout.rooms.length && !replace;
   const contents = (
     <>
       <fieldset disabled={busy || reading} className="space-y-3" onChange={reset}>
+        {layout.rooms.length > 1 && (
+          <label className="block space-y-1">
+            <span className="text-muted">配置範圍（可只重配單一房間，保留其他空間擺設）</span>
+            <select
+              className={field}
+              value={targetRoomId ?? ''}
+              onChange={(e) => setTargetRoomId(e.target.value || null)}
+            >
+              <option value="">全屋全部房間（{layout.rooms.length} 間）</option>
+              {layout.rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  僅重配「{r.name}」{r.areaSqM ? `（約 ${(r.areaSqM / 3.305785).toFixed(1)} 坪）` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="grid grid-cols-[1fr_1.45fr] gap-3">
           <label className="space-y-1">
             <span className="text-muted">居住人數</span>
@@ -161,7 +195,9 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                 setConfirmApply(false);
               }}
             />
-            包含重新配置已有家具的房間（{occupied.length} 間）
+            {targetRoomName
+              ? `重新配置「${targetRoomName}」既有家具（其餘空間維持不動）`
+              : `包含重新配置已有家具的房間（${occupied.length} 間）`}
           </label>
         )}
         <details
@@ -504,7 +540,14 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                 setConfirmApply(true);
                 return;
               }
-              apply(plan.furniture, finish, labelDesignedRooms(layout, options, plan.placed));
+              const nextFurniture = targetRoomId
+                ? {
+                    ...furniture,
+                    [targetRoomId]: plan.furniture[targetRoomId] ?? { items: [], transforms: {} },
+                  }
+                : plan.furniture;
+              const nextLayout = targetRoomId ? layout : labelDesignedRooms(layout, options, plan.placed);
+              apply(nextFurniture, finish, nextLayout);
               close();
             }}
             className={`shrink-0 rounded-full px-5 py-2.5 font-semibold transition-colors disabled:opacity-40 ${
@@ -513,7 +556,7 @@ export function AutoLayout({ layout: original, file, furniture, height, style, c
                 : 'bg-primary text-on-primary hover:bg-primary-hover'
             }`}
           >
-            {confirmApply ? '確認覆蓋並套用' : '套用至 3D'}
+            {confirmApply ? '確認覆蓋並套用' : targetRoomName ? `套用至「${targetRoomName}」` : '套用至 3D'}
           </button>
         </div>
       </footer>

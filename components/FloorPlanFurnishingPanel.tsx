@@ -109,7 +109,15 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: BedDouble,
     category: 'core_furniture',
     recLabel: '臥室核心',
-    desc: '含床頭板約 162 × 210 cm，請確認床側走道。',
+    desc: '標準雙人床含床頭板約 162 × 210 cm，適合 3.5 坪以上主臥。',
+  },
+  {
+    key: 'single_bed',
+    name: '單人加大床組（3.5 尺）',
+    icon: BedDouble,
+    category: 'core_furniture',
+    recLabel: '小宅精選',
+    desc: '寬 108 × 深 198 cm 台灣常見 3.5 尺單人加大床，2.5～3.5 坪次臥／書房放了不壓迫。',
   },
   {
     key: 'bedroom_stands',
@@ -160,6 +168,14 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     desc: '台灣住宅經典玄關櫃：懸浮掃地機空間、中段置物檯面與整合穿鞋椅。',
   },
   {
+    key: 'entry_bench',
+    name: '北歐實木玄關穿鞋椅',
+    icon: Armchair,
+    category: 'storage',
+    recLabel: '小宅玄關',
+    desc: '寬 88 × 深 36 cm 精巧穿鞋椅附下層木條鞋架，小坪數走道玄關也放得下。',
+  },
+  {
     key: 'sideboard',
     name: '北歐格柵餐邊櫃',
     icon: PanelsTopLeft,
@@ -177,11 +193,11 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
   },
   {
     key: 'area_rug',
-    name: '風格區域地毯',
+    name: '北歐編織流蘇地毯',
     icon: RectangleHorizontal,
     category: 'textiles',
     recLabel: '地面織品',
-    desc: '以地毯標示主要生活區，協助判斷家具群邊界。',
+    desc: '立體編織包邊與流蘇收尾地毯，柔化客廳與臥室空間邊界。',
   },
   {
     key: 'curtains',
@@ -189,7 +205,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: PanelsTopLeft,
     category: 'textiles',
     recLabel: '窗邊織品',
-    desc: '加入窗簾片，讓白模更接近實際空間感。',
+    desc: '自然垂墜窗簾布幔，快速拉升採光面質感。',
   },
   {
     key: 'floor_lamp',
@@ -197,7 +213,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: LampFloor,
     category: 'lighting',
     recLabel: '燈飾',
-    desc: '在角落加入立燈，快速補足生活氛圍與比例參考。',
+    desc: '在角落加入弧形立燈，補足閱讀區氛圍與高度層次。',
   },
   {
     key: 'table_lamp',
@@ -205,7 +221,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: LampDesk,
     category: 'lighting',
     recLabel: '燈飾',
-    desc: '搭配桌面或床頭櫃，用小尺度物件校準細節感。',
+    desc: '搭配桌面或床頭櫃，營造溫潤晚間光感。',
   },
   {
     key: 'plant',
@@ -213,7 +229,7 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     icon: Leaf,
     category: 'accents',
     recLabel: '植物綠植',
-    desc: '條紋陶瓷盆栽琴葉榕，檢查角落利用與視覺高度。',
+    desc: '條紋陶瓷盆栽琴葉榕，柔化牆角與視覺高度。',
   },
   {
     key: 'plant_monstera',
@@ -225,35 +241,35 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
   },
   {
     key: 'wall_art',
-    name: '牆面藝術畫',
+    name: '北歐雙幅實木框掛畫',
     icon: ImageIcon,
     category: 'accents',
     recLabel: '牆面裝飾',
-    desc: '主牆加入畫作比例，協助後續決定焦點牆。',
+    desc: '實木畫框搭配幾何浮雕留白畫布，打造沙發背牆與床頭視覺焦點。',
   },
   {
     key: 'mirror',
-    name: '圓形金屬框牆鏡',
+    name: '北歐實木圓角全身立鏡',
     icon: Circle,
     category: 'accents',
     recLabel: '牆面裝飾',
-    desc: '加入鏡面位置，評估玄關或餐區視覺放大效果。',
+    desc: '168 cm 圓頂實木全身立鏡，適合玄關或小臥室放大空間感。',
   },
   {
     key: 'vase',
-    name: '桌面花瓶',
+    name: '手作陶釉花瓶枝葉',
     icon: Flower2,
     category: 'accents',
     recLabel: '桌面擺飾',
-    desc: '在桌面加入小物，讓家具配置更容易讀比例。',
+    desc: '手工拉胚霧面陶瓶搭配尤加利葉枝，適合餐桌、茶几或玄關櫃。',
   },
   {
     key: 'diffuser',
-    name: '香氛擴香',
+    name: '琥珀玻璃擴香組',
     icon: Wind,
     category: 'accents',
     recLabel: '桌面擺飾',
-    desc: '加入小尺度軟裝，預留櫃面與桌面的生活感。',
+    desc: '琥珀玻璃擴香瓶、藤枝與香氛蠟燭托盤組，點亮小尺度生活儀式感。',
   },
   {
     key: 'bath_vanity',
@@ -278,6 +294,22 @@ export const FLOOR_PLAN_FURNISHING_ITEMS: FloorPlanFurnishingItem[] = [
     category: 'core_furniture',
     recLabel: '衛浴核心',
     desc: '152 × 76 cm 北歐獨立式泡澡浴缸，附落地式黃銅龍頭。',
+  },
+  {
+    key: 'shower_screen',
+    name: '乾濕分離黑框玻璃拉門',
+    icon: PanelsTopLeft,
+    category: 'core_furniture',
+    recLabel: '台灣衛浴',
+    desc: '寬 120 × 高 205 cm 黑框清玻璃滑門＋石材止水墩，小衛浴免浴缸也能乾濕分離。',
+  },
+  {
+    key: 'washer_dryer',
+    name: '滾筒洗烘衣機',
+    icon: Circle,
+    category: 'core_furniture',
+    recLabel: '生活家電',
+    desc: '60 × 60 × 85 cm 標準滾筒洗烘衣機，適合工作陽台、廚房側邊或衛浴角落規劃。',
   },
 ];
 
@@ -439,20 +471,70 @@ export const FloorPlanFurnishingPanel: React.FC<FloorPlanFurnishingPanelProps> =
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
         <div className="space-y-2.5">
           {rooms.length > 0 ? (
-            <label className="flex items-center gap-2 rounded-xl bg-tint/[0.04] px-3 py-2 text-xs font-medium text-muted">
-              <span className="flex-shrink-0">配置範圍</span>
-              <span className="relative min-w-0 flex-1">
-                <select
-                  value={selectedRoomId ?? ''}
-                  onChange={event => onRoomChange(event.target.value || null)}
-                  className="w-full appearance-none truncate rounded-lg bg-canvas/80 py-1.5 pl-2.5 pr-7 text-xs font-medium text-ink outline-none focus:ring-1 focus:ring-sage"
-                >
-                  <option value="">跨房自由擺放（獨立圖層）</option>
-                  {rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
-                </select>
-                <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted" />
-              </span>
-            </label>
+            <>
+              <label className="flex items-center gap-2 rounded-xl bg-tint/[0.04] px-3 py-2 text-xs font-medium text-muted">
+                <span className="flex-shrink-0">配置範圍</span>
+                <span className="relative min-w-0 flex-1">
+                  <select
+                    value={selectedRoomId ?? ''}
+                    onChange={event => onRoomChange(event.target.value || null)}
+                    className="w-full appearance-none truncate rounded-lg bg-canvas/80 py-1.5 pl-2.5 pr-7 text-xs font-medium text-ink outline-none focus:ring-1 focus:ring-sage"
+                  >
+                    <option value="">跨房自由擺放（獨立圖層）</option>
+                    {rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
+                  </select>
+                  <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted" />
+                </span>
+              </label>
+              {(() => {
+                const room = rooms.find((r) => r.id === selectedRoomId);
+                if (!room || room.polygon.length < 3) return null;
+                let area2 = 0;
+                for (let i = 0; i < room.polygon.length; i++) {
+                  const a = room.polygon[i];
+                  const b = room.polygon[(i + 1) % room.polygon.length];
+                  area2 += a.x * b.y - b.x * a.y;
+                }
+                const areaSqM = room.areaSqM ?? Math.abs(area2) / 20000;
+                const ping = areaSqM / 3.305785;
+                if (!(ping > 0.3 && ping <= 3.6)) return null;
+                const isBath = room.type === 'Bathroom' || /浴|衛/.test(room.name);
+                const hasSingleBed = selected.some((k) => kindOf(k) === 'single_bed');
+                const hasShower = selected.some((k) => kindOf(k) === 'shower_screen');
+                return (
+                  <div className="rounded-xl border border-sage/25 bg-sage/[0.08] px-3 py-2 text-[11px] leading-relaxed text-body">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">
+                        小空間尺度 · 本室約 {ping.toFixed(1)} 坪
+                      </span>
+                      {!isBath && !hasSingleBed && (
+                        <button
+                          type="button"
+                          onClick={() => onToggle('single_bed')}
+                          className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+                        >
+                          + 單人加大床
+                        </button>
+                      )}
+                      {isBath && !hasShower && (
+                        <button
+                          type="button"
+                          onClick={() => onToggle('shower_screen')}
+                          className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+                        >
+                          + 乾濕分離
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-muted">
+                      {isBath
+                        ? '小衛浴建議用黑框玻璃拉門取代浴缸，保留 60 cm 以上轉身動線。'
+                        : '不到 3.6 坪建議優先挑 3.5 尺單人加大床或靠牆精巧尺寸，並預留 60 cm 走道較不壓迫。'}
+                    </p>
+                  </div>
+                );
+              })()}
+            </>
           ) : (
             <div className="rounded-xl bg-[#d9b166]/10 px-3 py-2 text-xs leading-relaxed text-warning">
               尚未確認房間邊界，目前僅供整屋比例預覽。

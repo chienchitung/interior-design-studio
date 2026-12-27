@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-27",
   "assets": {
     "living_sofa": {
       "kind": "living_sofa",
@@ -406,6 +406,159 @@
       "triangles": {
         "high": 9670,
         "mobile": 5808
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "single_bed": {
+      "kind": "single_bed",
+      "label": "北歐單人加大床組（3.5 尺）",
+      "lodHighUrl": "single_bed.high.glb",
+      "lodMobileUrl": "single_bed.mobile.glb",
+      "dimensionsCm": {
+        "width": 125.0,
+        "depth": 197.8,
+        "height": 98.0
+      },
+      "triangles": {
+        "high": 24090,
+        "mobile": 6008
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "entry_bench": {
+      "kind": "entry_bench",
+      "label": "北歐實木玄關穿鞋椅",
+      "lodHighUrl": "entry_bench.high.glb",
+      "lodMobileUrl": "entry_bench.mobile.glb",
+      "dimensionsCm": {
+        "width": 88.0,
+        "depth": 36.0,
+        "height": 47.4
+      },
+      "triangles": {
+        "high": 5680,
+        "mobile": 4444
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "washer_dryer": {
+      "kind": "washer_dryer",
+      "label": "滾筒洗烘衣機",
+      "lodHighUrl": "washer_dryer.high.glb",
+      "lodMobileUrl": "washer_dryer.mobile.glb",
+      "dimensionsCm": {
+        "width": 60.0,
+        "depth": 61.5,
+        "height": 85.0
+      },
+      "triangles": {
+        "high": 2160,
+        "mobile": 2160
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "shower_screen": {
+      "kind": "shower_screen",
+      "label": "乾濕分離黑框玻璃拉門",
+      "lodHighUrl": "shower_screen.high.glb",
+      "lodMobileUrl": "shower_screen.mobile.glb",
+      "dimensionsCm": {
+        "width": 120.0,
+        "depth": 9.2,
+        "height": 205.0
+      },
+      "triangles": {
+        "high": 2296,
+        "mobile": 2296
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "area_rug": {
+      "kind": "area_rug",
+      "label": "北歐編織流蘇地毯",
+      "lodHighUrl": "area_rug.high.glb",
+      "lodMobileUrl": "area_rug.mobile.glb",
+      "dimensionsCm": {
+        "width": 226.2,
+        "depth": 148.0,
+        "height": 2.0
+      },
+      "triangles": {
+        "high": 2036,
+        "mobile": 2036
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "wall_art": {
+      "kind": "wall_art",
+      "label": "北歐雙幅實木框掛畫",
+      "lodHighUrl": "wall_art.high.glb",
+      "lodMobileUrl": "wall_art.mobile.glb",
+      "dimensionsCm": {
+        "width": 106.0,
+        "depth": 4.2,
+        "height": 72.0
+      },
+      "triangles": {
+        "high": 2784,
+        "mobile": 2784
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "mirror": {
+      "kind": "mirror",
+      "label": "北歐實木圓角全身立鏡",
+      "lodHighUrl": "mirror.high.glb",
+      "lodMobileUrl": "mirror.mobile.glb",
+      "dimensionsCm": {
+        "width": 54.2,
+        "depth": 45.1,
+        "height": 168.0
+      },
+      "triangles": {
+        "high": 2008,
+        "mobile": 2008
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "vase": {
+      "kind": "vase",
+      "label": "北歐手作陶釉花瓶枝葉",
+      "lodHighUrl": "vase.high.glb",
+      "lodMobileUrl": "vase.mobile.glb",
+      "dimensionsCm": {
+        "width": 19.9,
+        "depth": 19.6,
+        "height": 49.5
+      },
+      "triangles": {
+        "high": 3034,
+        "mobile": 3034
+      },
+      "license": "CC0",
+      "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"
+    },
+    "diffuser": {
+      "kind": "diffuser",
+      "label": "北歐琥珀玻璃擴香組",
+      "lodHighUrl": "diffuser.high.glb",
+      "lodMobileUrl": "diffuser.mobile.glb",
+      "dimensionsCm": {
+        "width": 20.0,
+        "depth": 14.1,
+        "height": 28.1
+      },
+      "triangles": {
+        "high": 1158,
+        "mobile": 1158
       },
       "license": "CC0",
       "source": "Blender 4.0 Studio Asset (Cloth + Baked AO)"

@@ -52,6 +52,7 @@ export interface ApplySceneActionsInput {
   roomFurniture: RoomFurniture;
   scenePrefs: SceneMaterialPrefs;
   selectedRoomId: string | null;
+  focusedRoomId?: string | null;
 }
 
 export interface ApplySceneActionsResult {
@@ -69,6 +70,7 @@ const VALID_FURNITURE_KINDS = new Set<string>([
   'living_coffee_table',
   'living_tv_console',
   'bedroom_bed',
+  'single_bed',
   'bedroom_stands',
   'vanity_desk',
   'dining_set',
@@ -76,6 +78,7 @@ const VALID_FURNITURE_KINDS = new Set<string>([
   'office_desk',
   'wardrobe',
   'shoe_cabinet',
+  'entry_bench',
   'bookcase',
   'area_rug',
   'curtains',
@@ -90,6 +93,8 @@ const VALID_FURNITURE_KINDS = new Set<string>([
   'bath_tub',
   'bath_toilet',
   'bath_vanity',
+  'shower_screen',
+  'washer_dryer',
   'kitchen_base',
   'kitchen_upper',
   'kitchen_sink',
@@ -108,6 +113,7 @@ const FURNITURE_LABELS: Record<string, string> = {
   living_coffee_table: '茶几',
   living_tv_console: '電視櫃',
   bedroom_bed: '雙人床',
+  single_bed: '單人加大床（3.5 尺）',
   bedroom_stands: '床頭櫃',
   vanity_desk: '實木梳妝台',
   dining_set: '餐桌椅組',
@@ -115,6 +121,7 @@ const FURNITURE_LABELS: Record<string, string> = {
   office_desk: '書桌椅組',
   wardrobe: '衣櫃',
   shoe_cabinet: '玄關鞋櫃穿鞋椅',
+  entry_bench: '玄關實木穿鞋椅',
   bookcase: '書櫃',
   area_rug: '地毯',
   curtains: '窗簾',
@@ -129,6 +136,8 @@ const FURNITURE_LABELS: Record<string, string> = {
   bath_tub: '獨立浴缸',
   bath_toilet: '馬桶',
   bath_vanity: '浴櫃',
+  shower_screen: '乾濕分離玻璃拉門',
+  washer_dryer: '滾筒洗烘衣機',
   kitchen_island: '廚房中島',
 };
 
@@ -137,6 +146,7 @@ const UPHOLSTERY_KINDS = new Set([
   'living_sofa_l',
   'lounge_chair',
   'bedroom_bed',
+  'single_bed',
   'area_rug',
   'curtains',
 ]);
@@ -149,11 +159,13 @@ const KIND_SYNONYMS: Array<{ kind: EmptyRoomFurnishingKey; re: RegExp }> = [
   { kind: 'living_sofa', re: /沙發|沙发|三人座|布藝沙發|皮沙發/i },
   { kind: 'bedroom_stands', re: /床頭櫃|床头柜|床邊櫃|床边柜/i },
   { kind: 'vanity_desk', re: /梳妝台|梳妆台|梳妝檯|梳妆台|化妝台|化妆台|化妝桌|化妆桌/i },
+  { kind: 'single_bed', re: /單人加大床|单人加大床|單人床|单人床|3\.?5\s*尺床|兒童床|儿童床/i },
   { kind: 'bedroom_bed', re: /雙人床|双人床|大床|睡床|床組|床组|床鋪|床铺/i },
   { kind: 'sideboard', re: /餐邊櫃|餐边柜|備餐櫃|备餐柜|邊櫃|边柜|斗櫃|斗柜/i },
   { kind: 'dining_set', re: /餐桌椅|餐桌|飯桌|饭桌/i },
   { kind: 'office_desk', re: /書桌|书桌|辦公桌|办公桌|電腦桌|电脑桌|工作桌/i },
-  { kind: 'shoe_cabinet', re: /鞋櫃|鞋柜|玄關櫃|玄关柜|穿鞋椅/i },
+  { kind: 'entry_bench', re: /穿鞋椅|玄關椅|玄关椅|穿鞋凳/i },
+  { kind: 'shoe_cabinet', re: /鞋櫃|鞋柜|玄關櫃|玄关柜/i },
   { kind: 'wardrobe', re: /衣櫃|衣柜|衣櫥|衣橱|系統櫃|系统柜/i },
   { kind: 'bookcase', re: /書櫃|书柜|書架|书架|展示櫃|展示柜|層架|层架/i },
   { kind: 'area_rug', re: /地毯|地墊|地垫/i },
@@ -166,6 +178,8 @@ const KIND_SYNONYMS: Array<{ kind: EmptyRoomFurnishingKey; re: RegExp }> = [
   { kind: 'mirror', re: /全身鏡|全身镜|穿衣鏡|穿衣镜|鏡子|镜子/i },
   { kind: 'vase', re: /花瓶|花器/i },
   { kind: 'diffuser', re: /擴香|扩香|香氛/i },
+  { kind: 'shower_screen', re: /乾濕分離|干湿分离|淋浴拉門|淋浴拉门|淋浴門|淋浴门|玻璃隔間|玻璃隔间/i },
+  { kind: 'washer_dryer', re: /洗烘衣機|洗烘衣机|洗衣機|洗衣机|滾筒洗衣機|滚筒洗衣机/i },
   { kind: 'bath_tub', re: /浴缸|泡澡缸/i },
   { kind: 'bath_toilet', re: /馬桶|马桶/i },
   { kind: 'bath_vanity', re: /浴櫃|浴柜|洗手台|洗手檯|面盆/i },
@@ -559,10 +573,12 @@ export function applySceneActionsToState(
   const nextScenePrefs: SceneMaterialPrefs = {
     ...input.scenePrefs,
     roomFloorFinishes: { ...input.scenePrefs.roomFloorFinishes },
+    roomWallFinishes: { ...(input.scenePrefs.roomWallFinishes ?? {}) },
   };
   const appliedSummaries: string[] = [];
   let selectedKey: EmptyRoomFurnishingKey | null = null;
-  let selectedRoomId: string | null = input.selectedRoomId;
+  const effectiveDefaultRoomId = input.focusedRoomId ?? input.selectedRoomId;
+  let selectedRoomId: string | null = effectiveDefaultRoomId;
 
   const roomNameOf = (roomId: string | null): string => {
     if (!roomId) return '全室';
@@ -571,24 +587,32 @@ export function applySceneActionsToState(
 
   for (const action of actions) {
     if (action.type === 'update_scene_materials') {
+      const materialRoomId = action.roomQuery && input.layout?.rooms.length
+        ? resolveTargetRoomId(input.layout, action.roomQuery, undefined, effectiveDefaultRoomId, nextRoomFurniture)
+        : input.focusedRoomId && input.layout?.rooms.some((r) => r.id === input.focusedRoomId)
+          ? input.focusedRoomId
+          : null;
+
       if (action.floorFinish) {
-        if (action.roomQuery && input.layout?.rooms.length) {
-          const rid = resolveTargetRoomId(input.layout, action.roomQuery, undefined, input.selectedRoomId, nextRoomFurniture);
-          if (rid) {
-            nextScenePrefs.roomFloorFinishes[rid] = action.floorFinish;
-            appliedSummaries.push(`${roomNameOf(rid)}地板改為${FLOOR_LABELS[action.floorFinish]}`);
-          } else {
-            nextScenePrefs.floorFinish = action.floorFinish;
-            appliedSummaries.push(`全室地板改為${FLOOR_LABELS[action.floorFinish]}`);
-          }
+        if (materialRoomId) {
+          nextScenePrefs.roomFloorFinishes[materialRoomId] = action.floorFinish;
+          appliedSummaries.push(`${roomNameOf(materialRoomId)}地板改為${FLOOR_LABELS[action.floorFinish]}`);
         } else {
           nextScenePrefs.floorFinish = action.floorFinish;
           appliedSummaries.push(`地板改為${FLOOR_LABELS[action.floorFinish]}`);
         }
       }
       if (action.wallFinish) {
-        nextScenePrefs.wallFinish = action.wallFinish;
-        appliedSummaries.push(`牆面改為${WALL_LABELS[action.wallFinish]}`);
+        if (materialRoomId) {
+          nextScenePrefs.roomWallFinishes = {
+            ...(nextScenePrefs.roomWallFinishes ?? {}),
+            [materialRoomId]: action.wallFinish,
+          };
+          appliedSummaries.push(`${roomNameOf(materialRoomId)}牆面改為${WALL_LABELS[action.wallFinish]}`);
+        } else {
+          nextScenePrefs.wallFinish = action.wallFinish;
+          appliedSummaries.push(`牆面改為${WALL_LABELS[action.wallFinish]}`);
+        }
       }
       if (action.cabinetFinish) {
         nextScenePrefs.cabinetFinish = action.cabinetFinish;
@@ -602,14 +626,16 @@ export function applySceneActionsToState(
     }
 
     if (action.type === 'add_furniture') {
-      const targetRoomId = resolveTargetRoomId(
-        input.layout,
-        action.roomQuery,
-        action.kind,
-        input.selectedRoomId,
-        nextRoomFurniture,
-        false,
-      );
+      const targetRoomId = !action.roomQuery && input.focusedRoomId && input.layout?.rooms.some((r) => r.id === input.focusedRoomId)
+        ? input.focusedRoomId
+        : resolveTargetRoomId(
+            input.layout,
+            action.roomQuery,
+            action.kind,
+            effectiveDefaultRoomId,
+            nextRoomFurniture,
+            false,
+          );
       const scope = targetRoomId ?? 'whole';
       const bucket = nextRoomFurniture[scope] ?? { items: [], transforms: {} };
       const newKey = nextIndexedKey(bucket.items, action.kind);

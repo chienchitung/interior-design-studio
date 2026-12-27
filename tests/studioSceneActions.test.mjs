@@ -118,3 +118,30 @@ test('parseLocalSceneActions and applySceneActionsToState handle P2 Taiwanese-ho
   assert.ok(applied.nextRoomFurniture['sample-living'].items.includes('sideboard'));
   assert.ok(applied.nextRoomFurniture['sample-master'].items.includes('vanity_desk'));
 });
+
+test('parseLocalSceneActions handles P3 small-home essentials and focusedRoomId per-room wall/floor overrides', () => {
+  const parsed = parseLocalSceneActions('加一張單人加大床、穿鞋椅、洗烘衣機和乾濕分離玻璃拉門，牆面改鼠尾草綠');
+  assert.equal(parsed.isDirectCommand, true);
+  const addKinds = parsed.actions.filter((a) => a.type === 'add_furniture').map((a) => a.kind);
+  assert.ok(addKinds.includes('single_bed'));
+  assert.ok(addKinds.includes('entry_bench'));
+  assert.ok(addKinds.includes('washer_dryer'));
+  assert.ok(addKinds.includes('shower_screen'));
+
+  const applied = applySceneActionsToState(parsed.actions, {
+    layout: MOCK_LAYOUT,
+    roomFurniture: {
+      'sample-living': { items: [], transforms: {} },
+      'sample-master': { items: [], transforms: {} },
+    },
+    scenePrefs: { ...DEFAULT_SCENE_PREFS, wallFinish: 'warm_white', roomWallFinishes: {} },
+    selectedRoomId: 'sample-living',
+    focusedRoomId: 'sample-master',
+  });
+
+  // Focused room automatically receives un-scoped additions and independent wall paint!
+  assert.ok(applied.nextRoomFurniture['sample-master'].items.includes('single_bed'));
+  assert.equal(applied.nextScenePrefs.wallFinish, 'warm_white');
+  assert.equal(applied.nextScenePrefs.roomWallFinishes?.['sample-master'], 'sage_green');
+});
+
