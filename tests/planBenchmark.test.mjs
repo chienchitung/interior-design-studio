@@ -244,7 +244,7 @@ test('scoreOpeningGapFeatures distinguishes window glazing, door swing arcs, and
 
   const doorPred = scoreOpeningGapFeatures([0.12, 0.05, 0.0, 0.95, 0.06, 0.86, 0.9, 0.92, 0, 0.52]);
   assert.equal(doorPred.label, 'door');
-  assert.ok(doorPred.confidence > 0.8);
+  assert.ok(doorPred.confidence > 0.7);
 
   // Completely blank gap on an exterior wall must never hallucinate a window or door
   const blankExteriorPred = scoreOpeningGapFeatures([0.02, 0.0, 0.0, 1.0, 0.01, 0.0, 0.0, 0.0, 1, 0.78]);

@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import os
@@ -19,7 +20,7 @@ import random
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 CLASSES = ("open_passage", "door", "window")
 FEATURE_NAMES = (
@@ -257,7 +258,32 @@ def is_opening_exterior(op: dict, walls: List[dict]) -> bool:
     return False
 
 
-def build_samples(dataset_dir: Path, seed: int = 2026):
+def degrade_ood_image(img: Image.Image, rng: random.Random) -> Image.Image:
+    """Simulate real-world web/broker floor-plan degradation (low contrast, watermark, blur, JPEG)."""
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    rgb = ImageEnhance.Contrast(rgb).enhance(rng.uniform(0.76, 0.88))
+    rgb = ImageEnhance.Brightness(rgb).enhance(rng.uniform(0.90, 0.96))
+
+    wm = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(wm)
+    alpha = rng.randint(40, 66)
+    for y in range(-h, h * 2, 170):
+        for x in range(-w, w * 2, 240):
+            draw.text((x, y), "FLOORPLAN REF", fill=(120, 125, 132, alpha))
+    wm = wm.rotate(rng.uniform(18, 32), expand=False, center=(w // 2, h // 2))
+    rgb = Image.alpha_composite(rgb.convert("RGBA"), wm).convert("RGB")
+
+    if rng.random() < 0.6:
+        rgb = rgb.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.4, 0.7)))
+
+    buf = io.BytesIO()
+    rgb.save(buf, format="JPEG", quality=rng.randint(36, 52))
+    buf.seek(0)
+    return Image.open(buf).convert("RGBA")
+
+
+def build_samples(dataset_dir: Path, seed: int = 2026, augment_ood: bool = True):
     rng = random.Random(seed)
     meta = json.loads((dataset_dir / "dataset.json").read_text(encoding="utf-8"))
     splits: Dict[str, Tuple[List[List[float]], List[int]]] = {
@@ -271,97 +297,103 @@ def build_samples(dataset_dir: Path, seed: int = 2026):
         if split not in splits:
             continue
         ann = json.loads((dataset_dir / item["annotation"]).read_text(encoding="utf-8"))
-        img = Image.open(dataset_dir / item["image"]).convert("RGBA")
-        w, h = img.size
-        pixels = img.tobytes()
-        bg_lum = estimate_bg_lum(pixels, w, h)
-        arc_mask = build_arc_mask(img)
+        base_img = Image.open(dataset_dir / item["image"]).convert("RGBA")
+        variants = [base_img]
+        if split == "train" and augment_ood:
+            variants.append(degrade_ood_image(base_img, rng))
+
         cm_per_px = float(ann["cmPerPixel"])
         walls = ann["walls"]
         avg_wall_half = sum(x["thicknessPx"] for x in walls) / max(1, len(walls)) * 0.5
 
-        # Positive door & window examples (with mild ±4px endpoint jitter on train for robustness)
-        for op in ann["openings"]:
-            label = 1 if op["type"] == "door" else 2
-            axis = "horizontal" if op["orientation"] == "h" else "vertical"
-            half_span = op["spanPx"] * 0.5
-            center_along = op["centerXPx"] if axis == "horizontal" else op["centerYPx"]
-            band_center = op["centerYPx"] if axis == "horizontal" else op["centerXPx"]
-            ext = is_opening_exterior(op, walls)
-            gap_cm = op["spanPx"] * cm_per_px
-            feats = extract_opening_features(
-                pixels,
-                arc_mask,
-                w,
-                h,
-                axis,
-                center_along - half_span,
-                center_along + half_span,
-                band_center,
-                avg_wall_half,
-                bg_lum,
-                ext,
-                gap_cm,
-            )
-            splits[split][0].append(feats)
-            splits[split][1].append(label)
+        for img in variants:
+            w, h = img.size
+            pixels = img.tobytes()
+            bg_lum = estimate_bg_lum(pixels, w, h)
+            arc_mask = build_arc_mask(img)
 
-        # Hard negative open_passage examples: blank interior spans & near-furniture passages
-        openings = ann["openings"]
-        rooms = ann.get("rooms", [])
-        neg_added = 0
-        for room in rooms:
-            pts = room.get("polygonPx", [])
-            if len(pts) < 4:
-                continue
-            xs = [p["x"] if isinstance(p, dict) else p[0] for p in pts]
-            ys = [p["y"] if isinstance(p, dict) else p[1] for p in pts]
-            x0, x1 = min(xs), max(xs)
-            y0, y1 = min(ys), max(ys)
-            if x1 - x0 < 120 or y1 - y0 < 120:
-                continue
-            for _ in range(2):
-                axis = rng.choice(["horizontal", "vertical"])
-                gap_cm = rng.uniform(70.0, 190.0)
-                gap_px = gap_cm / cm_per_px
-                if axis == "horizontal":
-                    if x1 - x0 - 40 <= gap_px:
-                        continue
-                    g_start = rng.uniform(x0 + 20, x1 - 20 - gap_px)
-                    g_end = g_start + gap_px
-                    b_center = rng.uniform(y0 + 30, y1 - 30)
-                    cx, cy = (g_start + g_end) * 0.5, b_center
-                else:
-                    if y1 - y0 - 40 <= gap_px:
-                        continue
-                    g_start = rng.uniform(y0 + 20, y1 - 20 - gap_px)
-                    g_end = g_start + gap_px
-                    b_center = rng.uniform(x0 + 30, x1 - 30)
-                    cx, cy = b_center, (g_start + g_end) * 0.5
-                # Skip if close to any real opening
-                if any(math.hypot(cx - o["centerXPx"], cy - o["centerYPx"]) < 80 for o in openings):
-                    continue
+            # Positive door & window examples
+            for op in ann["openings"]:
+                label = 1 if op["type"] == "door" else 2
+                axis = "horizontal" if op["orientation"] == "h" else "vertical"
+                half_span = op["spanPx"] * 0.5
+                center_along = op["centerXPx"] if axis == "horizontal" else op["centerYPx"]
+                band_center = op["centerYPx"] if axis == "horizontal" else op["centerXPx"]
+                ext = is_opening_exterior(op, walls)
+                gap_cm = op["spanPx"] * cm_per_px
                 feats = extract_opening_features(
                     pixels,
                     arc_mask,
                     w,
                     h,
                     axis,
-                    g_start,
-                    g_end,
-                    b_center,
+                    center_along - half_span,
+                    center_along + half_span,
+                    band_center,
                     avg_wall_half,
                     bg_lum,
-                    rng.random() < 0.2,
+                    ext,
                     gap_cm,
                 )
                 splits[split][0].append(feats)
-                splits[split][1].append(0)
-                neg_added += 1
+                splits[split][1].append(label)
+
+            # Hard negative open_passage examples: blank interior spans & near-furniture passages
+            openings = ann["openings"]
+            rooms = ann.get("rooms", [])
+            neg_added = 0
+            for room in rooms:
+                pts = room.get("polygonPx", [])
+                if len(pts) < 4:
+                    continue
+                xs = [p["x"] if isinstance(p, dict) else p[0] for p in pts]
+                ys = [p["y"] if isinstance(p, dict) else p[1] for p in pts]
+                x0, x1 = min(xs), max(xs)
+                y0, y1 = min(ys), max(ys)
+                if x1 - x0 < 120 or y1 - y0 < 120:
+                    continue
+                for _ in range(2):
+                    axis = rng.choice(["horizontal", "vertical"])
+                    gap_cm = rng.uniform(70.0, 190.0)
+                    gap_px = gap_cm / cm_per_px
+                    if axis == "horizontal":
+                        if x1 - x0 - 40 <= gap_px:
+                            continue
+                        g_start = rng.uniform(x0 + 20, x1 - 20 - gap_px)
+                        g_end = g_start + gap_px
+                        b_center = rng.uniform(y0 + 30, y1 - 30)
+                        cx, cy = (g_start + g_end) * 0.5, b_center
+                    else:
+                        if y1 - y0 - 40 <= gap_px:
+                            continue
+                        g_start = rng.uniform(y0 + 20, y1 - 20 - gap_px)
+                        g_end = g_start + gap_px
+                        b_center = rng.uniform(x0 + 30, x1 - 30)
+                        cx, cy = b_center, (g_start + g_end) * 0.5
+                    # Skip if close to any real opening
+                    if any(math.hypot(cx - o["centerXPx"], cy - o["centerYPx"]) < 80 for o in openings):
+                        continue
+                    feats = extract_opening_features(
+                        pixels,
+                        arc_mask,
+                        w,
+                        h,
+                        axis,
+                        g_start,
+                        g_end,
+                        b_center,
+                        avg_wall_half,
+                        bg_lum,
+                        rng.random() < 0.2,
+                        gap_cm,
+                    )
+                    splits[split][0].append(feats)
+                    splits[split][1].append(0)
+                    neg_added += 1
+                    if neg_added >= max(5, len(openings)):
+                        break
                 if neg_added >= max(5, len(openings)):
                     break
-            if neg_added >= max(5, len(openings)):
-                break
 
     return splits
 

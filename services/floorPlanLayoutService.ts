@@ -992,13 +992,19 @@ export function joinInteriorDoorGaps(input: EmptySpaceWall[], bounds: EmptySpace
  * wall cavity) when solid thick wall cores are absent. Enforces strict 1-to-1 closest-partner
  * pairing so an inner wall skin never double-pairs with nearby furniture edges or dimension lines.
  */
-const buildDoubleLineWallMasks = (wallInkMask: Uint8Array, width: number, height: number) => {
-  const minRunPx = Math.max(24, Math.round(Math.max(width, height) * 0.032));
-  const thinRuns = collectRuns(wallInkMask, width, height, minRunPx).filter(r => r.thickness <= 5);
+const buildDoubleLineWallMasks = (
+  wallInkMask: Uint8Array,
+  arcMask: Uint8Array,
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+) => {
+  const minRunPx = Math.max(20, Math.round(Math.max(width, height) * 0.025));
+  const thinRuns = collectRuns(wallInkMask, width, height, minRunPx).filter(r => r.thickness <= 6);
   const hMask = new Uint8Array(width * height);
   const vMask = new Uint8Array(width * height);
   const combined = new Uint8Array(width * height);
-  const minSepPx = Math.max(10, Math.round(Math.max(width, height) * 0.0105));
+  const minSepPx = 5;
   const maxSepPx = Math.max(24, Math.round(Math.max(width, height) * 0.030));
   let pairCount = 0;
 
@@ -1034,20 +1040,21 @@ const buildDoubleLineWallMasks = (wallInkMask: Uint8Array, width: number, height
         const ovLen = ovEnd - ovStart;
         const maxSpan = Math.max(spanA, b.end - b.start);
         const minSpan = Math.min(spanA, b.end - b.start);
-        if (ovLen < Math.max(26, minSpan * 0.55)) continue;
+        if (ovLen < Math.max(22, minSpan * 0.55)) continue;
         // True double-line wall skins share aligned wall corners (allow slight T-junction offset)
         if (ovLen < maxSpan * 0.35 && Math.abs(a.start - b.start) > sep * 2.5 && Math.abs(a.end - b.end) > sep * 2.5) {
           continue;
         }
 
-        // Verify hollow wall cavity at 1px cross-step so 3-line window frames (with center glazing bar) are rejected
+        // Verify hollow white wall cavity and reject 3-line window frames (center mullion) or blue-tinted glass
         let samples = 0;
         let darkInside = 0;
         let centerDark = 0;
+        let centerBlue = 0;
         let centerSamples = 0;
         const stepAlong = Math.max(2, Math.floor(ovLen / 28));
-        const innerLo = Math.ceil(a.at + Math.max(2, a.thickness * 0.6));
-        const innerHi = Math.floor(b.at - Math.max(2, b.thickness * 0.6));
+        const innerLo = Math.ceil(a.at + Math.max(1.5, a.thickness * 0.55));
+        const innerHi = Math.floor(b.at - Math.max(1.5, b.thickness * 0.55));
         const midAcross = Math.round((a.at + b.at) * 0.5);
         if (innerHi >= innerLo) {
           for (let along = ovStart + 2; along <= ovEnd - 2; along += stepAlong) {
@@ -1057,12 +1064,22 @@ const buildDoubleLineWallMasks = (wallInkMask: Uint8Array, width: number, height
               if (wallInkMask[idx]) darkInside++;
             }
             centerSamples++;
-            const cIdx = vertical ? along * width + midAcross : midAcross * width + along;
-            if (wallInkMask[cIdx]) centerDark++;
+            let hasCenterMullion = false;
+            let hasBlueGlass = false;
+            const cLo = Math.max(innerLo, midAcross - 1);
+            const cHi = Math.min(innerHi, midAcross + 1);
+            for (let c = cLo; c <= cHi; c++) {
+              const cIdx = vertical ? along * width + c : c * width + along;
+              if (arcMask[cIdx]) hasCenterMullion = true;
+              const o = cIdx * 4;
+              if (data[o + 2] - data[o] >= 10) hasBlueGlass = true;
+            }
+            if (hasCenterMullion) centerDark++;
+            if (hasBlueGlass) centerBlue++;
           }
         }
-        if (samples > 0 && darkInside / samples > 0.22) continue;
-        if (centerSamples > 0 && centerDark / centerSamples > 0.45) continue;
+        if (samples > 0 && darkInside / samples > 0.24) continue;
+        if (centerSamples > 0 && (centerDark / centerSamples > 0.42 || centerBlue / centerSamples > 0.35)) continue;
         candidates.push({ i, j, sep, ovStart, ovEnd });
       }
     }
@@ -1080,7 +1097,10 @@ const buildDoubleLineWallMasks = (wallInkMask: Uint8Array, width: number, height
       claimed[c.j].push([c.ovStart, c.ovEnd]);
       const a = axisRuns[c.i];
       const b = axisRuns[c.j];
-      fillPair(vertical, a.at - a.thickness * 0.5, b.at + b.thickness * 0.5, c.ovStart, c.ovEnd);
+      // Close hollow mitered corners/T-junctions where outer wall skin extends ~1 wall thickness past inner skin
+      const fillStart = Math.abs(a.start - b.start) <= c.sep * 2.2 ? Math.min(a.start, b.start) : c.ovStart;
+      const fillEnd = Math.abs(a.end - b.end) <= c.sep * 2.2 ? Math.max(a.end, b.end) : c.ovEnd;
+      fillPair(vertical, a.at - a.thickness * 0.5, b.at + b.thickness * 0.5, fillStart, fillEnd);
       pairCount++;
     }
   }
@@ -1181,15 +1201,23 @@ const joinEvidencedOpeningGaps = (
         );
         const glazingCov = prediction.features[0] ?? 0;
         const glazingCenter = prediction.features[1] ?? 0;
+        const outsideClear = prediction.features[3] ?? 0;
         const arcBins = prediction.features[5] ?? 0;
         const leafRatio = prediction.features[7] ?? 0;
         const hasStrongDoorArc = arcBins >= 4 / 7 - 0.01 || (leafRatio >= 0.65 && arcBins >= 3 / 7 - 0.01);
+        const isExteriorHollowFrameWindow =
+          isExtA &&
+          !hasStrongDoorArc &&
+          glazingCov >= 0.72 &&
+          outsideClear >= 0.70 &&
+          gapCm >= 55;
         const isWindow =
-          (isExtA || gapCm >= 75) &&
-          prediction.label === 'window' &&
-          prediction.confidence >= 0.52 &&
-          glazingCov >= 0.65 &&
-          (glazingCenter >= 0.48 || !hasStrongDoorArc);
+          ((isExtA || gapCm >= 75) &&
+            prediction.label === 'window' &&
+            prediction.confidence >= 0.52 &&
+            glazingCov >= 0.65 &&
+            (glazingCenter >= 0.48 || !hasStrongDoorArc)) ||
+          isExteriorHollowFrameWindow;
         const isDoor =
           !isWindow &&
           gapCm <= 155 &&
@@ -1355,7 +1383,8 @@ export const analyzeFloorPlanImageData = (
     const r = data[offset], g = data[offset + 1], b = data[offset + 2], a = data[offset + 3];
     if (a >= 40) {
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      if (lum < arcThreshold) arcMask[i] = 1;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      if (lum < arcThreshold || chroma >= 28) arcMask[i] = 1;
     }
     const dark = isDarkPixel(r, g, b, a, darkThreshold);
     if (!dark) continue;
@@ -1385,15 +1414,40 @@ export const analyzeFloorPlanImageData = (
 
   // Fallback for hollow double-line CAD drawings where walls are drawn as thin parallel skins
   if (!useStructuralMasks) {
+    // Estimate darkest 1% ink luminance and bright paper luminance so low-contrast / JPEG-blurred
+    // 2px CAD wall skins remain continuous while light-gray furniture & watermarks stay excluded.
+    const lumHist = new Uint32Array(256);
+    let opaqueCount = 0;
+    for (let i = 0; i < width * height; i++) {
+      const o = i * 4;
+      if (data[o + 3] < 40) continue;
+      const lum = Math.min(255, Math.max(0, Math.round(0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2])));
+      lumHist[lum]++;
+      opaqueCount++;
+    }
+    let p01 = 20;
+    let p90 = 248;
+    const t01 = Math.max(1, Math.floor(opaqueCount * 0.008));
+    const t90 = Math.max(1, Math.floor(opaqueCount * 0.9));
+    let acc = 0;
+    for (let v = 0; v < 256; v++) {
+      acc += lumHist[v];
+      if (acc >= t01) { p01 = v; break; }
+    }
+    acc = 0;
+    for (let v = 0; v < 256; v++) {
+      acc += lumHist[v];
+      if (acc >= t90) { p90 = v; break; }
+    }
     const strictWallInk = new Uint8Array(width * height);
-    const strictCutoff = Math.min(darkThreshold - 20, 92);
+    const strictCutoff = Math.min(darkThreshold - 6, Math.max(92, Math.round(p01 + (p90 - p01) * 0.36)));
     for (let i = 0; i < width * height; i++) {
       const o = i * 4;
       if (data[o + 3] >= 40 && 0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2] < strictCutoff) {
         strictWallInk[i] = 1;
       }
     }
-    const paired = buildDoubleLineWallMasks(strictWallInk, width, height);
+    const paired = buildDoubleLineWallMasks(strictWallInk, arcMask, data, width, height);
     const pairedPixels = countMaskPixels(paired.combined);
     if (paired.pairCount >= 3 && pairedPixels >= Math.max(400, darkCount * 0.25)) {
       wallMask = paired.combined;

@@ -3519,7 +3519,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Contextual Imported GLB Inspector with Free 360° Rotation */}
       {selectedCustomGlb && (
         <div
-          className="absolute bottom-3 left-1/2 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full bg-panel/95 px-4 py-2 text-xs text-ink shadow-floating ring-1 ring-tint/[0.12] backdrop-blur-2xl"
+          className="absolute bottom-3 left-1/2 z-20 flex w-max max-w-[calc(100%-16px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 sm:gap-3 rounded-2xl sm:rounded-full bg-panel/95 px-3 sm:px-4 py-2 text-xs text-ink shadow-floating ring-1 ring-tint/[0.12] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="min-w-0">
@@ -3583,7 +3583,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {/* Contextual Selected Furniture Quick Control Pill — Swatches, 360° Rotation & Dimension Toggle */}
       {!selectedCustomGlb && !selectedWall && selectedFurnishing && (
         <div
-          className="absolute bottom-3 left-1/2 z-20 flex max-w-[96%] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-panel/95 px-3.5 py-2 text-xs text-ink shadow-floating ring-1 ring-tint/[0.12] backdrop-blur-2xl"
+          className="absolute bottom-3 left-1/2 z-20 flex w-max max-w-[calc(100%-16px)] -translate-x-1/2 flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1.5 rounded-2xl sm:rounded-full bg-panel/95 px-3 sm:px-3.5 py-2 text-xs text-ink shadow-floating ring-1 ring-tint/[0.12] backdrop-blur-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <span className="max-w-36 shrink-0 truncate font-semibold text-ink">

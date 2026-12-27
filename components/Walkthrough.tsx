@@ -96,7 +96,9 @@ export function Walkthrough({
   const [hint, setHint] = useState('');
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const currentRoomIdRef = useRef<string | null>(null);
-  const [showMinimap, setShowMinimap] = useState(true);
+  const [showMinimap, setShowMinimap] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 640,
+  );
   const [speedLevel, setSpeedLevel] = useState<WalkSpeedLevel>('normal');
   const speedRef = useRef<WalkSpeedLevel>('normal');
   speedRef.current = speedLevel;

@@ -22,61 +22,61 @@ export const OPENING_MODEL_METADATA = {
   featureNames: ["glazingCoverage", "glazingCenterRun", "blueTintRatio", "outsideClearRatio", "bandInkDiff", "bestArcBinRatio", "bestArcDensity", "bestLeafRatio", "isExterior", "gapWidthNorm"],
   metrics: {
   "train": {
-    "samples": 805,
-    "accuracy": 0.9752,
+    "samples": 1589,
+    "accuracy": 0.9648,
     "perClass": {
       "open_passage": {
-        "support": 385,
+        "support": 749,
         "precision": 1.0,
-        "recall": 0.9481,
-        "f1": 0.9733
+        "recall": 0.9252,
+        "f1": 0.9612
       },
       "door": {
-        "support": 252,
-        "precision": 0.9582,
+        "support": 504,
+        "precision": 0.9421,
         "recall": 1.0,
-        "f1": 0.9786
+        "f1": 0.9702
       },
       "window": {
-        "support": 168,
-        "precision": 0.9492,
+        "support": 336,
+        "precision": 0.9307,
         "recall": 1.0,
-        "f1": 0.9739
+        "f1": 0.9641
       }
     },
     "confusionMatrix": [
       [
-        365,
-        11,
-        9
+        693,
+        31,
+        25
       ],
       [
         0,
-        252,
+        504,
         0
       ],
       [
         0,
         0,
-        168
+        336
       ]
     ]
   },
   "val": {
-    "samples": 168,
-    "accuracy": 0.9821,
+    "samples": 174,
+    "accuracy": 1.0,
     "perClass": {
       "open_passage": {
-        "support": 78,
+        "support": 84,
         "precision": 1.0,
-        "recall": 0.9615,
-        "f1": 0.9804
+        "recall": 1.0,
+        "f1": 1.0
       },
       "door": {
         "support": 54,
-        "precision": 0.9474,
+        "precision": 1.0,
         "recall": 1.0,
-        "f1": 0.973
+        "f1": 1.0
       },
       "window": {
         "support": 36,
@@ -87,8 +87,8 @@ export const OPENING_MODEL_METADATA = {
     },
     "confusionMatrix": [
       [
-        75,
-        3,
+        84,
+        0,
         0
       ],
       [
@@ -105,32 +105,32 @@ export const OPENING_MODEL_METADATA = {
   },
   "test": {
     "samples": 172,
-    "accuracy": 0.9826,
+    "accuracy": 0.9709,
     "perClass": {
       "open_passage": {
         "support": 82,
         "precision": 1.0,
-        "recall": 0.9634,
-        "f1": 0.9814
+        "recall": 0.939,
+        "f1": 0.9686
       },
       "door": {
         "support": 54,
-        "precision": 1.0,
+        "precision": 0.9818,
         "recall": 1.0,
-        "f1": 1.0
+        "f1": 0.9908
       },
       "window": {
         "support": 36,
-        "precision": 0.9231,
+        "precision": 0.9,
         "recall": 1.0,
-        "f1": 0.96
+        "f1": 0.9474
       }
     },
     "confusionMatrix": [
       [
-        79,
-        0,
-        3
+        77,
+        1,
+        4
       ],
       [
         0,
@@ -147,15 +147,15 @@ export const OPENING_MODEL_METADATA = {
 },
 } as const;
 
-const FEATURE_MEANS = [0.3405, 0.3108, 0.1506, 0.9967, 0.1442, 0.8231, 1.4297, 0.4491, 0.4161, 0.6735];
-const FEATURE_STDS = [0.4295, 0.4314, 0.3569, 0.1000, 0.1903, 0.2763, 0.3035, 0.4434, 0.4929, 0.1964];
+const FEATURE_MEANS = [0.3458, 0.3172, 0.1298, 0.9961, 0.1308, 0.8473, 1.4455, 0.5025, 0.4034, 0.6772];
+const FEATURE_STDS = [0.4280, 0.4307, 0.3344, 0.1000, 0.1737, 0.2576, 0.2662, 0.4436, 0.4906, 0.1996];
 const CLASS_LABELS: readonly OpeningGapClass[] = ['open_passage', 'door', 'window'];
 const WEIGHTS: readonly (readonly number[])[] = [
-    [0.2995, -0.0722, -0.2909, -0.2389, -0.7891, -0.3938, 0.1440, -1.0905, -0.4454, 0.2665],
-    [-0.7081, -0.3859, 0.0042, 0.1176, -0.5637, 0.7861, 0.0193, 1.4073, -0.2222, -0.8272],
-    [0.4086, 0.4581, 0.2867, 0.1213, 1.3529, -0.3924, -0.1633, -0.3168, 0.6676, 0.5607]
+    [0.3047, -0.0460, -0.2706, -0.3784, -0.5399, -0.2792, 0.0316, -0.9399, -0.6178, 0.3257],
+    [-0.7755, -0.4814, -0.0224, 0.1960, -0.6992, 0.7314, -0.0005, 1.3676, -0.2099, -0.9950],
+    [0.4708, 0.5274, 0.2930, 0.1823, 1.2392, -0.4521, -0.0311, -0.4277, 0.8277, 0.6693]
 ];
-const BIASES: readonly number[] = [1.7618, -0.6573, -1.1045];
+const BIASES: readonly number[] = [1.8893, -0.7141, -1.1752];
 
 export function extractOpeningGapFeatures(
   data: Uint8ClampedArray | Uint8Array,

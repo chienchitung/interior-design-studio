@@ -107,14 +107,14 @@ export function StudioNavigation({
       {/* 1. Top Single-Row 3D Toolbar (Left: Project Menu | Center: Views + Hero Walkthrough | Right: Export) */}
       {controls.host &&
         createPortal(
-          <div ref={topRef} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+          <div ref={topRef} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1.5 sm:gap-2">
             {/* Left: Project / Space Dropdown */}
-            <div className="relative flex min-w-0 items-center">
+            <div className="order-1 relative flex min-w-0 items-center">
               <button
                 type="button"
                 aria-expanded={menu === 'home'}
                 onClick={() => setMenu(menu === 'home' ? null : 'home')}
-                className={`flex max-w-[170px] sm:max-w-[220px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`flex max-w-[148px] sm:max-w-[220px] items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-semibold transition-colors ${
                   menu === 'home'
                     ? 'bg-primary text-on-primary shadow-sm'
                     : 'bg-tint/[0.05] text-ink hover:bg-tint/[0.1]'
@@ -129,14 +129,14 @@ export function StudioNavigation({
                 />
               </button>
               {menu === 'home' && (
-                <div className="absolute left-0 top-full z-40 mt-2 max-h-[min(70dvh,34rem)] w-72 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-3.5 text-left text-xs text-ink shadow-2xl">
+                <div className="absolute left-0 top-full z-40 mt-2 max-h-[min(70dvh,34rem)] w-[min(calc(100vw-24px),18rem)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-3.5 text-left text-xs text-ink shadow-2xl">
                   {homeMenuContent}
                 </div>
               )}
             </div>
 
             {/* Center: Direct 1-Click Camera Views + Low Walls + Hero Walkthrough */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="order-3 sm:order-2 flex w-full sm:w-auto items-center justify-between sm:justify-center gap-1 sm:gap-1.5">
               <div
                 className="flex items-center gap-0.5 rounded-full bg-tint/[0.05] p-0.5"
                 role="group"
@@ -154,7 +154,7 @@ export function StudioNavigation({
                     key={view.key}
                     aria-pressed={cameraView === view.key}
                     onClick={() => onCameraViewChange(view.key)}
-                    className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                    className={`whitespace-nowrap rounded-full px-2 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold transition-all ${
                       cameraView === view.key
                         ? 'bg-primary text-on-primary shadow-sm'
                         : 'text-muted hover:text-ink'
@@ -171,7 +171,7 @@ export function StudioNavigation({
                   aria-pressed={lowWalls}
                   onClick={onToggleLowWalls}
                   title={lowWalls ? '目前為低牆透視（點擊恢復完整牆高）' : '降低牆面高度以減少遮擋'}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs font-medium transition-colors ${
                     lowWalls
                       ? 'bg-sage/20 text-accent'
                       : 'text-muted hover:bg-tint/[0.07] hover:text-ink'
@@ -190,7 +190,7 @@ export function StudioNavigation({
                   onWalk();
                 }}
                 title={canWalk ? '進入第一人稱室內漫遊' : '請先建立牆面，且牆高需至少 180 cm'}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-35"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-35"
               >
                 <Eye size={13} />
                 <span>走進室內</span>
@@ -198,12 +198,12 @@ export function StudioNavigation({
             </div>
 
             {/* Right: Export Dropdown (sits right beside Undo / Redo / Reset in App.tsx) */}
-            <div className="relative flex items-center">
+            <div className="order-2 sm:order-3 relative flex items-center">
               <button
                 type="button"
                 aria-expanded={menu === 'export'}
                 onClick={() => setMenu(menu === 'export' ? null : 'export')}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-medium transition-colors ${
                   menu === 'export'
                     ? 'bg-primary text-on-primary'
                     : 'bg-tint/[0.05] text-ink hover:bg-tint/[0.1] hover:text-ink'
@@ -214,7 +214,7 @@ export function StudioNavigation({
                 <ChevronDown size={12} className={menu === 'export' ? 'rotate-180 text-on-primary' : 'text-muted'} />
               </button>
               {menu === 'export' && (
-                <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-line bg-panel p-2.5 text-left text-xs text-ink shadow-2xl">
+                <div className="absolute right-0 top-full z-40 mt-2 w-[min(calc(100vw-24px),16rem)] rounded-2xl border border-line bg-panel p-2.5 text-left text-xs text-ink shadow-2xl">
                   {exportMenuContent}
                 </div>
               )}
