@@ -69,7 +69,8 @@ import {
 } from '../services/rotationGizmo';
 import { buildSpaceSummaryReport, type ModelSizesByRoom } from '../services/spaceSummary';
 import { SpaceSpecModal } from './SpaceSpecModal';
-import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Layers, Magnet, RotateCw, Ruler, SlidersHorizontal, Sparkles, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { getRoomBoundsCm, isPointInFocusedRoom, wallPieceBordersRoom, type WallPieceGeometry } from '../services/roomFocus';
+import { AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, FileSpreadsheet, Home, Layers, Magnet, RotateCw, Ruler, SlidersHorizontal, Sparkles, Trash2, Upload, Wallet, X } from 'lucide-react';
 import { useStudioTheme } from './StudioTheme';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -92,6 +93,7 @@ interface FloorPlanEmptyViewerProps {
   roomFurniture: RoomFurniture;
   style?: DesignStyle;
   targetRoomId?: string | null;
+  onSelectRoom?: (roomId: string) => void;
   furnitureTransforms?: FloorPlanFurnitureTransforms;
   selectedFurnishing?: EmptyRoomFurnishingKey | null;
   onSelectFurnishing?: (key: EmptyRoomFurnishingKey | null, roomId: string | null) => void;
@@ -813,6 +815,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   roomFurniture,
   style = DesignStyle.SCANDINAVIAN,
   targetRoomId = null,
+  onSelectRoom,
   furnitureTransforms = {},
   selectedFurnishing = null,
   onSelectFurnishing,
@@ -831,8 +834,16 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const furnitureGroupsRef = useRef<THREE.Group[]>([]);
   const cameraRigRef = useRef<{ camera: THREE.PerspectiveCamera; controls: OrbitControls; bounds: THREE.Box3 } | null>(null);
   const [cameraView, setCameraView] = useState<'perspective' | 'top' | 'front'>('perspective');
+  const [focusedRoomId, setFocusedRoomId] = useState<string | null>(null);
+  const focusedRoomIdRef = useRef<string | null>(null);
+  focusedRoomIdRef.current = focusedRoomId;
+  const focusedRoomBoundsRef = useRef<THREE.Box3 | null>(null);
+  const focusedFloorRef = useRef<THREE.Mesh | null>(null);
+  const prevFocusedRoomIdRef = useRef<string | null>(null);
   const activeRoomRef = useRef(targetRoomId);
   activeRoomRef.current = targetRoomId;
+  const onSelectRoomRef = useRef(onSelectRoom);
+  onSelectRoomRef.current = onSelectRoom;
   const cameraViewRef = useRef(cameraView);
   const onSelectFurnishingRef = useRef(onSelectFurnishing);
   const onFurnitureTransformChangeRef = useRef(onFurnitureTransformChange);
@@ -865,7 +876,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     setCameraView(view);
     const rig = cameraRigRef.current;
     if (!rig) return;
-    const { camera, controls, bounds } = rig;
+    const { camera, controls } = rig;
+    const bounds = focusedRoomBoundsRef.current ?? rig.bounds;
     const size = bounds.getSize(new THREE.Vector3());
     bounds.getCenter(controls.target);
     controls.enableRotate = view === 'perspective';
@@ -900,6 +912,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
   const [contextLost, setContextLost] = useState(false);
   const [recoveryNonce, setRecoveryNonce] = useState(0);
   const [floorEditScope, setFloorEditScope] = useState<'whole' | 'room'>('whole');
+  useEffect(() => {
+    setFocusedRoomId((prev) => (prev && layout.rooms.some((r) => r.id === prev) ? prev : null));
+  }, [layout]);
+  const handleSelectFocusRoom = useCallback((roomId: string | null) => {
+    setFocusedRoomId(roomId);
+    if (roomId) {
+      setFloorEditScope('room');
+      onSelectRoomRef.current?.(roomId);
+      if (selectedFurnishingRef.current && activeRoomRef.current !== roomId) {
+        onSelectFurnishingRef.current?.(null, null);
+      }
+      setSelectedCustomGlbId(null);
+    } else {
+      setFloorEditScope('whole');
+    }
+  }, []);
   const updateScenePrefs = useCallback((updater: (prev: SceneMaterialPrefs) => SceneMaterialPrefs) => {
     const base = scenePrefs ?? localScenePrefs;
     const next = updater(base);
@@ -1090,6 +1118,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     pendantBulbMat: THREE.MeshStandardMaterial;
     floor: THREE.Mesh;
     wallMat: THREE.MeshStandardMaterial;
+    clippableMaterials: THREE.Material[];
     isShapeFloor: boolean;
     widthM: number;
     depthM: number;
@@ -1241,6 +1270,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       preserveDrawingBuffer: false,
       powerPreference: 'high-performance',
     });
+    renderer.localClippingEnabled = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isInitialHigh ? 2 : 1.25));
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -1330,7 +1360,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const hasDragHeight = !dragBox.isEmpty();
       const all = [...furnitureGroupsRef.current, ...customGlbsRef.current.map((a) => a.group)];
       return all.flatMap((g) => {
-        if (g === excludeGroup) return [];
+        if (g === excludeGroup || !g.visible) return [];
         if (g.userData.kind && nonFloorKinds.has(g.userData.kind)) return [];
         const b = computeFurnitureBox(g);
         if (b.isEmpty()) return [];
@@ -1383,7 +1413,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const candidates = [
         ...furnitureGroupsRef.current,
         ...customGlbsRef.current.map((a) => a.group),
-      ];
+      ].filter((g) => g.visible);
       const hit = raycaster.intersectObjects(candidates, true)[0];
       let object: THREE.Object3D | null = hit?.object ?? null;
       while (object && !object.userData.furnishingKey && !object.userData.customGlbId) object = object.parent;
@@ -1703,7 +1733,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       }
       setSelectedCustomGlbId(null);
       onSelectFurnishingRef.current?.(null, null);
-      const hit = raycaster.intersectObject(structure, true).find(item => item.object.visible);
+      const hit = raycaster.intersectObject(structure, true).find(item => item.object.visible && (item.object.parent?.visible ?? true));
       const wall = layout.walls.find(w => w.id === hit?.object.parent?.userData.wallId);
       setWallId(wall?.id ?? null);
       setMeasurement('');
@@ -1927,6 +1957,13 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       const section = new THREE.Group();
       section.name = p.opening?.id ?? p.id;
       section.userData.wallId = p.id;
+      section.userData.piece = {
+        x: p.x,
+        z: p.z,
+        length: p.length,
+        angle: p.angle,
+        thickness: p.thickness,
+      } satisfies WallPieceGeometry;
       section.position.set(p.x / 100, 0, p.z / 100);
       section.rotation.y = p.angle;
       structure.add(section);
@@ -1991,6 +2028,22 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       }
     }
 
+    const clippableSet = new Set<THREE.Material>([
+      wallMat,
+      doorFrameMat,
+      windowFrameMat,
+      glassMat,
+      trimMat,
+    ]);
+    if (wallShadow) {
+      wallShadow.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => { if (m) clippableSet.add(m); });
+        }
+      });
+    }
+
     sceneRigRef.current = {
       renderer,
       ambient,
@@ -2001,6 +2054,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       pendantBulbMat,
       floor,
       wallMat,
+      clippableMaterials: Array.from(clippableSet),
       isShapeFloor,
       widthM,
       depthM,
@@ -2404,7 +2458,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     const group = customTarget ?? (selectedFurnishing
       ? furnitureGroupsRef.current.find(item => item.userData.roomId===targetRoomId && item.userData.furnishingKey === selectedFurnishing)
       : undefined);
-    if (!group) return;
+    if (!group || !group.visible) return;
 
     // Subtle warm-alabaster bounding outline instead of harsh neon debug wireframe
     const helper = new THREE.BoxHelper(group, 0xe8e2d5);
@@ -2556,7 +2610,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       }
       invalidate.current();
     };
-  }, [walking, furnitureTransforms, roomFurniture, selectedFurnishing, selectedCustomGlbId, customGlbs, layout, style, targetRoomId, heightCm, cameraView, showDimensions]);
+  }, [walking, focusedRoomId, furnitureTransforms, roomFurniture, selectedFurnishing, selectedCustomGlbId, customGlbs, layout, style, targetRoomId, heightCm, cameraView, showDimensions]);
 
   // Repaint only the orbit backdrop. Keep the camera, materials and walk lighting intact.
   React.useLayoutEffect(() => {
@@ -2681,7 +2735,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       mesh.receiveShadow = true;
       group.add(mesh);
     }
-    if (group.children.length > 0) scene.add(group);
+    if (group.children.length > 0) {
+      if (focusedRoomIdRef.current && !walkingRef.current) group.visible = false;
+      scene.add(group);
+    }
     invalidate.current();
     return () => {
       scene.remove(group);
@@ -2693,6 +2750,139 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       });
     };
   }, [layout, floorFinish, roomFloorFinishes, recoveryNonce]);
+
+  // Single-Room Focus Mode: isolate one room's walls, floor, and furniture while keeping
+  // full-home state unified; automatically suspends when entering Walkthrough.
+  React.useLayoutEffect(() => {
+    const scene = sceneRef.current;
+    const rig = sceneRigRef.current;
+    if (!scene || !rig) return;
+
+    const removeFocusedFloor = () => {
+      const existing = focusedFloorRef.current;
+      if (!existing) return;
+      scene.remove(existing);
+      existing.geometry.dispose();
+      disposeMaterialSafely(existing.material as THREE.Material);
+      focusedFloorRef.current = null;
+    };
+
+    removeFocusedFloor();
+
+    const activeFocusRoom = !walking && focusedRoomId
+      ? layout.rooms.find((r) => r.id === focusedRoomId) ?? null
+      : null;
+
+    const structure = scene.getObjectByName('Walls');
+    const roomFloors = scene.getObjectByName('RoomFloors');
+
+    if (activeFocusRoom) {
+      const rb = getRoomBoundsCm(activeFocusRoom);
+      const pad = 0.24;
+      const planes = rb
+        ? [
+            new THREE.Plane(new THREE.Vector3(1, 0, 0), -(rb.minX / 100 - pad)),
+            new THREE.Plane(new THREE.Vector3(-1, 0, 0), rb.maxX / 100 + pad),
+            new THREE.Plane(new THREE.Vector3(0, 0, 1), -(rb.minY / 100 - pad)),
+            new THREE.Plane(new THREE.Vector3(0, 0, -1), rb.maxY / 100 + pad),
+          ]
+        : [];
+
+      if (structure) {
+        for (const section of structure.children) {
+          const piece = section.userData.piece as WallPieceGeometry | undefined;
+          section.visible = piece ? wallPieceBordersRoom(piece, activeFocusRoom) : true;
+        }
+      }
+      for (const mat of rig.clippableMaterials) {
+        mat.clippingPlanes = planes;
+        mat.clipShadows = planes.length > 0;
+        mat.needsUpdate = true;
+      }
+
+      if (activeFocusRoom.polygon.length >= 3) {
+        rig.floor.visible = false;
+        if (roomFloors) roomFloors.visible = false;
+        const xs = activeFocusRoom.polygon.map((p) => p.x);
+        const ys = activeFocusRoom.polygon.map((p) => p.y);
+        const rw = Math.max(0.5, (Math.max(...xs) - Math.min(...xs)) / 100);
+        const rd = Math.max(0.5, (Math.max(...ys) - Math.min(...ys)) / 100);
+        const shape = new THREE.Shape(
+          activeFocusRoom.polygon.map((p) => new THREE.Vector2(p.x / 100, -p.y / 100)),
+        );
+        const resolved = resolveRoomFloorFinish(
+          activeFocusRoom.id,
+          activeFocusRoom.type,
+          floorFinish,
+          roomFloorFinishes,
+        );
+        const mat = createFloorMaterial(resolved, true, rw, rd);
+        const focusedMesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
+        focusedMesh.name = 'FocusedRoomFloor';
+        focusedMesh.userData.isHelperOverlay = true;
+        focusedMesh.rotation.x = -Math.PI / 2;
+        focusedMesh.position.y = 0;
+        focusedMesh.receiveShadow = true;
+        scene.add(focusedMesh);
+        focusedFloorRef.current = focusedMesh;
+      } else {
+        rig.floor.visible = true;
+        if (roomFloors) roomFloors.visible = true;
+      }
+
+      for (const group of furnitureGroupsRef.current) {
+        group.visible = group.userData.roomId === activeFocusRoom.id;
+      }
+      for (const asset of customGlbsRef.current) {
+        asset.group.visible = isPointInFocusedRoom(asset.xCm, asset.zCm, activeFocusRoom);
+      }
+    } else {
+      if (structure) {
+        for (const section of structure.children) {
+          section.visible = true;
+        }
+      }
+      for (const mat of rig.clippableMaterials) {
+        if (mat.clippingPlanes && mat.clippingPlanes.length > 0) {
+          mat.clippingPlanes = [];
+          mat.clipShadows = false;
+          mat.needsUpdate = true;
+        }
+      }
+      rig.floor.visible = true;
+      if (roomFloors) roomFloors.visible = true;
+      for (const group of furnitureGroupsRef.current) {
+        group.visible = true;
+      }
+      for (const asset of customGlbsRef.current) {
+        asset.group.visible = true;
+      }
+    }
+
+    invalidate.current();
+    return () => {
+      removeFocusedFloor();
+    };
+  }, [focusedRoomId, walking, layout, heightCm, floorFinish, roomFloorFinishes, roomFurniture, customGlbs, recoveryNonce, catalogRevision]);
+
+  // Reframe camera cleanly only when the focused room changes (never during furniture drags/edits).
+  useEffect(() => {
+    const focusRoom = focusedRoomId
+      ? layout.rooms.find((r) => r.id === focusedRoomId) ?? null
+      : null;
+    const rb = focusRoom ? getRoomBoundsCm(focusRoom) : null;
+    focusedRoomBoundsRef.current = rb
+      ? new THREE.Box3(
+          new THREE.Vector3(rb.minX / 100 - 0.18, 0, rb.minY / 100 - 0.18),
+          new THREE.Vector3(rb.maxX / 100 + 0.18, heightCm / 100, rb.maxY / 100 + 0.18),
+        )
+      : null;
+    if (prevFocusedRoomIdRef.current !== focusedRoomId) {
+      prevFocusedRoomIdRef.current = focusedRoomId;
+      applyCameraView(cameraViewRef.current);
+      invalidate.current();
+    }
+  }, [focusedRoomId, layout, heightCm, recoveryNonce, applyCameraView]);
 
   useEffect(() => {
     const rig = sceneRigRef.current;
@@ -2829,15 +3019,45 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
     try {
       const root = new THREE.Group();
       root.name = layout.scale.confidence === 'calibrated' ? 'Calibrated' : 'Estimated';
-      for (const item of scene.children) {
-        if (
-          item.name === 'RotationGizmo' ||
-          item.name === 'SnapGuides' ||
-          item.name === 'FurnitureDimensionCallouts' ||
-          item.userData?.isHelperOverlay
-        ) continue;
-        if (item.visible && (item instanceof THREE.Group || item instanceof THREE.Mesh)) root.add(item.clone());
+
+      // Temporarily restore whole-home visibility while cloning so exporting from
+      // Single-Room Focus Mode still produces the complete, unclipped house.
+      const prevVis = new Map<THREE.Object3D, boolean>();
+      const restoreTempVisibility = () => {
+        prevVis.forEach((wasVisible, obj) => {
+          obj.visible = wasVisible;
+        });
+      };
+      const showTemporarily = (obj: THREE.Object3D | undefined | null) => {
+        if (!obj || obj.visible) return;
+        prevVis.set(obj, false);
+        obj.visible = true;
+      };
+      if (focusedRoomIdRef.current) {
+        const wallsObj = scene.getObjectByName('Walls');
+        if (wallsObj) {
+          for (const section of wallsObj.children) showTemporarily(section);
+        }
+        showTemporarily(scene.getObjectByName('Floor'));
+        showTemporarily(scene.getObjectByName('RoomFloors'));
+        for (const g of furnitureGroupsRef.current) showTemporarily(g);
+        for (const a of customGlbsRef.current) showTemporarily(a.group);
       }
+
+      try {
+        for (const item of scene.children) {
+          if (
+            item.name === 'RotationGizmo' ||
+            item.name === 'SnapGuides' ||
+            item.name === 'FurnitureDimensionCallouts' ||
+            item.userData?.isHelperOverlay
+          ) continue;
+          if (item.visible && (item instanceof THREE.Group || item instanceof THREE.Mesh)) root.add(item.clone());
+        }
+      } finally {
+        restoreTempVisibility();
+      }
+
       separateInstallationParts(root);
       const structure = root.getObjectByName('Walls');
       if (structure) showWalls(structure, heightCm);
@@ -2978,30 +3198,78 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           heightCm={heightCm}
           style={style}
           lightingPreset={lightingPreset}
+          initialRoomId={focusedRoomId}
           realScenes={realScenes}
           onSaveCapture={onSaveWalkCapture}
           exit={exitWalk}
         />
       ) : <>
-      {/* Lightweight non-intrusive canvas top notices (calibration / geometry warnings only) */}
-      {((!layout.locked && !spaceReport.calibrated) || hudWarnings.length > 0) && (
-        <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[85%] flex-col items-start gap-1.5 sm:max-w-[65%]">
-          {!layout.locked && !spaceReport.calibrated && (
-            <div className="rounded-full bg-panel/85 px-3 py-1 text-xs text-body ring-1 ring-tint/[0.08] backdrop-blur-xl">
-              點擊任一直牆可輸入實測長度校正全圖比例
-            </div>
-          )}
-          {hudWarnings.length > 0 && (
-            <div role="alert" className="flex items-center gap-1.5 rounded-full bg-panel/90 px-3.5 py-1.5 text-xs text-warning shadow-lg ring-1 ring-[#e5ad60]/25 backdrop-blur-xl">
-              <AlertTriangle size={13} className="flex-shrink-0 text-warning" />
-              <span>{hudWarnings.join(' · ')}</span>
-              {(isolated.length > 0 || model.warnings.length > 0) && (
-                <button className="pointer-events-auto shrink-0 font-semibold underline underline-offset-2" onClick={controls.edit}>查看格局</button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {/* Top-left floating stack: Single-Room Focus Switcher + lightweight calibration/warning notices */}
+      <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-col items-start gap-1.5">
+        {layout.rooms.length > 1 && (
+          <div
+            data-room-focus-switcher="true"
+            role="tablist"
+            aria-label="切換全屋或單一空間佈置"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-line bg-panel/92 p-1 shadow-lg backdrop-blur-xl"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={focusedRoomId === null}
+              onClick={() => handleSelectFocusRoom(null)}
+              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                focusedRoomId === null
+                  ? 'bg-primary text-on-primary shadow-sm'
+                  : 'text-body hover:bg-tint/[0.08] hover:text-ink'
+              }`}
+            >
+              <Home size={13} />
+              <span>全屋</span>
+            </button>
+            <span className="h-3.5 w-px shrink-0 bg-line" aria-hidden="true" />
+            {layout.rooms.map((room) => {
+              const isFocused = focusedRoomId === room.id;
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isFocused}
+                  onClick={() => handleSelectFocusRoom(room.id)}
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                    isFocused
+                      ? 'bg-primary text-on-primary shadow-sm'
+                      : 'text-body hover:bg-tint/[0.08] hover:text-ink'
+                  }`}
+                >
+                  {room.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {focusedRoomId && !openMenu && (
+          <div className="rounded-full border border-line/70 bg-panel/85 px-2.5 py-0.5 text-[11px] text-muted shadow-sm backdrop-blur-md">
+            單房佈置中 · 修改會同步保留，隨時點「全屋」合併總覽
+          </div>
+        )}
+        {!layout.locked && !spaceReport.calibrated && (
+          <div className="rounded-full bg-panel/85 px-3 py-1 text-xs text-body ring-1 ring-tint/[0.08] backdrop-blur-xl">
+            點擊任一直牆可輸入實測長度校正全圖比例
+          </div>
+        )}
+        {hudWarnings.length > 0 && (
+          <div role="alert" className="flex items-center gap-1.5 rounded-full bg-panel/90 px-3.5 py-1.5 text-xs text-warning shadow-lg ring-1 ring-[#e5ad60]/25 backdrop-blur-xl">
+            <AlertTriangle size={13} className="flex-shrink-0 text-warning" />
+            <span>{hudWarnings.join(' · ')}</span>
+            {(isolated.length > 0 || model.warnings.length > 0) && (
+              <button className="pointer-events-auto shrink-0 font-semibold underline underline-offset-2" onClick={controls.edit}>查看格局</button>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Docked Left Material & Lighting Drawer inside 3D canvas (fully scrollable, never clipped offscreen) */}
       {openMenu === 'materials' && (

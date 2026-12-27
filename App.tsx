@@ -2807,6 +2807,9 @@ const App: React.FC = () => {
                                       });
                                       setVersionRecords(prev => [...prev, record]);
                                     }}
+                                    onSelectRoom={(roomId) => {
+                                      setSelectedFloorPlanRoomId(roomId);
+                                    }}
                                     onSelectFurnishing={(key, roomId) => {
                                       if (key === null) {
                                         setSelectedFloorPlanFurnitureKey(null);

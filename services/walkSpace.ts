@@ -280,8 +280,73 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
     if (positive === insidePolygon(outline, p.x - nx, p.z - nz)) return null;
     return { dx: positive ? nx : -nx, dz: positive ? nz : -nz };
   }
-  function spawn(preferredPolygon?: Point2D[], subjects: Point2D[] = []): Pose | null {
+  function spawn(
+    preferredPolygon?: Point2D[],
+    subjects: Point2D[] = [],
+    opts?: { preferRoomOverEntry?: boolean },
+  ): Pose | null {
     const width = bounds.maxX - bounds.minX, depth = bounds.maxY - bounds.minY;
+    const inPreferred = (x: number, z: number) =>
+      !preferredPolygon?.length || insidePolygon(preferredPolygon, x, z);
+
+    const search = (restrictToPreferred: boolean): Pose | null => {
+      let best: Pose | null = null;
+      let score = -Infinity;
+      // Start facing the largest furnishing visible from an open area.
+      const targets = [...furniture]
+        .filter((f) => !restrictToPreferred || inPreferred((f.minX + f.maxX) / 2, (f.minY + f.maxY) / 2))
+        .sort((a, b) => (b.maxX - b.minX) * (b.maxY - b.minY) - (a.maxX - a.minX) * (a.maxY - a.minY))
+        .slice(0, 6);
+      for (const target of targets) {
+        const cx = (target.minX + target.maxX) / 2, cz = (target.minY + target.maxY) / 2;
+        for (const distance of [260, 210, 165, 125]) for (let k = 0; k < 16; k++) {
+          const yaw = (k + 1) * Math.PI / 8;
+          const x = cx + Math.sin(yaw) * distance, z = cz + Math.cos(yaw) * distance;
+          if (restrictToPreferred && !inPreferred(x, z)) continue;
+          if (!clear(x, z) || !clear(x + 22, z) || !clear(x - 22, z) || !clear(x, z + 22) || !clear(x, z - 22)) continue;
+          let visible = true;
+          for (let t = 0; t < distance; t += 15) {
+            if (!clear(x - Math.sin(yaw) * t, z - Math.cos(yaw) * t, true)) { visible = false; break; }
+          }
+          if (visible && segmentClear(x,z,x-Math.sin(yaw)*Math.min(85, distance * 0.7),z-Math.cos(yaw)*Math.min(85, distance * 0.7)))
+            return { x, z, yaw, pitch: -Math.atan2(82, distance) };
+        }
+      }
+      // For focused rooms, sample the room's own bounding box so compact rooms (e.g. bathroom/study) always find a clear standing spot.
+      const sampleBounds = restrictToPreferred && preferredPolygon?.length
+        ? preferredPolygon.reduce(
+            (acc, p) => ({
+              minX: Math.min(acc.minX, p.x),
+              maxX: Math.max(acc.maxX, p.x),
+              minY: Math.min(acc.minY, p.y),
+              maxY: Math.max(acc.maxY, p.y),
+            }),
+            { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
+          )
+        : bounds;
+      const sw = sampleBounds.maxX - sampleBounds.minX;
+      const sd = sampleBounds.maxY - sampleBounds.minY;
+      // Prefer a long sightline and a position away from the perimeter.
+      for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+        const x = sampleBounds.minX + sw * i / 10, z = sampleBounds.minY + sd * j / 10;
+        if (restrictToPreferred && !inPreferred(x, z)) continue;
+        if (!clear(x, z)) continue;
+        for (let k = 0; k < 8; k++) {
+          const yaw = k * Math.PI / 4;
+          let reach = 0;
+          while (reach < 450 && clear(x - Math.sin(yaw) * reach, z - Math.cos(yaw) * reach)) reach += 24;
+          const value = reach - Math.hypot(i - 5, j - 5) * 8;
+          if (value > score) { best = { x, z, yaw, pitch: -0.14 }; score = value; }
+        }
+      }
+      return best;
+    };
+
+    if (opts?.preferRoomOverEntry && preferredPolygon?.length) {
+      const preferred = search(true);
+      if (preferred) return preferred;
+    }
+
     // Start inside the entry, including furnished homes. Require enough free
     // space ahead so the first view cannot be a close-up of a cabinet.
     if (outline.length >= 3) {
@@ -312,47 +377,6 @@ export function createWalkSpace(bounds: Bounds, pieces: Piece[], furniture: Boun
         }
       }
     }
-    const inPreferred = (x: number, z: number) =>
-      !preferredPolygon?.length || insidePolygon(preferredPolygon, x, z);
-
-    const search = (restrictToPreferred: boolean): Pose | null => {
-      let best: Pose | null = null;
-      let score = -Infinity;
-      // Start facing the largest furnishing visible from an open area.
-      const targets = [...furniture]
-        .filter((f) => !restrictToPreferred || inPreferred((f.minX + f.maxX) / 2, (f.minY + f.maxY) / 2))
-        .sort((a, b) => (b.maxX - b.minX) * (b.maxY - b.minY) - (a.maxX - a.minX) * (a.maxY - a.minY))
-        .slice(0, 6);
-      for (const target of targets) {
-        const cx = (target.minX + target.maxX) / 2, cz = (target.minY + target.maxY) / 2;
-        for (const distance of [260, 210, 165]) for (let k = 0; k < 16; k++) {
-          const yaw = (k + 1) * Math.PI / 8;
-          const x = cx + Math.sin(yaw) * distance, z = cz + Math.cos(yaw) * distance;
-          if (restrictToPreferred && !inPreferred(x, z)) continue;
-          if (!clear(x, z) || !clear(x + 22, z) || !clear(x - 22, z) || !clear(x, z + 22) || !clear(x, z - 22)) continue;
-          let visible = true;
-          for (let t = 0; t < distance; t += 15) {
-            if (!clear(x - Math.sin(yaw) * t, z - Math.cos(yaw) * t, true)) { visible = false; break; }
-          }
-          if (visible && segmentClear(x,z,x-Math.sin(yaw)*85,z-Math.cos(yaw)*85))
-            return { x, z, yaw, pitch: -Math.atan2(82, distance) };
-        }
-      }
-      // Prefer a long sightline and a position away from the perimeter.
-      for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
-        const x = bounds.minX + width * i / 10, z = bounds.minY + depth * j / 10;
-        if (restrictToPreferred && !inPreferred(x, z)) continue;
-        if (!clear(x, z)) continue;
-        for (let k = 0; k < 8; k++) {
-          const yaw = k * Math.PI / 4;
-          let reach = 0;
-          while (reach < 450 && clear(x - Math.sin(yaw) * reach, z - Math.cos(yaw) * reach)) reach += 24;
-          const value = reach - Math.hypot(i - 5, j - 5) * 8;
-          if (value > score) { best = { x, z, yaw, pitch: -0.14 }; score = value; }
-        }
-      }
-      return best;
-    };
 
     if (preferredPolygon?.length) {
       const preferred = search(true);
