@@ -6,25 +6,25 @@ import { ArrowRight, Sparkles, X } from 'lucide-react';
 const choices = [
   {
     id: 'restore',
-    name: '還原原始設計',
-    action: '快速建模 · 本機免費',
-    detail: '圖上已有家具？核對尺寸、門窗和家具位置，再放進模型。',
+    name: '照原圖變 3D',
+    action: '免費快速建立',
+    detail: '圖上已經有畫家具？直接照原本擺法變成 3D 空間。',
     color: 'text-accent',
     panel: 'bg-[#e3eadc] text-[#2e432c]',
   },
   {
     id: 'design',
-    name: '重新設計空間',
-    action: '產生配置提案',
-    detail: '保留格局，依居住人數和預算，比較三套家具配置。',
+    name: '系統幫我配家具',
+    action: '看 3 種配置方案',
+    detail: '保留你家格局，依照人數和預算給你 3 種擺法比較。',
     color: 'text-amber-200 light:text-amber-900',
     panel: 'bg-[#f3e4c8] text-[#795134]',
   },
   {
     id: 'manual',
-    name: '自己動手設計',
+    name: '先建空屋自己擺',
     action: '從空屋開始',
-    detail: '只建立牆面與門窗，自己挑選家具、調整尺寸和位置。',
+    detail: '只建牆壁和門窗，家具全部自己挑、自己放。',
     color: 'text-sky-200 light:text-sky-900',
     panel: 'bg-[#dbe6f6] text-[#375478]',
   },
@@ -91,7 +91,7 @@ type Props = {
 
 export function PlanStart({ file, existing, inStudio, choose, settings, close }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const aiNotice = `AI 精準建模會將整張圖面、牆線與區域輪廓傳給 Google 比對，可能計費。模型為 ${selectedModel()}。`;
+  const aiNotice = `小提醒：免費建立不需要設定金鑰；只有在圖面模糊或手繪時，才需要用 AI 幫忙看圖（將送往 Google ${selectedModel()}）。`;
   const preview = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -122,7 +122,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
               {file.name}
             </p>
             <h2 id="plan-start-title" className="text-base font-semibold text-ink sm:text-2xl">
-              你想如何使用這張平面圖？
+              這張平面圖想怎麼開始？
             </h2>
           </div>
           <button
@@ -161,7 +161,7 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
                       id={'detail-' + c.id}
                       className="mt-1 text-xs leading-5 md:min-h-12 text-body md:mt-2 md:text-sm md:leading-6"
                     >
-                      {edit ? '保留現有配置，繼續新增、移動或調整家具。' : c.detail}
+                      {edit ? '保留你目前的擺設，繼續移動或新增家具。' : c.detail}
                     </span>
                     <span
                       className={
@@ -169,23 +169,23 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
                         c.color
                       }
                     >
-                      {edit ? '繼續手動編輯' : c.action}
+                      {edit ? '繼續編輯' : c.action}
                       <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
                     </span>
                   </span>
                 </button>
                 {c.id === 'restore' && (
-                  <div className="mx-3 border-t border-line py-3 md:mx-4">
+                  <div className="mx-3 border-t border-line py-2.5 md:mx-4">
                     <button
                       type="button"
                       aria-describedby="ai-transfer"
                       onClick={() => (hasAI() ? choose('restore', true) : settings())}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-sage/15 px-2 py-2.5 text-sm font-semibold text-accent hover:bg-sage/25"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sage/12 px-2 py-2 text-xs font-medium text-accent hover:bg-sage/20"
                     >
-                      <Sparkles size={14} aria-hidden />
-                      {hasAI() ? 'AI 精準建模' : 'AI 精準建模 · 設定金鑰'}
+                      <Sparkles size={13} aria-hidden />
+                      {hasAI() ? '圖面較花或手繪？用 AI 幫我看圖' : '圖面較花或手繪？啟用 AI 幫我看圖'}
                     </button>
-                    <p aria-hidden="true" className="mt-2 text-xs leading-5 text-body md:hidden">
+                    <p aria-hidden="true" className="mt-2 text-[11px] leading-4 text-muted md:hidden">
                       {aiNotice}
                     </p>
                   </div>
@@ -196,10 +196,10 @@ export function PlanStart({ file, existing, inStudio, choose, settings, close }:
         </div>
         <footer className="mt-4 flex items-center justify-between gap-3 text-xs leading-5 text-muted md:mt-6">
           <div className="space-y-1">
-            <p id="ai-transfer" className="hidden text-body md:block">
+            <p id="ai-transfer" className="hidden text-muted md:block">
               {aiNotice}
             </p>
-            {existing && <p>現有家具會保留，重新配置前可先預覽。</p>}
+            {existing && <p>你原本擺好的家具會保留，套用新方案前可先預覽。</p>}
           </div>
           <button
             type="button"

@@ -119,7 +119,7 @@ export function StudioNavigation({
                     ? 'bg-primary text-on-primary shadow-sm'
                     : 'bg-tint/[0.05] text-ink hover:bg-tint/[0.1]'
                 }`}
-                title={`${cleanName} — 調整格局、上傳平面圖、更換來源或匯入 GLB`}
+                title={`${cleanName} — 換平面圖、調整格局或匯入自己的家具`}
               >
                 <Home size={13} className="flex-shrink-0 text-accent" />
                 <span className="truncate">{cleanName}</span>

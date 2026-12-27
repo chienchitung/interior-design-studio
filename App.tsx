@@ -324,6 +324,7 @@ const App: React.FC = () => {
   const [imageTo3DProvider, setImageTo3DProvider] = useState<ImageTo3DProvider>(() => getImageTo3DSettings().provider);
   const [imageTo3DKeyInput, setImageTo3DKeyInput] = useState<string>(() => getImageTo3DSettings().apiKey);
   const [showImageTo3DKey, setShowImageTo3DKey] = useState(false);
+  const [expandImageTo3DSettings, setExpandImageTo3DSettings] = useState(false);
   const [sidebarMode, setSidebarMode] = useState<'manual' | 'ai'>('manual');
 
   // Lighting time-of-day for render quality
@@ -870,11 +871,12 @@ const App: React.FC = () => {
     }
   };
 
-  const handleSelectKey = async () => {
+  const handleSelectKey = async (expandPhoto3D?: unknown) => {
     setApiKeyInput(getStoredApiKey());
     const img3d = getImageTo3DSettings();
     setImageTo3DProvider(img3d.provider);
     setImageTo3DKeyInput(img3d.apiKey);
+    setExpandImageTo3DSettings(expandPhoto3D === true);
     setError(null);
     setShowApiKeyModal(true);
   };
@@ -1737,98 +1739,33 @@ const App: React.FC = () => {
             onClick={e => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center gap-3 mb-6">
+            <div className="flex items-center gap-3 mb-5">
               <div className="w-11 h-11 bg-sage/15 rounded-xl flex items-center justify-center flex-shrink-0">
                 <Key size={20} className="text-accent" />
               </div>
               <div>
                 <h2 className="text-base font-bold text-ink leading-tight">AI 設定</h2>
-                <p className="text-xs text-subtle mt-0.5">本機建模、擺設與漫遊不消耗 AI 額度</p>
+                <p className="text-xs text-subtle mt-0.5">逛 3D、排家具、算預算都完全免費，不需要填金鑰</p>
               </div>
             </div>
 
-            <div className="mb-4 space-y-3 rounded-xl border border-line bg-canvas p-3.5 text-xs leading-relaxed text-body">
-              {/* Text & Multimodal Model */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="roomwise-text-model" className="font-semibold text-ink">
-                    對話與看圖分析模型
-                  </label>
-                  <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-300 light:text-indigo-900">
-                    {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.badge ?? '最新'}
-                  </span>
-                </div>
-                <div className="relative">
-                  <select
-                    id="roomwise-text-model"
-                    className="w-full appearance-none truncate rounded-lg border border-edge bg-panel py-2 pl-2.5 pr-8 text-xs font-medium text-ink outline-none focus:border-indigo-400"
-                    value={textModel}
-                    onChange={event => {
-                      localStorage.setItem(MODEL_SETTING, event.target.value);
-                      setTextModel(event.target.value);
-                    }}
-                  >
-                    {TEXT_MODEL_OPTIONS.map(model => (
-                      <option key={model.id} value={model.id}>
-                        {model.label} ({model.id})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
-                </div>
-                <p className="text-[11px] text-muted">
-                  {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.description}
-                </p>
-              </div>
-
-              <div className="border-t border-line/80 pt-3 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="roomwise-image-model" className="font-semibold text-ink">
-                    圖片生成與修圖模型
-                  </label>
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 light:text-emerald-900">
-                    {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.badge ?? '最新'}
-                  </span>
-                </div>
-                <div className="relative">
-                  <select
-                    id="roomwise-image-model"
-                    className="w-full appearance-none truncate rounded-lg border border-edge bg-panel py-2 pl-2.5 pr-8 text-xs font-medium text-ink outline-none focus:border-indigo-400"
-                    value={imageModel}
-                    onChange={event => {
-                      localStorage.setItem(IMAGE_MODEL_SETTING, event.target.value);
-                      setImageModel(event.target.value);
-                    }}
-                  >
-                    {IMAGE_MODEL_OPTIONS.map(model => (
-                      <option key={model.id} value={model.id}>
-                        {model.label} ({model.id})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
-                </div>
-                <p className="text-[11px] text-muted">
-                  {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.description}
-                </p>
-              </div>
-
-              <div className="border-t border-line/80 pt-2.5 space-y-1 text-[11px] text-muted">
-                <p>目前金鑰 · <span className="text-ink">{getStoredApiKey() ? '瀏覽器自填金鑰' : localAI ? '本機伺服器金鑰' : '尚未設定金鑰'}</span></p>
-                <p>本次工作階段 · 成功 {aiUsage.requests} 次 · {aiUsage.tokens.toLocaleString()} tokens{aiUsage.lastModel ? ` · ${aiUsage.lastModel}` : ''}</p>
-                <p className="text-amber-200 light:text-amber-900">模型切換立即生效。呼叫 AI 時會將相關圖片與文字送往 Google，可能依方案計費。</p>
-              </div>
-            </div>
             {/* Error / Info */}
             {error && (
-              <div className="mb-5 p-3 bg-red-500/10 border border-red-900/50 rounded-lg text-xs text-red-200 light:text-red-900 leading-relaxed">
+              <div className="mb-4 p-3 bg-red-500/10 border border-red-900/50 rounded-lg text-xs text-red-200 light:text-red-900 leading-relaxed">
                 {error}
               </div>
             )}
 
-            {/* Input */}
-            <div className="space-y-2 mb-6">
-              <label className="text-xs font-semibold text-muted">API Key</label>
+            {/* Primary Simple Input: Google Gemini API Key */}
+            <div className="space-y-2 mb-4">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-ink">
+                  Google AI 金鑰（用於 AI 室內風格圖與看圖辨識）
+                </label>
+                <span className="rounded-full bg-sage/15 px-2 py-0.5 text-[10px] font-semibold text-accent flex-shrink-0">
+                  {getStoredApiKey() ? '已設定' : localAI ? '伺服器已就緒' : '尚未設定'}
+                </span>
+              </div>
               <div className="relative">
                 <input
                   type={showApiKeyInput ? 'text' : 'password'}
@@ -1836,7 +1773,7 @@ const App: React.FC = () => {
                   onChange={e => setApiKeyInput(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleSaveApiKey()}
                   placeholder="AIzaSy..."
-                  autoFocus
+                  autoFocus={!expandImageTo3DSettings}
                   className="w-full bg-control border border-edge rounded-lg px-3 py-2.5 pr-10 text-sm text-ink placeholder:text-subtle focus:ring-2 focus:ring-tint/20 focus:border-tint/50 outline-none transition-all"
                 />
                 <button
@@ -1849,88 +1786,172 @@ const App: React.FC = () => {
                 </button>
               </div>
               <div className="flex items-center justify-between mt-1">
-                <p className="text-[10px] text-subtle leading-relaxed">
-                  自填金鑰存於此瀏覽器，優先用於直連 Google。
+                <p className="text-[11px] text-subtle leading-relaxed">
+                  金鑰只存在你自己的瀏覽器，不會上傳到其他伺服器。
                 </p>
                 <a
                   href="https://aistudio.google.com/apikey"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[10px] text-subtle hover:text-body transition-colors whitespace-nowrap ml-2"
+                  className="text-[11px] font-medium text-accent hover:underline whitespace-nowrap ml-2"
                 >
-                  免費取得 Key →
+                  免費取得金鑰 →
                 </a>
               </div>
             </div>
 
-            {/* Optional BYOK Image-to-3D Custom Furniture */}
-            <div className="mb-6 space-y-2.5 rounded-xl border border-line bg-canvas p-3.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Box size={14} className="text-accent" />
-                  <span className="font-semibold text-ink">選配：單件家具圖片轉 3D（GLB）</span>
-                </div>
-                <span className="rounded-full bg-sage/15 px-2 py-0.5 text-[10px] font-semibold text-accent">
-                  {imageTo3DKeyInput.trim() ? '已啟用' : '選配'}
-                </span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-muted">
-                已有 24 款內建免費 Blender 家具；若想將自己拍的特殊單椅或燈具照片轉成寫實 3D 模型，可自帶金鑰啟用。
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {IMAGE_TO_3D_PROVIDERS.map(provider => {
-                  const active = imageTo3DProvider === provider.id;
-                  return (
-                    <button
-                      key={provider.id}
-                      type="button"
-                      onClick={() => setImageTo3DProvider(provider.id)}
-                      className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                        active
-                          ? 'border-sage bg-sage/15 text-ink'
-                          : 'border-edge bg-panel text-muted hover:text-ink'
-                      }`}
+            {/* Collapsible Advanced: Model Selection & Usage */}
+            <details className="mb-3 rounded-xl border border-line bg-canvas text-xs group">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 font-semibold text-ink select-none">
+                <span>進階：調整 AI 模型與查看用量</span>
+                <ChevronDown size={14} className="text-muted transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="border-t border-line/80 px-3.5 py-3 space-y-3 leading-relaxed text-body">
+                {/* Text & Multimodal Model */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="roomwise-text-model" className="font-semibold text-ink">
+                      對話與看圖分析模型
+                    </label>
+                    <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-300 light:text-indigo-900">
+                      {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.badge ?? '最新'}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <select
+                      id="roomwise-text-model"
+                      className="w-full appearance-none truncate rounded-lg border border-edge bg-panel py-2 pl-2.5 pr-8 text-xs font-medium text-ink outline-none focus:border-indigo-400"
+                      value={textModel}
+                      onChange={event => {
+                        localStorage.setItem(MODEL_SETTING, event.target.value);
+                        setTextModel(event.target.value);
+                      }}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-semibold truncate">{provider.label.split('（')[0]}</span>
-                        <span className="text-[9px] text-accent flex-shrink-0">{provider.badge}</span>
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-subtle truncate">{provider.costHint}</div>
-                    </button>
-                  );
-                })}
+                      {TEXT_MODEL_OPTIONS.map(model => (
+                        <option key={model.id} value={model.id}>
+                          {model.label} ({model.id})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
+                  </div>
+                  <p className="text-[11px] text-muted">
+                    {TEXT_MODEL_OPTIONS.find(m => m.id === textModel)?.description}
+                  </p>
+                </div>
+
+                <div className="border-t border-line/80 pt-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="roomwise-image-model" className="font-semibold text-ink">
+                      圖片生成與修圖模型
+                    </label>
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 light:text-emerald-900">
+                      {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.badge ?? '最新'}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <select
+                      id="roomwise-image-model"
+                      className="w-full appearance-none truncate rounded-lg border border-edge bg-panel py-2 pl-2.5 pr-8 text-xs font-medium text-ink outline-none focus:border-indigo-400"
+                      value={imageModel}
+                      onChange={event => {
+                        localStorage.setItem(IMAGE_MODEL_SETTING, event.target.value);
+                        setImageModel(event.target.value);
+                      }}
+                    >
+                      {IMAGE_MODEL_OPTIONS.map(model => (
+                        <option key={model.id} value={model.id}>
+                          {model.label} ({model.id})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
+                  </div>
+                  <p className="text-[11px] text-muted">
+                    {IMAGE_MODEL_OPTIONS.find(m => m.id === imageModel)?.description}
+                  </p>
+                </div>
+
+                <div className="border-t border-line/80 pt-2.5 space-y-1 text-[11px] text-muted">
+                  <p>本次使用紀錄 · 成功 {aiUsage.requests} 次 · {aiUsage.tokens.toLocaleString()} tokens{aiUsage.lastModel ? ` · ${aiUsage.lastModel}` : ''}</p>
+                  <p className="text-amber-200 light:text-amber-900">模型切換立即生效。呼叫 AI 時會將相關圖片與文字送往 Google，可能依方案計費。</p>
+                </div>
               </div>
-              <div className="relative">
-                <input
-                  type={showImageTo3DKey ? 'text' : 'password'}
-                  value={imageTo3DKeyInput}
-                  onChange={e => setImageTo3DKeyInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleSaveApiKey()}
-                  placeholder={IMAGE_TO_3D_PROVIDERS.find(p => p.id === imageTo3DProvider)?.keyPlaceholder ?? 'API Key'}
-                  aria-label="圖片轉 3D API Key"
-                  className="w-full bg-control border border-edge rounded-lg px-3 py-2 pr-10 text-xs text-ink placeholder:text-subtle focus:ring-2 focus:ring-tint/20 focus:border-tint/50 outline-none transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowImageTo3DKey(v => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-subtle hover:text-ink transition-colors"
-                  tabIndex={-1}
-                >
-                  {showImageTo3DKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                </button>
+            </details>
+
+            {/* Collapsible Optional: Photo-to-3D Furniture */}
+            <details open={expandImageTo3DSettings} className="mb-5 rounded-xl border border-line bg-canvas text-xs group">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 select-none">
+                <span className="flex items-center gap-1.5 font-semibold text-ink">
+                  <Box size={14} className="text-accent" />
+                  <span>選配：用家具照片做 3D 模型</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-sage/15 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                    {imageTo3DKeyInput.trim() ? '已啟用' : '選配'}
+                  </span>
+                  <ChevronDown size={14} className="text-muted transition-transform group-open:rotate-180" />
+                </span>
+              </summary>
+              <div className="border-t border-line/80 px-3.5 py-3 space-y-2.5">
+                <p className="text-[11px] leading-relaxed text-muted">
+                  系統已內建 24 款免費 3D 家具；如果想把自己拍的特殊單椅或吊燈照片做成 3D 放進房間，可在此填入服務金鑰。
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {IMAGE_TO_3D_PROVIDERS.map(provider => {
+                    const active = imageTo3DProvider === provider.id;
+                    return (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        onClick={() => setImageTo3DProvider(provider.id)}
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          active
+                            ? 'border-sage bg-sage/15 text-ink'
+                            : 'border-edge bg-panel text-muted hover:text-ink'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-semibold truncate">{provider.label.split('（')[0]}</span>
+                          <span className="text-[9px] text-accent flex-shrink-0">{provider.badge}</span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-subtle truncate">{provider.costHint}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showImageTo3DKey ? 'text' : 'password'}
+                    value={imageTo3DKeyInput}
+                    onChange={e => setImageTo3DKeyInput(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleSaveApiKey()}
+                    placeholder={IMAGE_TO_3D_PROVIDERS.find(p => p.id === imageTo3DProvider)?.keyPlaceholder ?? 'API Key'}
+                    aria-label="圖片轉 3D API Key"
+                    className="w-full bg-control border border-edge rounded-lg px-3 py-2 pr-10 text-xs text-ink placeholder:text-subtle focus:ring-2 focus:ring-tint/20 focus:border-tint/50 outline-none transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowImageTo3DKey(v => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-subtle hover:text-ink transition-colors"
+                    tabIndex={-1}
+                  >
+                    {showImageTo3DKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-subtle">
+                  <span>僅存於此瀏覽器，生成時直連所選服務商。</span>
+                  <a
+                    href={IMAGE_TO_3D_PROVIDERS.find(p => p.id === imageTo3DProvider)?.docsUrl ?? '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-accent hover:underline whitespace-nowrap ml-2"
+                  >
+                    取得金鑰 →
+                  </a>
+                </div>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-subtle">
-                <span>僅存於此瀏覽器，生成時直連所選服務商。</span>
-                <a
-                  href={IMAGE_TO_3D_PROVIDERS.find(p => p.id === imageTo3DProvider)?.docsUrl ?? '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-body transition-colors whitespace-nowrap ml-2"
-                >
-                  取得 API Key →
-                </a>
-              </div>
-            </div>
+            </details>
 
             {/* Actions */}
             <div className="flex items-center gap-2">
@@ -2432,8 +2453,8 @@ const App: React.FC = () => {
                   <div className="h-full w-full flex items-center justify-center p-4">
                     <div className="max-h-full w-full max-w-3xl overflow-y-auto p-2 sm:p-6">
                       <div className="mb-7 text-center">
-                        <h2 className="text-xl font-semibold tracking-tight text-ink">建立 3D 空間模型</h2>
-                        <p className="mt-1.5 text-xs sm:text-sm text-muted">支援滑順漫遊、360° 自由家具配置、靠牆磁吸與寫實 GLB 匯入</p>
+                        <h2 className="text-xl font-semibold tracking-tight text-ink">把你家變成 3D，走進去看看</h2>
+                        <p className="mt-1.5 text-xs sm:text-sm text-muted">上傳平面圖或輸入房間尺寸，就能自由擺家具、換顏色、算預算</p>
                       </div>
                       <button
                         type="button"
@@ -2444,9 +2465,9 @@ const App: React.FC = () => {
                           <Video size={20} />
                         </div>
                         <span className="flex-1">
-                          <strong className="block text-sm font-semibold text-ink">手機影片建模</strong>
+                          <strong className="block text-sm font-semibold text-ink">用手機拍片建出平面圖</strong>
                           <span className="mt-0.5 block text-xs leading-relaxed text-muted">
-                            選擇或拍攝室內影片，透過 Gemini 或手動標記建立平面圖。
+                            手邊沒有平面圖？繞家裡拍一段影片，幫你整理成空間格局。
                           </span>
                         </span>
                         <ChevronRight className="shrink-0 text-muted" size={18} />
@@ -2457,11 +2478,11 @@ const App: React.FC = () => {
                           <div>
                             <div className="mb-4 flex items-center justify-between text-xs text-muted">
                               <ScanLine size={20} className="text-accent" />
-                              <span>多房實測精度</span>
+                              <span>最推薦 · 整間房子</span>
                             </div>
-                            <p className="text-base font-semibold text-ink">整屋平面圖 3D</p>
+                            <p className="text-base font-semibold text-ink">上傳平面圖變 3D</p>
                             <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                              上傳平面圖後，選擇還原圖面、讓 AI 幫你設計，或從空屋開始。
+                              放上建商或仲介給的格局圖，馬上就能在裡面擺家具、走進去逛。
                             </p>
                           </div>
                           <div className="mt-6 space-y-2">
@@ -2470,7 +2491,7 @@ const App: React.FC = () => {
                               onClick={openFloorPlanModel}
                               className="w-full rounded-full bg-primary py-2.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover"
                             >
-                              {floorPlanLayout ? '繼續目前的平面圖 3D' : config.floorPlan ? '解析已上傳的平面圖' : '上傳平面圖建立 3D'}
+                              {floorPlanLayout ? '繼續編輯我的平面圖' : config.floorPlan ? '開始轉換這張平面圖' : '上傳平面圖建立 3D'}
                             </button>
                             {(floorPlanLayout || config.floorPlan) && (
                               <button
@@ -2498,11 +2519,11 @@ const App: React.FC = () => {
                           <div>
                             <div className="mb-4 flex items-center justify-between text-xs text-muted">
                               <Box size={20} className="text-body" />
-                              <span>免平面圖</span>
+                              <span>免平面圖 · 快速試擺</span>
                             </div>
-                            <p className="text-base font-semibold text-ink">單房尺寸建立</p>
+                            <p className="text-base font-semibold text-ink">輸入長寬高建一間房</p>
                             <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                              輸入單一空間長寬高，立即產生帶門窗與基礎家具的 3D 房間，可直接換材質並 AI 寫實化。
+                              量一下房間長寬高就能馬上建立 3D 房間，直接試擺家具、換地板跟牆色。
                             </p>
                             <div className="mt-4 space-y-2.5">
                               <div className="relative">
@@ -2743,7 +2764,7 @@ const App: React.FC = () => {
                                       reset: null,
                                     }}
                                     onMeasurements={setMeasurements}
-                                    onOpenAISettings={handleSelectKey}
+                                    onOpenAISettings={() => void handleSelectKey(true)}
                                     sizePreview={showFloorPlanFurnishingPanel ? sizePreview : null}
                                     onPlacementWarnings={setFloorPlanPlacementWarnings}
                                     onCalibrate={handleCalibrateFloorPlanScale}
@@ -3399,7 +3420,7 @@ const App: React.FC = () => {
                           {emptyStateDescription}
                         </p>
                         <p className="mt-2 text-xs text-subtle">
-                          本機 3D 建模與漫遊免 API Key · 需要寫實風格渲染時再啟用 AI
+                          逛 3D、排家具、算預算都免費免設定 · 需要 AI 風格圖時再開啟即可
                         </p>
                       </div>
 

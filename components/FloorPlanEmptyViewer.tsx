@@ -2966,8 +2966,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
       {isDraggingGlb && !walking && (
         <div className="pointer-events-none absolute inset-4 z-30 flex flex-col items-center justify-center rounded-2xl border border-dashed border-sage/70 bg-canvas/90 text-center backdrop-blur-md">
           <Upload size={26} className="mb-2 text-accent" />
-          <p className="text-sm font-semibold text-ink">放開以匯入寫實 3D 家具（.glb / .gltf）</p>
-          <p className="mt-1 text-xs text-muted">支援 Blender、Poly Haven、Sketchfab、Tripo3D、Meshy 匯出檔</p>
+          <p className="text-sm font-semibold text-ink">放開即可把 3D 家具放進房間</p>
+          <p className="mt-1 text-xs text-muted">支援常見 .glb / .gltf 3D 家具模型檔</p>
         </div>
       )}
       {walking ? (
@@ -3270,8 +3270,8 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
               >
                 <Upload size={14} className="mt-0.5 flex-shrink-0 text-accent" />
                 <div>
-                  <div className="text-xs font-semibold text-ink">{glbLoading ? '載入 GLB 中…' : '匯入寫實 GLB 家具'}</div>
-                  <div className="mt-0.5 text-[11px] text-muted">支援 Blender / Tripo3D / Meshy（或直接拖曳）</div>
+                  <div className="text-xs font-semibold text-ink">{glbLoading ? '載入 3D 家具中…' : '匯入自己的 3D 家具檔'}</div>
+                  <div className="mt-0.5 text-[11px] text-muted">支援常見 .glb 檔案，也可直接拖進畫面</div>
                 </div>
               </button>
               <button
@@ -3286,10 +3286,10 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                 <Sparkles size={14} className="mt-0.5 flex-shrink-0 text-accent" />
                 <div>
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <span>圖片轉 3D 家具</span>
-                    <span className="rounded-full bg-sage/15 px-1.5 py-0.5 text-[9px] font-semibold text-accent">BYOK</span>
+                    <span>用家具照片做 3D</span>
+                    <span className="rounded-full bg-sage/15 px-1.5 py-0.5 text-[9px] font-semibold text-accent">選配</span>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-muted">上傳單件家具照片，透過 Tripo3D / Meshy 生成 .glb 置入房間</div>
+                  <div className="mt-0.5 text-[11px] text-muted">內建 24 款不夠？上傳單件家具照就能放進房間試擺</div>
                 </div>
               </button>
             </div>
@@ -3771,7 +3771,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
           >
             <div
               role="dialog"
-              aria-label="圖片轉 3D 家具"
+              aria-label="用家具照片做 3D"
               className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
@@ -3781,14 +3781,14 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     <Sparkles size={17} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-ink">圖片轉 3D 家具（GLB）</h3>
-                    <p className="text-[11px] text-muted">單件照片轉 PBR 寫實模型，自動落地並支援 360° 拖曳旋轉</p>
+                    <h3 className="text-sm font-bold text-ink">用家具照片做 3D 模型</h3>
+                    <p className="text-[11px] text-muted">上傳單件家具照片，自動做成 3D 擺進你家，支援拖曳與旋轉</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleCloseImageTo3DModal}
-                  aria-label="關閉圖片轉 3D 視窗"
+                  aria-label="關閉用家具照片做 3D 視窗"
                   className="rounded-lg p-1.5 text-subtle hover:bg-tint/[0.08] hover:text-ink transition-colors"
                 >
                   <X size={15} />
@@ -3807,7 +3807,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                           : 'bg-amber-500/15 text-amber-400 light:text-amber-800'
                       }`}
                     >
-                      {hasKey ? '金鑰已就緒' : '尚未設定金鑰'}
+                      {hasKey ? '已就緒' : '需先填金鑰'}
                     </span>
                   </div>
                   <p className="mt-0.5 text-[10px] text-muted">{activeProvider.costHint}</p>
@@ -3822,7 +3822,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                     }}
                     className="flex-shrink-0 rounded-lg border border-edge bg-panel px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-control-hover transition-colors disabled:opacity-40"
                   >
-                    {hasKey ? '更換設定' : '前往 AI 設定'}
+                    {hasKey ? '更換設定' : '前往設定'}
                   </button>
                 )}
               </div>
@@ -3854,17 +3854,17 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   <Upload size={20} className="text-accent" />
                 )}
                 <div className="text-xs font-medium text-ink">
-                  {imageTo3DFile ? imageTo3DFile.name : '點擊選擇單件家具照片（PNG / JPG / WebP）'}
+                  {imageTo3DFile ? imageTo3DFile.name : '點擊選擇單件家具照片（PNG / JPG）'}
                 </div>
                 <div className="text-[11px] text-muted">
-                  建議純色背景、單一家具正面或 45° 清晰照片，避免雜亂背景
+                  建議選背景乾淨、只有一件家具正面或微斜角的照片效果最好
                 </div>
               </button>
 
               {/* Optional Name */}
               <div className="mt-3">
                 <label htmlFor="roomwise-img3d-name" className="text-[11px] font-medium text-muted">
-                  模型名稱（選填）
+                  幫這件家具取個名字（選填）
                 </label>
                 <input
                   id="roomwise-img3d-name"
@@ -3908,7 +3908,7 @@ export const FloorPlanEmptyViewer: React.FC<FloorPlanEmptyViewerProps> = ({
                   onClick={() => void handleGenerateImageTo3D()}
                   className="flex-1 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-40"
                 >
-                  {isGenerating ? '正在建立 3D 模型…' : '生成寫實 3D 並放入房間'}
+                  {isGenerating ? '正在做成 3D 模型…' : '做成 3D 並放進房間'}
                 </button>
                 <button
                   type="button"
